@@ -171,7 +171,22 @@ const Sales = (() => {
   }
 
   // ---------- 창 ----------
-  function modal(html) { closeModal(); const b = document.createElement('div'); b.className = 'sp-mback'; b.innerHTML = `<div class="sp-modal" role="dialog" aria-modal="true">${html}</div>`; b.addEventListener('click', onModalClick); document.body.appendChild(b); return b; }
+  function modal(html) { closeModal(); const b = document.createElement('div'); b.className = 'sp-mback'; b.innerHTML = `<div class="sp-modal" role="dialog" aria-modal="true">${html}</div>`; b.addEventListener('click', onModalClick); lockScroll(b); document.body.appendChild(b); return b; }
+  /** 아래에서 올라오는 창을 위아래로 밀 때 창과 뒤 화면이 같이 끌려 올라가 아래가 비치는 것 막기 (아이폰).
+   *  창 안 내용이 넘칠 때만 창 안에서 스크롤, 아니면 끌림 자체를 막음 */
+  function lockScroll(b) {
+    let y0 = 0;
+    b.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true });
+    b.addEventListener('touchmove', e => {
+      for (let el = e.target; el && el !== b; el = el.parentElement) {     // 가로로 넘기는 줄(칩 등)은 그대로 둠
+        if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
+      }
+      const box = e.target.closest('textarea') || e.target.closest('.sp-modal');
+      if (!box || box.scrollHeight <= box.clientHeight + 1) return e.preventDefault();
+      const dy = e.touches[0].clientY - y0;
+      if ((dy > 0 && box.scrollTop <= 0) || (dy < 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 1)) e.preventDefault();
+    }, { passive: false });
+  }
   function closeModal() { document.querySelectorAll('.sp-mback').forEach(x => x.remove()); }
   function onModalClick(e) {
     if (e.target.classList.contains('sp-mback')) return closeModal();

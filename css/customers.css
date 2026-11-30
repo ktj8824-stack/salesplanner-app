@@ -35,7 +35,11 @@
 .sp-ind { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
 .sp-ind b { font-size: 16px; }
 .sp-ind small { color: var(--slate); }
-.sp-mback { position: fixed; inset: 0; background: rgba(15, 27, 45, .45); display: flex; align-items: flex-end; justify-content: center; z-index: 300; }
+.sp-mback { position: fixed; inset: 0; background: rgba(15, 27, 45, .45); display: flex; align-items: flex-end; justify-content: center; z-index: 300; overscroll-behavior: contain; }
+/* 창이 떠 있는 동안 뒤 화면 고정 · 창 안에서만 스크롤 · 창 아래로 뒤 화면이 비치지 않게 바탕을 한 화면 더 이어 그림 */
+html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior: none; }
+.sp-mback .sp-modal { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+@media (max-width: 699px) { .sp-mback .sp-modal { box-shadow: 0 100vh 0 0 var(--surface); } }
 .sp-modal { background: var(--surface); width: 100%; max-width: 480px; max-height: 88vh; overflow: auto; border-radius: 20px 20px 0 0; padding: 18px 18px 28px; }
 .sp-modal h2 { margin: 0; font-size: 19px; }
 .sp-modal h3 { margin: 16px 0 6px; font-size: 14px; }
