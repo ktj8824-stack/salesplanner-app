@@ -287,12 +287,12 @@ const Store = {
     if (!c || renew) { c = Array.from({ length: 8 }, () => ABC[Math.floor(Math.random() * ABC.length)]).join(''); c = c.slice(0, 4) + '-' + c.slice(4); try { localStorage.setItem('sp_demo_code', c); } catch { /* */ } }
     return c;
   },
-  /** 회원 탈퇴 — 비서 · 기사는 내 계정, 대표는 회사 전체를 지워요 (서버 sp-account delete_self) */
+  /** 회원 탈퇴 — 영업사원은 내 계정(회사 고객은 팀장에게 남김), 마지막 팀장은 회사 전체 (서버 sp-account delete_self) */
   async deleteMe() {
     if (this.mode !== 'supabase') throw new Error('데모에서는 지울 계정이 없어요. 실제 계정에서는 여기서 바로 탈퇴할 수 있어요.');
     const r = await this._account({ action: 'delete_self', confirm: '탈퇴' });
     try { await this.client.auth.signOut(); } catch { /* 계정이 이미 없음 */ }
-    try { Object.keys(localStorage).filter(k => /^(ceo|CEOP)_/i.test(k)).forEach(k => localStorage.removeItem(k)); } catch { /* */ }
+    try { Object.keys(localStorage).filter(k => /^(ceo|CEOP|sp)_/i.test(k)).forEach(k => localStorage.removeItem(k)); } catch { /* */ }
     return r;
   },
 
