@@ -469,6 +469,10 @@ const Sales = (() => {
     const err = m.querySelector('.sp-err'), cardBtn = m.querySelector('[data-card]');
     cardBtn.onclick = async () => {
       err.textContent = '';
+      if (DB.live() && localStorage.getItem('sp_ai_consent_v1') !== 'yes') {   // 처음 한 번: 동의 → 사진 고르기는 다시 눌러야 (아이폰은 사진 창을 버튼 누를 때만 열어 줌)
+        const v = readOf(m.querySelector('form')), ok = await aiConsent('명함 읽기');
+        addCustomer(v); if (ok) toast('이제 명함 사진 버튼을 눌러 주세요'); return;
+      }
       try {
         const cards = await CardRead.run(b => { cardBtn.disabled = b; cardBtn.textContent = b ? '명함 읽는 중…' : '📇 명함 사진으로 채우기'; });
         if (cards == null) return;
@@ -549,6 +553,21 @@ const Sales = (() => {
       reviewSend(ok.slice(0, 50), m.querySelector('[name=purpose]:checked').value, m.querySelector('[name=req]').value.trim());
     };
   }
+  /** 외부 AI(Anthropic)로 보내기 전 한 번 동의 받기 — 앱스토어 5.1.2 · 개인정보 처리방침 6번. 거절하면 AI 없이 동작 */
+  const AI_OK = 'sp_ai_consent_v1';
+  function aiConsent(what) {
+    try { const v = localStorage.getItem(AI_OK); if (v === 'yes') return Promise.resolve(true); } catch { /* */ }
+    return new Promise(res => {
+      const m = modal(`<h2>AI 기능을 쓸까요?</h2>
+        <p>${esc(what)}를 위해 다음 내용이 <b>Anthropic(미국)의 AI</b>로 전송돼요. 처리가 끝나면 바로 버리고 저장하지 않으며, AI 학습에 쓰이지 않아요.</p>
+        <ul class="sp-mem"><li>명함 읽기: 찍은 명함 사진</li><li>메시지 초안: 고객 이름 · 단계 · 연락 이유 · 최근 메모 한 줄</li></ul>
+        <p class="sp-muted small">동의하지 않아도 직접 입력 · 기본 초안으로 똑같이 쓸 수 있어요. 내 정보 → 개인정보 처리방침에서 자세히 볼 수 있어요.</p>
+        <div class="sp-actions"><button type="button" class="sp-btn" data-no>AI 없이 쓰기</button><button type="button" class="sp-btn sp-dark" data-yes>동의하고 쓰기</button></div>`);
+      m.querySelector('[data-yes]').onclick = () => { try { localStorage.setItem(AI_OK, 'yes'); } catch { /* */ } closeModal(); res(true); };
+      m.querySelector('[data-no]').onclick = () => { closeModal(); res(false); };
+    });
+  }
+
   /** 서버 AI 초안 (켜져 있을 때만). 실패하면 null → 폰 안 기본 글 */
   async function aiDrafts(items, purpose, request) {
     if (!feat('aiDraft') || !(DB.live() && Store.client)) return null;
@@ -567,8 +586,9 @@ const Sales = (() => {
     const t = tpl(), p = Store.profile() || {}, rep = { name: p.name || '', phone: p.ceoPhone || '' };
     const ad = purpose === 'ad', ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     const local = x => MsgDraft.draft({ today: today(), name: x.c.name, honor: T.word(t, 'honor'), visit: T.word(t, 'visit'), reason: x.reason, lastNote: lastNote(x.c), purpose, request, rep });
+    const useAi = !preset && feat('aiDraft') && DB.live() ? await aiConsent('메시지 초안') : false;
     let m = modal('<h2>글 만드는 중…</h2><p class="sp-muted">기록을 읽고 사람마다 다른 글을 쓰고 있어요</p>');
-    const ai = preset ? null : await aiDrafts(items, purpose, request);
+    const ai = useAi ? await aiDrafts(items, purpose, request) : null;
     const texts = items.map(x => { if (preset && preset[x.c.id]) return preset[x.c.id]; const a = ai && ai[x.c.id]; return a ? (ad ? MsgDraft.adWrap(a, rep) : a) : local(x); });
     let i = 0, sent = 0;
     const show = () => {
