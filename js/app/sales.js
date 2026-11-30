@@ -9,28 +9,52 @@ const Sales = (() => {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const today = () => U.today();
   const md = d => String(d || '').slice(5).replace('-', '.');
-  let box = null, tab = 0, busy = false, picking = false;
+  let box = null, tab = 0, busy = false, picking = false, view = 'temp';
 
-  // 데모에서 처음 그 업종을 고르면 넣어 주는 예시 고객 (가상 이름)
+  // 데모에서 처음 그 업종을 고르면 넣어 주는 예시 고객 (가상 이름) — [이름, 단계, 단계 들어간 날(오늘부터 며칠 전), 항목, 생일, 마지막 연락(며칠 전), 다음 연락]
+  const A = n => U.addDays(U.today(), n);
   const SEED = {
-    insurance: [['류하나', '소개', -1, { family: '30대 맞벌이 · 자녀 1' }, '1990-02-11'], ['오태민', '상담', -3, { products: '실손' }, '1987-11-20'],
-      ['남궁진', '설계', -5, { family: '배우자 · 자녀 2', products: '종신', expiry: '2027-03-01' }, '1984-11-25'], ['표지원', '설계', -9, { products: '암' }, null],
-      ['윤보람', '청약', -28, { products: '운전자', referrer: '남궁진' }, null]],
-    auto: [['송유리', '견적', -2, { model: '하이브리드 SUV', payment: '할부' }, null], ['장민석', '문의', 0, { current: '경차 10년' }, null], ['고은채', '출고', -29, { referrer: '송유리' }, null]],
+    insurance: [['류하나', '소개', -1, { family: '30대 맞벌이 · 자녀 1' }, '1990-' + A(1).slice(5)], ['오태민', '유지', -400, { products: '실손', expiry: A(30) }, '1987-11-20', -40],
+      ['남궁진', '설계', -5, { family: '배우자 · 자녀 2', products: '종신', __family: [{ rel: '아내', name: '정은주', has: '실손' }, { rel: '딸', name: '대학 1학년', has: false }] }, '1984-11-25', -1, [0, '설계안 설명 상담']],
+      ['표지원', '설계', -9, { products: '암', referrer: '남궁진' }, null, -9],
+      ['윤보람', '청약', -30, { products: '운전자', referrer: '남궁진' }, null, -23], ['김서준', '유지', -500, { products: '실손' }, null, -62],
+      ['이수아', '유지', -700, { products: '종신' }, null, -20], ['고은채', '상담', -3, { referrer: '이수아' }, null, -3], ['강하준', '설계', -14, { referrer: '이수아', products: '연금' }, null, -14]],
+    auto: [['송유리', '계약', -16, { model: '하이브리드 SUV', payment: '할부', delivery: A(9), __ship: { 0: A(-16), 1: A(-10) } }, null, -2], ['장민석', '문의', 0, { current: '경차 10년' }, null],
+      ['고은채', '출고', -3, { model: '경형 SUV', referrer: '송유리' }, null, -3], ['박도윤', '견적', -6, { model: '세단' }, null, -6]],
     finance: [['배서연', '서류', -2, { product: '전세', amountWant: 20000 }, null], ['진우현', '상담', -1, { product: '사업자' }, null]],
     rental: [['하다은', '설치', -6, { product: '정수기', monthly: 29900 }, null], ['문태호', '상담', -1, { product: '인터넷 · TV' }, null]],
-    edu: [['김지우 학부모', '체험 수업', -1, { student: '중2', subject: '수학' }, null], ['박서준 학부모', '재원', -40, { student: '고1', renew: U.addDays(U.today(), 5) }, null]],
+    edu: [['김지우 학부모', '체험 수업', -1, { student: '중2', subject: '수학' }, null], ['박서준 학부모', '재원', -40, { student: '고1', renew: A(5) }, null]],
     interior: [['정하린', '견적', -4, { site: '성수동 32평', budget: 4500 }, null], ['오민재', '실측', 0, { site: '왕십리 24평' }, null]],
     realty: [['피주원', '현장 방문', -1, { area: '성수', budget: 30000 }, null], ['권도영', '문의', 0, { leaseEnd: '2027-01-20' }, null]],
-    door: [['유채원', '체험', -3, { skin: '건성' }, '1992-12-02'], ['한소미', '재구매', -20, { bought: '수분 크림', refill: U.addDays(U.today(), 3) }, null]],
-    b2b: [['청운건설 (이재훈 과장)', '제안', -5, { amount: 3200, chance: '50%', closeBy: U.addDays(U.today(), 10), contacts: '이재훈 과장 · 박 상무(결정)' }, null],
-      ['한결테크', '발굴', -2, { amount: 800, chance: '10%' }, null], ['동아정밀', '협상', -8, { amount: 5400, chance: '70%', closeBy: U.addDays(U.today(), 4) }, null], ['미래물산', '수주', -25, { amount: 1500, chance: '90%' }, null]],
+    door: [['유채원', '체험', -3, { skin: '건성' }, '1992-12-02'], ['한소미', '재구매', -20, { bought: '수분 크림', refill: A(3) }, null]],
+    b2b: [['청운건설', '제안', -5, { amount: 3200, chance: '50%', closeBy: A(10), contacts: '이재훈 과장 · 박 상무(결정)',
+        __people: [{ name: '박 상무', role: '결정권자', met: false, side: '' }, { name: '이재훈 과장', role: '실무', met: true, side: 'ours' }, { name: '최 팀장', role: '구매', met: true, side: '' }] }, null, -1],
+      ['한결테크', '발굴', -21, { amount: 800, chance: '10%' }, null, -21], ['동아정밀', '협상', -8, { amount: 5400, chance: '70%', closeBy: A(3), __people: [{ name: '김 대표', role: '결정권자', met: true, side: 'ours' }] }, null, -2, [2, '계약서 초안 보내기']],
+      ['미래물산', '수주', -25, { amount: 1500, chance: '90%' }, null]],
     equipment: [['대성산업', '견적', -6, { amount: 7200, chance: '30%', spec: 'CNC 2대' }, null], ['삼호기계', '방문', -1, { amount: 2000, chance: '10%' }, null]],
-    food: [['성수 한식당', '정기 거래', -6, { cycle: '매주', items: '채소 · 육류', unpaid: 120, owner: '김 사장님' }, null], ['뚝섬 분식', '정기 거래', -15, { cycle: '2주', items: '떡 · 어묵', nextDelivery: U.addDays(U.today(), 1) }, null],
-      ['왕십리 카페', '첫 주문', -3, { cycle: '매주', items: '우유 · 시럽' }, null], ['건대 고깃집', '샘플·견적', -4, { items: '돼지고기' }, null], ['성동 급식소', '신규 발굴', -1, {}, null]],
-    pharma: [['김민호 원장 (내과)', '샘플', -6, { cycle: '2주', dept: '내과' }, null], ['이수진 원장 (정형외과)', '방문', -1, { cycle: '한 달', dept: '정형외과' }, null], ['최현우 원장', '처방·도입', -20, { cycle: '2주', unpaid: 80 }, null]],
-    liquor: [['성수 포차', '정기 거래', -8, { cycle: '매주', items: '소주 · 맥주', unpaid: 60 }, null], ['한강 펍', '시음·제안', -2, { items: '수제 맥주' }, null]],
+    food: [['성수 한식당', '정기 거래', -60, { cycle: '매주', items: '채소 · 육류', owner: '김 사장님', __grade: 'A', __prices: { '양파 (20kg)': 24000, '대파': 4500, '삼겹살 (냉장)': 19800 }, __ar: [{ d: A(-12), a: 120 }] }, null, -8],
+      ['건대 고깃집', '정기 거래', -120, { cycle: '매주', items: '돼지고기', __grade: 'A', __ar: [{ d: A(-72), a: 180 }], __miss: 2 }, null, -6],
+      ['왕십리 카페', '정기 거래', -30, { cycle: '매주', items: '우유 · 시럽', __grade: 'B', __ar: [{ d: A(-40), a: 45 }] }, null, -8], ['뚝섬 분식', '정기 거래', -90, { cycle: '2주', items: '떡 · 어묵', nextDelivery: A(1), __grade: 'C' }, null, -15],
+      ['성동 급식소', '신규 발굴', -1, { __grade: 'B' }, null], ['한양대 앞 국밥', '정기 거래', -200, { cycle: '2주', __grade: 'A' }, null, -24]],
+    pharma: [['김민호 원장 (내과)', '샘플', -6, { cycle: '2주', dept: '내과', __grade: 'A' }, null, -22], ['이수진 원장 (정형외과)', '방문', -1, { cycle: '한 달', dept: '정형외과', __grade: 'B' }, null], ['최현우 원장', '처방·도입', -20, { cycle: '2주', unpaid: 80, __grade: 'C' }, null, -16]],
+    liquor: [['성수 포차', '정기 거래', -8, { cycle: '매주', items: '소주 · 맥주', unpaid: 60, __grade: 'A' }, null, -8], ['한강 펍', '시음·제안', -2, { items: '수제 맥주' }, null]],
   };
+  // 데모 활동: [고객 이름, 종류, 며칠 전, 내용]
+  const DEMO_ACTS = {
+    insurance: [['남궁진', 'call', -8, { minutes: 7, result: 'hold', text: '보험료 월 30만 원 넘으면 부담된다고 함' }], ['남궁진', 'memo', -6, { text: '딸 올해 대학 입학 — 교육비 걱정 많음' }],
+      ['남궁진', 'memo', -2, { text: '오전 통화는 잘 안 받음 · 점심 12~1시 편함' }], ['표지원', 'memo', -9, { text: '남편과 상의하고 연락 준다고 함 · 암보험 관심' }],
+      ['윤보람', 'memo', -23, { text: '메시지 보냄', message: { channel: 'sms', ad: false, text: '증권 잘 받으셨나요?' } }], ['오태민', 'call', -40, { minutes: 4, result: 'good', text: '실손 만기 때 같이 보자고 함' }]],
+    auto: [['송유리', 'memo', -10, { text: '인감 · 주민등록등본 2부 받음' }], ['박도윤', 'call', -6, { minutes: 6, result: 'hold', text: '할부 금리 비교 중' }]],
+    food: [['성수 한식당', 'visit', -22, { order: { items: '삼겹살 5kg', list: [{ name: '삼겹', qty: 5, unit: 'kg' }], total: 99000, amount: 9.9 } }], ['성수 한식당', 'visit', -15, { order: { items: '삼겹살 5kg', list: [{ name: '삼겹', qty: 5, unit: 'kg' }], total: 99000, amount: 9.9 } }],
+      ['건대 고깃집', 'visit', -35, { order: { items: '돼지고기 40kg', amount: 80 } }], ['건대 고깃집', 'visit', -28, { order: { items: '돼지고기 40kg', amount: 80 } }], ['건대 고깃집', 'visit', -6, { order: { items: '돼지고기 20kg', amount: 40 } }],
+      ['뚝섬 분식', 'visit', -27, { tags: ['만남'] }], ['뚝섬 분식', 'visit', -20, { tags: ['만남', '재고 많음'] }], ['뚝섬 분식', 'visit', -15, { tags: ['못 만남'] }],
+      ['왕십리 카페', 'visit', -8, { tags: ['만남', '신제품 관심'], text: '귀리 우유 샘플 요청' }], ['성수 한식당', 'visit', -8, { tags: ['만남', '경쟁사 왔다 감'] }]],
+    b2b: [['청운건설', 'memo', -22, { text: '첫 미팅 · 이 과장', meeting: { text: '첫 미팅 · 이 과장 — 현장 관리 엑셀로 하고 있어서 불편', minutes: 40, concerns: [] } }],
+      ['청운건설', 'memo', -8, { text: '제안서 보냄 · 열어 봄' }],
+      ['청운건설', 'memo', -1, { text: '박 상무가 예산은 3천 안쪽이면 된다고, 경쟁사 견적도 받아 놨대', meeting: { text: '박 상무가 예산은 3천 안쪽이면 된다고, 경쟁사 견적도 받아 놨대. 다음 주 목요일까지 수정 제안서 달라고', minutes: 52, budget: 3000, concerns: ['예산', '경쟁사'] } }],
+      ['동아정밀', 'memo', -2, { text: '김 대표 계약 의사 · 계약서 초안 요청', meeting: { text: '김 대표 계약 의사 · 계약서 초안 요청', minutes: 30, concerns: [] } }]],
+  };
+
   // 직접 만든 업종: 방식별 예시
   SEED['gen-personal'] = [['예시 고객 A', '상담', -2, {}, null], ['예시 고객 B', '제안', -6, {}, null]];
   SEED['gen-b2b'] = [['예시 고객사 A', '제안', -4, { amount: 2000, chance: '50%' }, null], ['예시 고객사 B', '발굴', -1, {}, null]];
@@ -44,9 +68,17 @@ const Sales = (() => {
 
   async function seedDemo(id) {
     if (DB.live() || S().seeded[id]) return;
-    for (const [name, stage, ago, fields, birthday] of SEED[id] || []) {
+    const made = {};
+    for (const [name, stage, ago, fields, birthday, last, next] of SEED[id] || []) {
       const d = U.addDays(today(), ago);
-      await DB.addCustomer({ templateId: id, name, phone: '010-0000-' + String(1000 + S().customers.length).slice(-4), stage, stageAt: d, lastActivityAt: d, fields, birthday, owner: 'personal', source: 'manual' });
+      made[name] = await DB.addCustomer({ templateId: id, name, phone: '010-0000-' + String(1000 + S().customers.length).slice(-4), stage, stageAt: d, lastActivityAt: U.addDays(today(), last != null ? last : ago),
+        fields, birthday, owner: 'personal', source: 'manual', nextContact: next ? { date: U.addDays(today(), next[0]), task: next[1] } : null });
+    }
+    for (const [name, kind, ago, body] of (DEMO_ACTS[id] || []).slice().sort((x, y) => x[2] - y[2])) {
+      const c = made[name]; if (!c) continue;
+      const keep = c.lastActivityAt;
+      await DB.addActivity(c, kind, body, 'user', U.addDays(today(), ago));
+      if (keep > c.lastActivityAt) c.lastActivityAt = keep;
     }
     S().seeded[id] = true; DB._saveLocal();
   }
@@ -68,6 +100,7 @@ const Sales = (() => {
     if (!S().templateId || picking) return renderPick();
     const t = tpl(), list = mine();
     if (tab >= t.stages.length) tab = 0;
+    if (!CareUI.views(T.type(t).id).some(([k]) => k === view)) view = 'temp';
     const stage = t.stages[tab];
     const rows = list.filter(c => c.stage === stage);
     const due = list.flatMap(c => T.followups(t, c, today()).map(f => Object.assign(f, { name: c.name })))
@@ -75,11 +108,12 @@ const Sales = (() => {
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     box.innerHTML = `
       <header class="sp-head">
-        <div><div class="sp-sub">${esc(t.name)} 템플릿${DB.live() ? '' : ' · 데모 (이 기기에만 저장)'}</div><h1>${esc(customerWord(t))} · 진행 단계</h1></div>
+        <div><div class="sp-sub">${esc(t.name)} 템플릿${DB.live() ? '' : ' · 데모 (이 기기에만 저장)'}</div><h1>${esc(customerWord(t))} 관리</h1></div>
         <div class="sp-headbtns"><button class="sp-btn sp-gold" data-sp="send">메시지 보내기</button><button class="sp-btn" data-sp="import">엑셀 가져오기</button><button class="sp-btn sp-dark" data-sp="add">+ ${esc(customerWord(t))} 등록</button></div>
       </header>
       <p class="sp-indline">${esc(T.type(t).name)} · <b>${esc(t.name)}</b> <button class="sp-link" data-sp="change">업종 바꾸기</button></p>
-      <section class="sp-card">
+      <div class="sp-chips sp-views" role="tablist" aria-label="보기">${CareUI.views(T.type(t).id).map(([k, l]) => `<button type="button" role="tab" class="sp-chip ${k === view ? 'on' : ''}" aria-selected="${k === view}" data-sp="view" data-v="${k}">${esc(l)}</button>`).join('')}</div>
+      ${view !== 'stage' ? `<div data-careview>${CareUI.view(view)}</div>` : `<section class="sp-card">
         <h2>다시 연락할 일 <span class="sp-muted">${due.length}건 · 7일 안</span></h2>
         ${due.length ? due.map(f => `<button class="sp-due ${f.overdue ? 'late' : ''}" data-sp="open" data-id="${f.customerId}"><b>${esc(md(f.date))}</b><span>${esc(f.name)} — ${esc(f.task)}</span>${f.overdue ? '<em>지남</em>' : ''}</button>`).join('') : '<p class="sp-muted">가까운 할 일이 없어요</p>'}
         <p class="sp-note">입력하지 않아도 템플릿 규칙(단계 · 날짜 · 생일 · 연락 없음)으로 자동 계산돼요</p>
@@ -90,7 +124,7 @@ const Sales = (() => {
       <div class="sp-list">
         ${rows.length ? rows.map(c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}</b><small>${esc(summary(t, c))}</small></span><span class="sp-muted">${esc(md(c.stageAt))}~</span></button>`).join('')
           : `<p class="sp-muted" style="text-align:center;padding:24px 0">'${esc(stage)}' 단계 ${esc(customerWord(t))}이 없어요</p>`}
-      </div>`;
+      </div>`}`;
   }
 
   function summary(t, c) {
@@ -172,20 +206,24 @@ const Sales = (() => {
     if (el.dataset.sp === 'note') noteSheet(el.dataset.id, null);
     if (el.dataset.sp === 'order') orderSheet(el.dataset.id);
     if (el.dataset.sp === 'msg') { const c = S().customers.find(x => x.id === el.dataset.id); if (c) reviewSend([{ c, reason: reasonOf(c) }], 'care', ''); }
+    if (el.dataset.sp === 'edit') { const d = el.closest('.sp-modal').querySelector('details.sp-edit'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth' }); } }
+    if (el.dataset.sp.startsWith('c-')) CareUI.click(el);
   }
 
   const feat = k => !!(window.CEOP_CONFIG && CEOP_CONFIG.FEATURES && CEOP_CONFIG.FEATURES[k]);
   const adOk = c => !!(c.fields && c.fields.__ad && !c.fields.__optout);
-  const RES = { good: '좋음', hold: '고민 중', later: '다시 연락', no: '거절' };
+  const RES = { good: '좋음', hold: '고민 중', later: '다시 연락', noans: '안 받음', no: '거절' };
   const actText = a => a.kind === 'memo' && a.body.message ? `메시지 (${a.body.message.channel === 'sms' ? '문자' : '카톡'}${a.body.message.ad ? ' · 광고' : ''}) — ${a.body.message.text.replace(/\s+/g, ' ').slice(0, 40)}…`
+    : a.body.meeting ? `미팅${a.body.meeting.minutes ? ' ' + a.body.meeting.minutes + '분' : ''} — ${a.body.meeting.text.slice(0, 50)}`
+    : a.body.paid ? `입금 ${Number(a.body.paid).toLocaleString('ko-KR')}만 원`
     : a.kind === 'stage' ? `${a.body.from || '처음'} → ${a.body.to}` : a.kind === 'memo' ? a.body.text
-    : a.kind === 'visit' && a.body.order ? `주문 ${a.body.order.items || ''}${a.body.order.amount ? ' · ' + Number(a.body.order.amount).toLocaleString('ko-KR') + '만 원' : ''}`
+    : a.kind === 'visit' && a.body.order ? `주문 ${a.body.order.items || ''}${a.body.order.total ? ' · ' + Number(a.body.order.total).toLocaleString('ko-KR') + '원' : a.body.order.amount ? ' · ' + Number(a.body.order.amount).toLocaleString('ko-KR') + '만 원' : ''}${a.body.order.credit ? ' · 외상' : ''}`
+    : a.kind === 'visit' ? `방문${a.body.tags && a.body.tags.length ? ' · ' + a.body.tags.join(' · ') : ''}${a.body.text ? ' — ' + a.body.text : ''}`
     : a.kind === 'call' ? `통화 ${a.body.minutes || ''}분${a.body.result ? ' · ' + (RES[a.body.result] || '') : ''}${a.body.text ? ' — ' + a.body.text : ''}` : a.kind;
 
   function openCard(id) {
     const t = tpl(), c = S().customers.find(x => x.id === id); if (!c) return;
     const next = T.nextStage(t, c.stage);
-    const acts = S().activities.filter(a => a.customerId === c.id).slice(0, 6);
     const inputs = t.fields.map(f => {
       const v = (c.fields || {})[f.key] ?? '';
       const ctl = f.type === 'select'
@@ -193,19 +231,23 @@ const Sales = (() => {
         : `<input name="${f.key}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}">`;
       return `<label class="sp-field"><span>${esc(f.label)}</span>${ctl}</label>`;
     }).join('');
+    const tp = Care.temp(t, c, S().activities, today());
     const m = modal(`
       <div class="sp-mhead"><span class="sp-av big">${esc(c.name[0])}</span><div><h2>${esc(c.name)}</h2>
-        ${c.org || c.title ? `<p class="sp-muted">${esc([c.org, c.title].filter(Boolean).join(' · '))}</p>` : ''}
-        <div class="sp-steps">${t.stages.map(s => `<span class="${t.stages.indexOf(s) <= t.stages.indexOf(c.stage) ? 'on' : ''}">${esc(s)}</span>`).join('')}</div></div></div>
+        <p class="sp-muted">${esc([c.org, c.title, c.stage + ' 단계 · ' + Math.max(0, Care._d.diff(today(), c.stageAt || today())) + '일째'].filter(Boolean).join(' · '))}</p>
+        <div class="sp-temps"><span class="sp-temp ${tp.level}">${tp.label} · ${tp.score}점</span>${CareUI.refBadge(c)}</div></div></div>
       <div class="sp-quick">
-        ${c.phone ? `<a class="sp-btn sp-call" data-sp="call" data-id="${c.id}" href="tel:${esc(c.phone.replace(/[^0-9+]/g, ''))}">전화 걸기</a>` : ''}
-        <button type="button" class="sp-btn" data-sp="note" data-id="${c.id}">말로 남기기</button>
+        ${c.phone ? `<a class="sp-btn sp-call" data-sp="call" data-id="${c.id}" href="tel:${esc(c.phone.replace(/[^0-9+]/g, ''))}">전화</a>` : ''}
         ${c.phone ? `<button type="button" class="sp-btn" data-sp="msg" data-id="${c.id}">메시지</button>` : ''}
         ${T.type(t).id === 'route' ? `<button type="button" class="sp-btn sp-gold" data-sp="order" data-id="${c.id}">주문 받기</button>` : ''}
-        ${hasPlanner() ? `<button type="button" class="sp-btn sp-dark" data-sp="visit" data-id="${c.id}">${esc(T.word(t, 'visit'))} 일정 잡기</button>` : ''}
+        ${T.type(t).id === 'b2b' ? `<button type="button" class="sp-btn sp-gold" data-sp="c-meet" data-id="${c.id}">미팅 기록</button>` : ''}
+        ${hasPlanner() ? `<button type="button" class="sp-btn" data-sp="visit" data-id="${c.id}">${esc(T.word(t, 'visit'))} 잡기</button>` : ''}
+        <button type="button" class="sp-btn sp-dark" data-sp="note" data-id="${c.id}">말로 기록</button>
       </div>
-      ${c.nextContact ? `<p class="sp-next">다음 연락 <b>${esc(md(c.nextContact.date))}</b> · ${esc(c.nextContact.task || '다시 연락')}</p>` : ''}
       ${visitsOf(c).length ? `<div class="sp-visits">${visitsOf(c).map(v => `<div><b>${esc(md(v.date))} ${esc(v.start)}</b><span>${esc(v.location || '장소 미정')}</span></div>`).join('')}</div>` : ''}
+      ${CareUI.cardBody(c)}
+      <details class="sp-edit"><summary>정보 고치기 · 단계 옮기기</summary>
+      <div class="sp-steps">${t.stages.map(s => `<span class="${t.stages.indexOf(s) <= t.stages.indexOf(c.stage) ? 'on' : ''}">${esc(s)}</span>`).join('')}</div>
       <form>${inputs}
         <label class="sp-field"><span>주소</span><input name="_address" maxlength="120" placeholder="동선 짤 때 써요" value="${esc(c.address || '')}"></label>
         <label class="sp-field"><span>생일</span><input name="_birthday" placeholder="MM-DD" value="${esc(c.birthday ? String(c.birthday).slice(-5) : '')}"></label>
@@ -220,9 +262,7 @@ const Sales = (() => {
           <button type="submit" class="sp-btn sp-dark">저장</button>
           ${next ? `<button type="button" class="sp-btn sp-gold" data-sp="next" data-id="${c.id}">${esc(next)} 단계로 →</button>` : ''}
         </div>
-      </form>
-      <h3>활동 기록</h3>
-      ${acts.length ? acts.map(a => `<div class="sp-act"><b>${esc(md(a.date))}</b><span>${esc(actText(a))}</span><em class="${a.by}">${a.by === 'auto' ? '자동' : '직접'}</em></div>`).join('') : '<p class="sp-muted">아직 기록이 없어요</p>'}`);
+      </form></details>`);
     m.querySelector('form').onsubmit = e => {
       e.preventDefault();
       const fd = new FormData(e.target), bad = [], fields = Object.assign({}, c.fields);
@@ -248,12 +288,25 @@ const Sales = (() => {
     };
   }
 
+  /** 단계가 바뀔 때: 들어간 날 기록(계약 후 관리 일정의 시작) · 계약하면 소개해 준 분께 감사 연락 알림 */
+  async function stageHook(t, c, to, d) {
+    c.fields = Object.assign({}, c.fields, { __care: Object.assign({}, (c.fields || {}).__care, { [to]: d }) });
+    if (to !== T.winStage(t)) return;
+    const r = Care.plain((c.fields || {}).referrer); if (!r) return;
+    const p = mine().find(x => x.id !== c.id && Care.plain(x.name) === r);
+    if (p && !(p.nextContact && p.nextContact.date <= U.addDays(d, 3))) {
+      p.nextContact = { date: d, task: `소개 감사 연락 (${Care.plain(c.name)}님 ${to})` };
+      await DB.updateCustomer(p);
+    }
+  }
+
   async function moveNext(id) {
     const t = tpl(), c = S().customers.find(x => x.id === id), next = c && T.nextStage(t, c.stage);
     if (!next) return;
     const r = T.moveStage(t, c, next, today(), 'user');
     Object.assign(c, r.customer);
     await DB.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, r.activity.by, r.activity.date);
+    await stageHook(t, c, next, today());
     await DB.updateCustomer(c);
     tab = t.stages.indexOf(next);
     closeModal();
@@ -274,9 +327,9 @@ const Sales = (() => {
   }
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(checkReturn, 400); });
 
-  const MOODS = [['good', '좋아요 · 다음 단계'], ['hold', '고민 중'], ['later', '다시 연락'], ['no', '거절']];
-  const DEFAULT_DAYS = { good: 7, hold: 7, later: 3, no: 90 };
-  const DEFAULT_TASK = { good: '다음 단계 진행', hold: '결정했는지 확인', later: '다시 연락', no: '안부 연락' };
+  const MOODS = [['good', '좋았어요'], ['hold', '고민 중'], ['noans', '안 받음'], ['no', '거절']];
+  const DEFAULT_DAYS = { good: 7, hold: 5, later: 3, noans: 1, no: 90 };
+  const DEFAULT_TASK = { good: '다음 단계 진행', hold: '결정했는지 확인', later: '다시 연락', noans: '다시 전화', no: '안부 연락' };
 
   /** 결과 버튼 + 말(글)에서 저장할 일 목록 만들기 */
   function planFrom(t, c, choice, parsed) {
@@ -336,7 +389,7 @@ const Sales = (() => {
         if (callMin) await DB.addActivity(c, 'call', { minutes: callMin, result: plan.mood, text }, 'user', d);
         else await DB.addActivity(c, 'memo', { text }, 'user', d);
         for (const it of plan.items.filter(x => x.on)) {
-          if (it.k === 'stage') { const r = T.moveStage(t, c, it.to, d, 'auto'); Object.assign(c, r.customer); await DB.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', d); }
+          if (it.k === 'stage') { const r = T.moveStage(t, c, it.to, d, 'auto'); Object.assign(c, r.customer); await DB.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', d); await stageHook(t, c, it.to, d); }
           if (it.k === 'next') c.nextContact = { date: it.date, task: it.task };
           if (it.k === 'todo') await DB.addActivity(c, 'memo', { text: '할 일: ' + it.task, todo: true }, 'auto', d);
         }
@@ -510,18 +563,18 @@ const Sales = (() => {
       return Object.fromEntries(data.drafts.map(d => [d.id, d.text]));
     } catch { return null; }
   }
-  async function reviewSend(items, purpose, request) {
+  async function reviewSend(items, purpose, request, preset) {
     const t = tpl(), p = Store.profile() || {}, rep = { name: p.name || '', phone: p.ceoPhone || '' };
     const ad = purpose === 'ad', ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     const local = x => MsgDraft.draft({ today: today(), name: x.c.name, honor: T.word(t, 'honor'), visit: T.word(t, 'visit'), reason: x.reason, lastNote: lastNote(x.c), purpose, request, rep });
     let m = modal('<h2>글 만드는 중…</h2><p class="sp-muted">기록을 읽고 사람마다 다른 글을 쓰고 있어요</p>');
-    const ai = await aiDrafts(items, purpose, request);
-    const texts = items.map(x => { const a = ai && ai[x.c.id]; return a ? (ad ? MsgDraft.adWrap(a, rep) : a) : local(x); });
+    const ai = preset ? null : await aiDrafts(items, purpose, request);
+    const texts = items.map(x => { if (preset && preset[x.c.id]) return preset[x.c.id]; const a = ai && ai[x.c.id]; return a ? (ad ? MsgDraft.adWrap(a, rep) : a) : local(x); });
     let i = 0, sent = 0;
     const show = () => {
       if (i >= items.length) { closeModal(); render(); return toast(sent ? `${sent}명에게 보냈어요 · 고객 카드에 기록했어요` : '보낸 메시지가 없어요'); }
       const x = items[i], why = x.reason ? (x.reason.kind === 'birthday' ? '생일' : x.reason.task || '') : '';
-      m = modal(`<div class="sp-sendhead"><b>${i + 1} / ${items.length}</b><span>${ai ? 'AI 초안' : '초안'}${ad ? ' · 광고' : ''}</span></div>
+      m = modal(`<div class="sp-sendhead"><b>${i + 1} / ${items.length}</b><span>${preset ? '준비된 글' : ai ? 'AI 초안' : '초안'}${ad ? ' · 광고' : ''}</span></div>
         <h2>${esc(x.c.name)} <small class="sp-muted">${esc(x.c.stage)}${why ? ' · ' + esc(why) : ''}</small></h2>
         <textarea class="sp-msgbox" rows="9">${esc(texts[i])}</textarea>
         <p class="sp-muted small">고쳐서 보내도 돼요. 금액 · 조건 같은 숫자는 직접 확인해 넣어 주세요.</p>
@@ -640,6 +693,8 @@ const Sales = (() => {
     else if (k === 'import') importSheet();
     else if (k === 'send') sendSheet();
     else if (k === 'reload') { DB.loaded = false; render(); DB.load().then(render); }
+    else if (k === 'view') { view = el.dataset.v; render(); }
+    else if (k.startsWith('c-')) CareUI.click(el);
   }
 
   /** 홈 화면용: 며칠 안의 다시 연락할 일 (날짜순) */
@@ -669,34 +724,7 @@ const Sales = (() => {
   }
 
   /** 주문 받기 (거래처 순회형): 품목 · 금액 · 다음 납품일 → 방문 기록 + 다음 납품 알림 */
-  function orderSheet(id) {
-    const c = S().customers.find(x => x.id === id); if (!c) return;
-    const f0 = c.fields || {};
-    const m = modal(`<h2>${esc(c.name)} 주문</h2>
-      <form>
-        <label class="sp-field"><span>품목 · 수량</span><input name="items" maxlength="120" required placeholder="예: 양파 2박스 · 삼겹살 10kg" value="${esc(f0.items || '')}"></label>
-        <label class="sp-field"><span>금액 (만 원)</span><input name="amount" type="number" inputmode="decimal" min="0" step="0.1"></label>
-        <label class="sp-field"><span>납품일</span><input name="delivery" type="date" value="${esc(U.addDays(today(), 1))}"></label>
-        <label class="sp-chk"><input type="checkbox" name="credit"> <span>외상 (미수금에 더하기)</span></label>
-        <div class="sp-err" aria-live="polite"></div>
-        <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">주문 저장</button></div>
-      </form>`);
-    m.querySelector('form').onsubmit = e => {
-      e.preventDefault();
-      const fm = e.target, amount = fm.amount.value === '' ? null : Number(fm.amount.value), d = fm.delivery.value;
-      if (d && !T._date.isYmd(d)) return void (m.querySelector('.sp-err').textContent = '납품일을 확인해 주세요.');
-      act(async () => {
-        const fields = Object.assign({}, c.fields, { items: fm.items.value.trim() });
-        if (d) fields.nextDelivery = d;
-        if (fm.credit.checked && amount) fields.unpaid = Math.round(((Number(fields.unpaid) || 0) + amount) * 10) / 10;
-        c.fields = fields; c.lastActivityAt = today();
-        await DB.updateCustomer(c);
-        await DB.addActivity(c, 'visit', { order: { items: fm.items.value.trim(), amount, delivery: d || null, credit: !!fm.credit.checked } }, 'user', today());
-        closeModal(); toast(`주문을 저장했어요${d ? ' · 납품 전날 알림' : ''}`);
-      });
-    };
-  }
-
+  function orderSheet(id) { CareUI.orderSheet(id); }
   /** 홈 화면 · 마감 보고용 숫자 (영업 방식별) */
   function stats() {
     if (!DB.loaded || !S().templateId) return null;
@@ -727,6 +755,7 @@ const Sales = (() => {
   }
 
   return {
+    _kit: { actText, visitsOf, hasPlanner, modal, closeModal, toast, act, tpl, mine, DB, S, today, md, esc, reviewSend, reasonOf, openCard, noteSheet, markCall, planVisit, stageHook, feat, rerender: () => render(), setView: v => { view = v; } },
     dayReport, stats, typeOf, openSend: g => sendSheet(g), startPick: () => { picking = true; pickOpen = null; }, noun: () => typeOf().noun,
     due, openCustomer: id => openCard(id), _checkReturn: () => checkReturn(),
     customer: id => S().customers.find(x => x.id === id) || null,

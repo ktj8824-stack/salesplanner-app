@@ -110,7 +110,7 @@ const App = {
       this.updateChatDot(); return;
     }
     this.bind(root);
-    if (this.tab === 'home') this.fillRoute();
+    if (this.tab === 'home') { this.fillRoute(); if (typeof CareUI !== 'undefined') CareUI.bindHome(root); }
     this.updateChatDot();
   },
 
@@ -150,24 +150,13 @@ const App = {
     if (typeof Sales === 'undefined' || !SalesStore.loaded) return '';
     if (!SalesStore.data.templateId) return '';   // 업종을 아직 안 골랐으면 render() 가 업종 고르기 화면을 띄움
     const visits = Store.byDate(U.today()).filter(s => s.status !== 'cancelled' && s.category === 'external');   // 오늘 외부 방문
-    const due = Sales.due(3), late = due.filter(f => f.overdue), soon = due.filter(f => !f.overdue);
-    const first = visits.find(v => U.at(v.date, v.start) > new Date());
-    const fc = first && first.briefing && first.briefing.customerId ? Sales.customer(first.briefing.customerId) : null;
-    const lastMemo = fc && SalesStore.data.activities.find(a => a.customerId === fc.id && a.kind === 'memo');
-    const line = [visits.length ? `오늘 방문 <b>${visits.length}곳</b>` : '오늘 잡힌 방문은 없어요',
-      soon.length ? `다시 연락 <b>${soon.length}명</b>` : '', late.length ? `<b class="late">지난 할 일 ${late.length}건</b>` : ''].filter(Boolean).join(' · ');
-    const tip = fc ? `<br>${U.esc(first.start)} ${U.esc(fc.name)} — ${lastMemo ? '지난 메모: ' + U.esc(lastMemo.body.text) : U.esc(fc.stage) + ' 단계'}`
-      : first ? `<br>다음: ${U.esc(first.start)} ${U.esc(first.title)}${first.briefing && first.briefing.notes ? ' — ' + U.esc(first.briefing.notes) : ''}` : '';
     const rep = Sales.dayReport(U.today(), visits, this.profile().name);
     const showRep = new Date().getHours() >= 16 || rep.counts.calls + rep.counts.memos + rep.counts.moves > 0;
+    let care = '';
+    try { care = CareUI.home(); } catch (e) { console.error(e); }
     return `<div class="sp-home">
+      ${care}
       ${showRep ? `<section class="sp-card"><h2>오늘 마감 보고서 <span class="sp-muted">자동 작성</span></h2><p class="sp-brief">방문 <b>${rep.counts.visits}</b> · 통화 <b>${rep.counts.calls}</b> · 단계 이동 <b>${rep.counts.moves}</b> · 메모 <b>${rep.counts.memos}</b></p><button class="sp-btn sp-dark" data-report style="width:100%;margin-top:8px">보고서 보기 · 보내기</button></section>` : ''}
-      <section class="sp-card"><h2>오늘 브리핑 <span class="sp-muted">${U.esc(Sales.templateName())}</span></h2><p class="sp-brief">${line}${tip}</p></section>
-      ${this.typeCards()}
-      ${due.length ? `<section class="sp-card"><h2>다시 연락할 ${U.esc(Sales.noun())} <span class="sp-muted">3일 안</span></h2>
-        ${due.slice(0, 4).map(f => `<button class="sp-due ${f.overdue ? 'late' : ''}" data-opencust="${U.esc(f.customerId)}"><b>${U.esc(f.date.slice(5).replace('-', '.'))}</b><span>${U.esc(f.name)} — ${U.esc(f.task)}</span>${f.overdue ? '<em>지남</em>' : ''}</button>`).join('')}
-        <button class="sp-btn sp-gold sp-wide" data-sendmsg="due">${due.length}명에게 메시지 한 번에 보내기</button>
-        ${due.length > 4 ? `<button class="sp-btn" data-gotab="customers" style="width:100%;margin-top:6px">${due.length - 4}건 더 보기</button>` : ''}</section>` : ''}
     </div>`;
   },
 
@@ -178,29 +167,6 @@ const App = {
     const mine = SalesStore.data.customers.filter(c => c.templateId === SalesStore.data.templateId);
     Store.data.schedules = Store.data.schedules.filter(s => !s.demoDay).concat(Demo.dayFor(t, mine, Templates.type(t).id));
     Store._saveDemo();
-  },
-
-  /** 영업 방식별 홈 카드 — 순회형: 이번 주 들를 곳 · 납품 · 미수금 / 수주형: 예상 수주 · 결정 임박 / 개인형: 만기 · 소개 */
-  typeCards() {
-    const st = Sales.stats(); if (!st) return '';
-    const e = U.esc, d = x => e(String(x).slice(5).replace('-', '.')), won = n => Number(n).toLocaleString('ko-KR');
-    const rows = (list, fn) => list.slice(0, 4).map(x => `<button class="sp-due ${x.overdue ? 'late' : ''}" data-opencust="${e(x.id)}">${fn(x)}</button>`).join('');
-    if (st.type === 'route') return `
-      <section class="sp-card"><h2>이번 주 들를 거래처 <span class="sp-muted">방문 주기 기준 · ${st.visits.length}곳</span></h2>
-        ${st.visits.length ? rows(st.visits, x => `<b>${d(x.date)}</b><span>${e(x.name)}</span>${x.overdue ? '<em>지남</em>' : ''}`) : '<p class="sp-muted">거래처 카드에 방문 주기(매주 · 2주 …)를 넣으면 자동으로 챙겨 드려요</p>'}</section>
-      <div class="sp-kpis">
-        <section class="sp-card"><h2>납품 예정</h2><p class="sp-big">${st.deliveries.length}<small>건 · 3일 안</small></p>${st.deliveries.slice(0, 2).map(x => `<p class="sp-muted small">${d(x.date)} ${e(x.name)}</p>`).join('')}</section>
-        <section class="sp-card"><h2>미수금</h2><p class="sp-big">${won(st.unpaid)}<small>만 원</small></p><p class="sp-muted small">${st.unpaidN}곳</p></section>
-      </div>`;
-    if (st.type === 'b2b') return `
-      <div class="sp-kpis">
-        <section class="sp-card"><h2>진행 중 금액</h2><p class="sp-big">${won(st.pipeline)}<small>만 원</small></p></section>
-        <section class="sp-card"><h2>예상 수주</h2><p class="sp-big">${won(st.weighted)}<small>만 원</small></p><p class="sp-muted small">수주 가능성 반영</p></section>
-      </div>
-      ${st.closing.length ? `<section class="sp-card"><h2>결정 임박 <span class="sp-muted">2주 안</span></h2>${rows(st.closing, x => `<b>${d(x.date)}</b><span>${e(x.name)} · ${won(x.amount)}만 원 · ${x.chance}%</span>`)}</section>` : ''}`;
-    return st.renewals.length || st.referrals ? `
-      ${st.renewals.length ? `<section class="sp-card"><h2>만기 · 갱신 다가옴 <span class="sp-muted">45일 안</span></h2>${rows(st.renewals, x => `<b>${d(x.date)}</b><span>${e(x.name)} — ${e(x.label)}</span>`)}</section>` : ''}
-      ${st.referrals ? `<section class="sp-card"><h2>소개 고리</h2><p class="sp-brief">소개로 온 ${e(st.noun)} <b>${st.referrals}명</b> · 계약 ${st.wins}명 — 소개해 준 분께 감사 연락을 잊지 마세요</p></section>` : ''}` : '';
   },
 
   /** 오늘 장소가 있는 일정 (시간순). 고객 방문이면 고객 주소를 먼저 씀 */
