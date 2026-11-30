@@ -1,7 +1,7 @@
 /* =========================================================================
    세일즈플래너 하루 동선 (홈 카드)
    - 오늘 장소가 있는 일정을 시간 순서대로 한 줄 동선으로 보여 줌
-   - 장소 → 좌표: 서버 myplanner-route (카카오 주소 · 장소 검색). 한 번 찾은 좌표는 폰에 저장
+   - 장소 → 좌표: 서버 sp-route (카카오 주소 · 장소 검색). 한 번 찾은 좌표는 폰에 저장
    - 구간마다 대략 이동 시간을 재서 '빠듯해요' 표시
    - 시간 순서보다 짧은 순서가 있으면 알려 줌 (일정은 바꾸지 않음 — 바꿀지는 사람이 정함)
    - 네이버 지도 앱으로 경유지까지 한 번에 길안내 (앱이 없으면 다음 장소만 웹 지도로)
@@ -56,7 +56,7 @@
       let hit = null;
       for (const service of ['kakao_address', 'kakao_local']) {
         try {
-          const { data } = await Store.client.functions.invoke('myplanner-route', { body: { service, keyword: q } });
+          const { data } = await Store.client.functions.invoke('sp-route', { body: { service, keyword: q } });
           const d = data && data.documents && data.documents[0];
           if (d && d.x && d.y) { hit = [Number(d.y), Number(d.x)]; break; }
         } catch { /* 다음 방법 */ }

@@ -14,8 +14,8 @@
   const DEV_SECRETARY = WEB;
   const DEV_DRIVER = './driver.html';         // 기사님 배차표 (대표 앱 저장소에 들어 있음)   // 개발 PC의 비서 웹 파일 (분리본에서는 tools/package_split.cjs 가 맞게 바꿔 씀)
   window.CEOP_CONFIG = Object.freeze({
-    SUPABASE_URL: 'https://iaccdqcthhtvvetmbryr.supabase.co',   // 서울 서버 (버디 · 마이플래너와 같이 씀 · 이름은 ceo_ 로 구분)
-    SUPABASE_KEY: 'sb_publishable_2aCvpHt1ANEtjLvu2aOQGA_fk6afbvA', // 공개용 키 (sb_publishable_ 만)
+    SUPABASE_URL: 'https://qkofajeyugzfmlibpzxj.supabase.co',   // 세일즈플래너 전용 무료 서버 (서울 · 2026-11-30부터)
+    SUPABASE_KEY: 'sb_publishable_4eh2d_s3jh-U2XXA3pCrCA_Wqrfbp3f', // 공개용 키 (sb_publishable_ 만)
     // 토스페이먼츠 결제위젯 클라이언트 키 — 지금은 토스 문서용 공개 테스트 키 (실제 돈 안 나감). 가맹 후 live_gck_... 로 교체
     TOSS_CLIENT_KEY: 'test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm',
     PAY_URL: APP + 'payment.html',   // 아이폰 앱에서는 사파리로 이 결제 화면을 열어요
@@ -26,8 +26,8 @@
     // 기능 스위치 — 서버가 아직 안 올라간 기능은 꺼 두어 화면에 안 보이게 (스토어 심사: 안 되는 버튼이 없어야 함)
     // 서버 작업(sp-account · sp_join_codes · sp-message-draft) 뒤에 true 로 바꾸면 바로 켜져요
     FEATURES: Object.freeze({
-      signup: false,      // 앱: 회사 코드로 시작 · 혼자 쓰기 / 웹: 회사 등록 · 팀원 초대
-      aiDraft: false,     // 메시지 초안을 서버 AI로 (끄면 폰 안 기본 초안)
+      signup: true,       // 앱: 회사 코드로 시작 · 혼자 쓰기 / 웹: 회사 등록 · 팀원 초대
+      aiDraft: true,      // 메시지 초안을 서버 AI로 (끄면 폰 안 기본 초안)
       adMessage: false,   // 광고 메시지 · 광고 수신 동의 칸 (2단계에서)
     }),
   });
