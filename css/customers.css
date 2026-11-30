@@ -245,3 +245,7 @@
 .sp-inlinedate { min-height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; font: inherit; font-size: 13px; }
 [hidden] { display: none !important; }
 .sp-head .sp-headbtns .sp-btn { padding: 0 8px; font-size: 13px; white-space: nowrap; min-width: 0; }
+.sp-sample { border: 1px dashed var(--gold, #c9a45c); }
+.sp-sample p { margin: 6px 0 12px; }
+.sp-samplebar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0 10px; padding: 8px 12px; border-radius: 10px; background: rgba(201,164,92,.12); font-size: 13px; }
+.sp-samplebar .sp-link { white-space: nowrap; }

@@ -26,7 +26,8 @@ const SalesStore = {
       owner: c.owner || 'personal', source: c.source || 'manual',
       next_contact_at: (c.nextContact && c.nextContact.date) || null, next_contact_task: (c.nextContact && c.nextContact.task ? String(c.nextContact.task).slice(0, 80) : null),
       org: c.org ? String(c.org).slice(0, 60) : null, title: c.title ? String(c.title).slice(0, 60) : null,
-      email: c.email ? String(c.email).slice(0, 80) : null, address: c.address ? String(c.address).slice(0, 120) : null };
+      email: c.email ? String(c.email).slice(0, 80) : null, address: c.address ? String(c.address).slice(0, 120) : null,
+      ...(c.companyId ? { company_id: c.companyId } : {}) };
   },
   actFromRow(a) { return { id: a.id, customerId: a.customer_id, kind: a.kind, date: a.date, by: a.by, body: a.body || {} }; },
 
@@ -79,6 +80,35 @@ const SalesStore = {
       const { error } = await Store.client.from('sp_customers').update(row).eq('id', c.id);
       if (error) throw new Error('저장하지 못했어요: ' + error.message);
     } else this._saveLocal();
+  },
+
+  /** 한 번에 여러 고객 + 기록 넣기 (예시 넣기). acts: [{ customerId, kind, date, body }] */
+  async addMany(customers, acts) {
+    customers.forEach(c => { c.id = c.id || this.newId(); });
+    const rows = acts.map(a => ({ id: this.newId(), customerId: a.customerId, kind: a.kind, date: a.date, by: 'user', body: a.body || {} }));
+    if (this.live()) {
+      const r1 = await Store.client.from('sp_customers').insert(customers.map(c => this.toRow(c)));
+      if (r1.error) throw new Error('예시를 넣지 못했어요: ' + r1.error.message);
+      if (rows.length) {
+        const r2 = await Store.client.from('sp_activities').insert(rows.map(a => ({ id: a.id, customer_id: a.customerId, rep_id: this.me(), kind: a.kind, date: a.date, by: a.by, body: a.body })));
+        if (r2.error) { await Store.client.from('sp_customers').delete().in('id', customers.map(c => c.id)); throw new Error('예시 기록을 넣지 못했어요: ' + r2.error.message); }
+      }
+    }
+    this.data.customers.push(...customers);
+    this.data.activities.unshift(...rows.sort((a, b) => (a.date < b.date ? 1 : -1)));
+    this._saveLocal();
+  },
+
+  /** 고객 여러 명 지우기 (기록도 함께) */
+  async removeMany(ids) {
+    const set = new Set(ids); if (!set.size) return;
+    if (this.live()) {
+      const { error } = await Store.client.from('sp_customers').delete().in('id', [...set]);
+      if (error) throw new Error('지우지 못했어요: ' + error.message);
+    }
+    this.data.customers = this.data.customers.filter(c => !set.has(c.id));
+    this.data.activities = this.data.activities.filter(a => !set.has(a.customerId));
+    this._saveLocal();
   },
 
   /** 활동 기록. by: 'user' | 'auto' */

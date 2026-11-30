@@ -310,6 +310,7 @@ const CareUI = (() => {
         <p class="sp-hi">${first ? esc(first) + '님, ' : ''}오늘은 <b>${pk.length}${unit()}</b>${pk.length ? (unit() === '명' ? '에게' : '에') + ' 연락하면 돼요' : ' — 급한 연락은 없어요'}</p>
         <div class="sp-tri"><div><b>${pk.length}</b><small>연락</small></div><div><b>${visits}</b><small>${esc(T.word(t, 'visit'))}</small></div><div class="${cool ? 'late' : ''}"><b>${cool}</b><small>식는 중</small></div></div>
         ${pk.length ? `<p class="sp-muted small">급한 순서대로 골랐어요</p>${rows}` : `<p class="sp-muted small">지난 약속 · 오늘 약속 · 식는 ${esc(noun)} · 관리 일정이 생기면 여기에 모여요</p>`}
+        ${!list().length ? `<button class="sp-btn sp-gold sp-wide" data-care="sample">예시 ${esc(noun)} 넣고 모든 기능 둘러보기</button><p class="sp-muted small">가상 ${esc(noun)} · 기록 · 오늘 일정이 들어가요. 고객 탭에서 한 번에 지울 수 있어요.</p>` : ''}
         ${pk.length > 5 ? `<button class="sp-btn sp-wide" data-care="view" data-v="temp">${pk.length - 5}${unit()} 더 보기 · ${esc(pk.slice(5, 7).map(p => p.c.name).join(', '))}</button>` : ''}
         ${pk.filter(p => p.c.phone).length > 1 ? `<button class="sp-btn sp-gold sp-wide" data-care="sendall">${pk.filter(p => p.c.phone).length}${toWhom()} 메시지 한 번에</button>` : ''}
       </section>
@@ -354,6 +355,7 @@ const CareUI = (() => {
         await SalesStore.updateCustomer(c); App.render(); K().toast(`${c.name}님은 내일 다시 보여 드릴게요`);
       });
       else if (k === 'view') { K().setView(el.dataset.v); App.go('customers'); }
+      else if (k === 'sample') K().act(async () => { const n = await K().insertSamples(K().S().templateId); K().toast(`예시 ${n}${unit()}을 넣었어요`); App.render(); });
       else if (k === 'week') weekSheet();
       else if (k === 'sendall') { const it = picks().filter(p => p.c.phone).slice(0, 50).map(p => ({ c: p.c, reason: K().reasonOf(p.c) })); K().reviewSend(it, 'care', ''); }
     });
