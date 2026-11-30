@@ -14,15 +14,25 @@
   const dow = s => new Date(toDay(s) * 864e5).getUTCDay();
   const num = w => (/^\d+$/.test(w) ? Number(w) : NUM[w] || null);
 
-  const POS = /(좋대|좋았|좋다고|좋아하|괜찮대|괜찮다고|긍정|하재|하자고|진행하|계약하|사인|결정했|해 보재|해보재|오케이|하기로)/;
-  const NEG = /(거절|안 한대|안한대|안 하겠|싫대|관심 없|관심없|필요 없|필요없|다른 데|다른데로|취소)/;
-  const HOLD = /(고민|생각해 보|생각해보|보류|미루|나중에|애매)/;
+  const POS = /(좋대|좋았|좋다고|좋아하|괜찮대|괜찮다고|긍정|하재|하자고|하자네|진행하|계약하|계약서 쓰|계약서쓰|도장|사인|결정했|해 보재|해보재|오케이|하기로)/;
+  const NEG = /(거절|안 한대|안한대|안 하겠|싫대|관심 없|관심없|필요 없|필요없|다른 데로|다른데로|다른 데서 하기로|다른 데 했|다른 데랑 하기로|취소)/;
+  const HOLD = /(고민|생각해 보|생각해보|보류|미루|나중에|애매|비교해|비교하)/;
+  /** '관심 없다고 하진 않았어'처럼 부정을 다시 부정한 말은 거절로 치지 않음 */
+  const unNeg = t => t.replace(/(관심\s?없|필요\s?없|싫|안\s?한)[^.!?\n]{0,10}?(하진|하지는|진|지는|지)\s?않/g, ' ');
   const TODO = /(보내|챙겨|준비|자료|메일|문자|견적|확인해|알아봐|드리기로|가져가)/;
 
   /** 날짜 찾기 → { date, text } 또는 null. today: 'YYYY-MM-DD' */
   function findDate(text, today) {
     const t = text.replace(/\s+/g, ' ');
     let m;
+    // '다음 달 15일' · '이번 달 20일' → 그 달의 그날
+    if ((m = t.match(/(다음\s*달|담달|이번\s*달|이달)\s*(\d{1,2})\s*일/))) {
+      const y = Number(today.slice(0, 4)), mo = Number(today.slice(5, 7)) + (/다음|담/.test(m[1]) ? 1 : 0);
+      const yy = mo > 12 ? y + 1 : y, mm = String(mo > 12 ? mo - 12 : mo).padStart(2, '0'), dd = String(m[2]).padStart(2, '0');
+      const d = `${yy}-${mm}-${dd}`;
+      if (fromDay(toDay(d)) !== d) return null;
+      return { date: d, text: m[0] };
+    }
     if ((m = t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/)) || (m = t.match(/(?:^|\s)(\d{1,2})\/(\d{1,2})(?:\s|$)/))) {
       const y = Number(today.slice(0, 4)), mm = String(m[1]).padStart(2, '0'), dd = String(m[2]).padStart(2, '0');
       let d = `${y}-${mm}-${dd}`;
@@ -46,6 +56,16 @@
       return { date: add(today, days), text: m[0] };
     }
     if ((m = t.match(/(하루|이틀|사흘|나흘)\s*(뒤|후)/))) return { date: add(today, NUM[m[1]]), text: m[0] };
+    if ((m = t.match(/(일주일|열흘|보름)\s*(뒤|후|있다가|쯤)/))) return { date: add(today, { 일주일: 7, 열흘: 10, 보름: 15 }[m[1]]), text: m[0] };
+    // 날짜만 말한 '15일에' → 이번 달 15일 (지났으면 다음 달)
+    if ((m = t.match(/(?:^|[^\d월])(\d{1,2})\s*일\s*(에|까지|날|쯤)/))) {
+      const y = Number(today.slice(0, 4)), mo = Number(today.slice(5, 7)), dd = String(m[1]).padStart(2, '0');
+      let d = `${y}-${String(mo).padStart(2, '0')}-${dd}`;
+      if (fromDay(toDay(d)) === d) {
+        if (d < today) { const nm = mo === 12 ? 1 : mo + 1, ny = mo === 12 ? y + 1 : y; d = `${ny}-${String(nm).padStart(2, '0')}-${dd}`; }
+        if (fromDay(toDay(d)) === d) return { date: d, text: m[0].replace(/^[^\d]/, '').trim() };
+      }
+    }
     if ((m = t.match(/다음\s*달|담달|다음달/))) return { date: add(today, 30), text: m[0] };
     if ((m = t.match(/다음\s*주|담주|다음주/))) return { date: add(today, 7), text: m[0] };
     if ((m = t.match(/글피/))) return { date: add(today, 3), text: m[0] };
@@ -65,7 +85,8 @@
     parse(text, today) {
       const clean = String(text || '').trim();
       const ss = sentences(clean);
-      const mood = NEG.test(clean) ? 'no' : POS.test(clean) ? 'good' : HOLD.test(clean) ? 'hold' : null;
+      const m2 = unNeg(clean);
+      const mood = NEG.test(m2) ? 'no' : POS.test(m2) ? 'good' : HOLD.test(m2) ? 'hold' : null;
       const d = findDate(clean, today);
       const ds = d ? ss.find(x => x.includes(d.text)) || null : null;          // 날짜가 들어 있는 문장 = 다음 연락 내용
       const todos = ss.filter(x => TODO.test(x) && x !== ds).map(x => x.replace(/\s+/g, ' ').slice(0, 60));

@@ -51,7 +51,16 @@
     return '';
   }
   function birthday(v) {
-    const m = String(v || '').match(/(\d{2,4})\D*(\d{1,2})\D*(\d{1,2})/); if (!m) return null;
+    const raw = String(v || '').trim();
+    let m;
+    if (/^\d{6}$/.test(raw)) m = [raw, raw.slice(0, 2), raw.slice(2, 4), raw.slice(4)];          // 850315 (주민번호 앞자리 모양)
+    else if (/^\d{8}$/.test(raw)) m = [raw, raw.slice(0, 4), raw.slice(4, 6), raw.slice(6)];     // 19850315
+    else if (/^\d{4}$/.test(raw) || /^\d{1,2}\D+\d{1,2}$/.test(raw)) {                          // 0315 · 3/15 · 03-15 → 해 없는 생일
+      const mm = /^\d{4}$/.test(raw) ? [raw.slice(0, 2), raw.slice(2)] : raw.split(/\D+/);
+      const mo = +mm[0], d = +mm[1]; if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      return `${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    } else m = raw.match(/(\d{2,4})\D+(\d{1,2})\D+(\d{1,2})/);
+    if (!m) return null;
     let y = +m[1]; if (y < 100) y += y > 30 ? 1900 : 2000;
     const mo = +m[2], d = +m[3]; if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
     return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;

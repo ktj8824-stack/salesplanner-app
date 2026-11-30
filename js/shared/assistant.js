@@ -23,7 +23,7 @@
   ];
 
   const A = {
-    EXAMPLES: ['길 막혀서 15분 늦어', '점심 30분 미뤄 줘', '목요일 오후 3시에 한빛전자 미팅 잡아 줘, 삼성동에서', '내일 첫 출발 몇 시야?'],
+    EXAMPLES: ['길 막혀서 15분 늦어', '다음 상담 30분 미뤄 줘', '내일 오후 2시 김민수 고객 상담 잡아 줘, 수원역에서', '내일 첫 출발 몇 시야?'],
 
     /** ctx: { schedules, now(Date), profile } */
     interpret(text, ctx) {
@@ -215,10 +215,10 @@
       const arriveBy = U.addMin(U.at(s.date, s.start), -((Backtime.CATEGORIES[s.category] || {}).arriveEarlyMin || 0));
       return {
         kind: 'action',
-        say: `'${s.title}'에 ${n}분 늦는다고 비서에게 알릴게요.`,
-        lines: [`${s.title} · ${s.start} 시작`, `도착 예상 ${U.hm(U.addMin(arriveBy, n))} (원래 ${U.hm(arriveBy)})`, `비서에게 알림 + 상대방에게 보낼 문자 초안`],
+        say: `'${s.title}'에 ${n}분 늦는다고 팀장에게 알릴게요.`,
+        lines: [`${s.title} · ${s.start} 시작`, `도착 예상 ${U.hm(U.addMin(arriveBy, n))} (원래 ${U.hm(arriveBy)})`, `팀장에게 알림 + 상대방에게 보낼 문자 초안`],
         changes: [],
-        notify: { body: `${reason}'${s.title}'에 ${n}분 정도 늦을 것 같아요. 상대방께 전달 부탁해요.`, ref: s.id },
+        notify: { body: `${reason}'${s.title}'에 ${n}분 정도 늦을 것 같아요. 참고로 알려 드려요.`, ref: s.id },
         draft: `${who}${reason}${n}분 정도 늦을 것 같습니다. 죄송합니다. 최대한 빨리 가겠습니다.`,
       };
     },
@@ -254,9 +254,9 @@
       return {
         kind: 'action',
         say: `${this.eul(s.title)} ${moved ? `${this.dayLabel(date)} ` : ''}${this.ro(start)} 옮길까요?`,
-        lines: [`${s.title}`, `${moved ? `${this.dayLabel(s.date)} ` : ''}${s.start}–${s.end} → ${toLabel}–${end}`, ...(moved ? [`날짜가 ${this.dayLabel(date)}로 바뀌어요`] : []), ...warns.map(w => `주의: ${w.msg}`), priv ? '개인 일정이라 비서에게는 알리지 않아요' : '바꾸면 비서에게 자동으로 알려요'],
+        lines: [`${s.title}`, `${moved ? `${this.dayLabel(s.date)} ` : ''}${s.start}–${s.end} → ${toLabel}–${end}`, ...(moved ? [`날짜가 ${this.dayLabel(date)}로 바뀌어요`] : []), ...warns.map(w => `주의: ${w.msg}`), priv ? '개인 일정이라 팀장에게는 알리지 않아요' : '바꾸면 팀장에게도 알려요'],
         changes: [{ op: 'upsert', schedule: next }],
-        notify: priv ? null : { body: `대표님이 '${s.title}' 시간을 ${s.start} → ${moved ? `${this.dayLabel(date)} ` : ''}${this.ro(start)} 바꿨어요. 상대방께 전달 부탁해요.`, ref: s.id },
+        notify: priv ? null : { body: `제가 '${s.title}' 시간을 ${s.start} → ${moved ? `${this.dayLabel(date)} ` : ''}${this.ro(start)} 바꿨어요. 참고로 알려 드려요.`, ref: s.id },
       };
     },
 
@@ -271,17 +271,17 @@
         const next = { ...s, location: to };
         return {
           kind: 'action', say: `'${s.title}' 장소를 '${to}'${this.batchim(to) ? '으로' : '로'} 바꿀까요?`,
-          lines: [s.title, `${s.location || '장소 없음'} → ${to}`, priv ? '개인 일정이라 비서에게는 알리지 않아요' : '바꾸면 비서에게 이동 시간 확인을 부탁해요'],
+          lines: [s.title, `${s.location || '장소 없음'} → ${to}`, priv ? '개인 일정이라 팀장에게는 알리지 않아요' : '바꾸면 이동 시간을 다시 계산하고 팀장에게도 알려요'],
           changes: [{ op: 'upsert', schedule: next }],
-          notify: priv ? null : { body: `대표님이 '${s.title}' 장소를 '${to}'(으)로 바꿨어요. 이동 시간 · 상대방 연락 확인 부탁해요.`, ref: s.id },
+          notify: priv ? null : { body: `제가 '${s.title}' 장소를 '${to}'(으)로 바꿨어요. 참고로 알려 드려요.`, ref: s.id },
         };
       }
       if (priv) return { kind: 'answer', say: `${this.eul(s.title)} 어디로 바꿀지 같이 말씀해 주세요. 예: "장소 소담으로 바꿔 줘"` };
       return {
-        kind: 'action', say: `'${s.title}' 장소를 바꿔 달라고 비서에게 부탁할게요.`,
-        lines: [`${s.title} · 지금 장소 ${s.location || '없음'}`, '비서가 새 장소를 정하고 상대방께 연락해요'],
+        kind: 'action', say: `'${s.title}' 장소를 바꾸려고 한다고 팀장에게 알릴게요.`,
+        lines: [`${s.title} · 지금 장소 ${s.location || '없음'}`, '새 장소가 정해지면 "장소 ○○로 바꿔 줘"라고 말해 주세요'],
         changes: [],
-        notify: { body: `대표님이 '${s.title}' (${this.when(s)}) 장소를 바꿔 달라고 하셨어요. 새 장소를 정해서 알려 주세요.`, ref: s.id },
+        notify: { body: `제가 '${s.title}' (${this.when(s)}) 장소를 바꾸려고 해요. 좋은 장소가 있으면 알려 주세요.`, ref: s.id },
       };
     },
 
@@ -297,9 +297,9 @@
         return {
           kind: 'action',
           say: `${rel} 일정 ${day.length}건을 모두 취소할까요?`,
-          lines: [...day.map(s => this.label(s)), shared.length ? '취소하면 비서에게 알리고, 상대방 연락은 비서가 해요' : '개인 일정이라 비서에게는 알리지 않아요'],
+          lines: [...day.map(s => this.label(s)), shared.length ? '취소하면 팀장에게 알려요 · 상대방 연락은 직접 해 주세요' : '개인 일정이라 팀장에게는 알리지 않아요'],
           changes: day.map(s => ({ op: 'cancel', schedule: { ...s, status: 'cancelled' } })),
-          notify: shared.length ? { body: `대표님이 ${rel} 일정 ${shared.length}건을 취소했어요: ${shared.map(s => this.label(s)).join(', ')}. 상대방께 연락 부탁해요.`, ref: shared[0].id } : null,
+          notify: shared.length ? { body: `제가 ${rel} 일정 ${shared.length}건을 취소했어요: ${shared.map(s => this.label(s)).join(', ')}. 참고로 알려 드려요.`, ref: shared[0].id } : null,
         };
       }
       // 이름·분류를 말하지 않았고 날짜도 없으면, 엉뚱한 일정을 고르지 않게 되묻기
@@ -310,9 +310,9 @@
       return {
         kind: 'action',
         say: `${this.eul(s.title)} 취소할까요?`,
-        lines: [this.label(s), priv ? '개인 일정이라 비서에게는 알리지 않아요' : '취소하면 비서에게 알리고, 상대방 연락은 비서가 해요'],
+        lines: [this.label(s), priv ? '개인 일정이라 팀장에게는 알리지 않아요' : '취소하면 팀장에게 알려요 · 상대방 연락은 직접 해 주세요'],
         changes: [{ op: 'cancel', schedule: { ...s, status: 'cancelled' } }],
-        notify: priv ? null : { body: `대표님이 '${this.label(s)}' 일정을 취소했어요. 상대방께 연락 부탁해요.`, ref: s.id },
+        notify: priv ? null : { body: `제가 '${this.label(s)}' 일정을 취소했어요. 참고로 알려 드려요.`, ref: s.id },
       };
     },
     relDay(ymd, now) {
@@ -331,6 +331,10 @@
       // '내일 밤 12시' = 모레 00:00 (자정은 다음 날)
       if (date && /밤\s*12\s*시/.test(t)) date = U.addDays(date, 1);
       if (!date || !start) return { kind: 'answer', say: `${!date ? '날짜를' : '시간을'} 같이 말씀해 주세요. 예: "목요일 오후 3시에 한빛전자 미팅 잡아 줘"` };
+      // '성수동에서 출발' 은 약속 장소가 아니라 출발지 — 먼저 떼어 내요
+      const fromM = t.match(/,?\s*([^\s,]+(?:\s[^\s,]+)?)\s*에서\s*출발(?:해|할게|하려고|예정)?[요]?/);
+      const fromPlace = fromM ? fromM[1] : '';
+      if (fromM) t = t.replace(fromM[0], ' ');
       const locM = t.match(/([^\s,]+(?:\s[^\s,]+)?)\s*에서/);
       let location = locM ? locM[1] : '';
       // '최상무님이랑' · '정민호 부사장님과' → 만날 분 (제목에서는 빼기)
@@ -352,12 +356,14 @@
       }
       // '삼성동 미팅' 처럼 동네 이름 + 미팅이면 장소로
       if (!location && /^[가-힣]+동\s/.test(title)) location = title.split(' ')[0];
+      // 출발지만 말했으면 '건대 고깃집 방문'의 '건대 고깃집'을 약속 장소로 (확인 표시)
+      if (!location && fromPlace) { const v = title.match(/^(.+?)\s*(?:정기\s*)?(?:방문|상담|미팅|납품)$/); if (v) { location = v[1]; guessed = true; } }
       const s = {
         id: U.uid(), title, category, date, start, end: U.hm(U.addMin(U.at(date, start), category === 'golf' ? 300 : 60)),
-        location, origin: this.originBefore(list, date, start), mode: location ? 'driver' : 'none', travelMin: location ? (category === 'golf' ? 60 : 30) : 0, bufferMin: 10,
+        location, origin: fromPlace || this.originBefore(list, date, start), mode: location ? 'car' : 'none', travelMin: location ? (category === 'golf' ? 60 : 30) : 0, bufferMin: 10,
         visibility: 'normal', status: 'scheduled', briefing: who ? { who } : {}, createdBy: 'ceo', ackAt: new Date().toISOString(),
       };
-      // 식사인데 장소를 안 말했으면, 대표님이 '좋았어요'라고 한 식당 2곳을 카드에서 고르게 (같은 분과 갔던 곳이 먼저)
+      // 식사인데 장소를 안 말했으면, 제가 '좋았어요'라고 한 식당 2곳을 카드에서 고르게 (같은 분과 갔던 곳이 먼저)
       const L = root.Learn;
       const choices = category === 'dinner' && !location && L
         ? L.places(list.filter(x => !x.masked), { who }, 2).map(p => ({ location: p.name,
@@ -369,10 +375,10 @@
       return {
         kind: 'action',
         say: `이렇게 등록할까요?`,
-        lines: [title, `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]}) ${start}–${s.end}`, location ? `${location}${guessed ? ' (골프장 이름 맞나요?)' : ''} · 기사 차량 · 이동 ${s.travelMin}분(임시)` : choices.length ? '장소: 아래 추천에서 고르거나, 그대로 두면 비서가 정해요' : '장소 없음 · 이동 없음', ...(who ? [`만날 분: ${who}님`] : []), ...warns.map(w => `주의: ${w.msg}`), '등록하면 비서에게 장소 · 이동 시간 확인을 부탁해요'],
+        lines: [title, `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]}) ${start}–${s.end}`, location ? `${location}${guessed ? (category === 'golf' ? ' (골프장 이름 맞나요?)' : ' (장소 맞나요?)') : ''}${fromPlace ? ` · ${fromPlace}에서 출발` : ''} · 자가용 · 이동 ${s.travelMin}분(임시)` : choices.length ? '장소: 아래 추천에서 고르거나, 나중에 정해도 돼요' : '장소 없음 · 이동 없음', ...(who ? [`만날 분: ${who}님`] : []), ...warns.map(w => `주의: ${w.msg}`), '등록하면 출발 시간을 거꾸로 계산해 알려 드려요'],
         changes: [{ op: 'upsert', schedule: s }],
         choices,
-        notify: { body: `대표님이 '${title}' (${d.getMonth() + 1}/${d.getDate()} ${start}) 일정을 직접 넣었어요. 장소 · 이동 시간 확인 부탁해요.`, ref: s.id },
+        notify: { body: `제가 '${title}' (${d.getMonth() + 1}/${d.getDate()} ${start}) 일정을 직접 넣었어요. 참고로 알려 드려요.`, ref: s.id },
       };
     },
 

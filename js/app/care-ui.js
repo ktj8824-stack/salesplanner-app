@@ -23,6 +23,9 @@ const CareUI = (() => {
   const F = c => c.fields || {};
   const D = Care._d;
   let tempFilter = 'all';
+  /** 세는 말: 개인 고객은 '명', 거래처 · 고객사는 '곳' */
+  const unit = () => (type() === 'personal' ? '명' : '곳');
+  const toWhom = () => (type() === 'personal' ? '명에게' : '곳에');
 
   /** 오늘 연락할 사람 (미룬 사람은 빼고) */
   function picks() {
@@ -70,7 +73,7 @@ const CareUI = (() => {
           <span class="sp-score ${tp.level}"><b>${tp.score}${tp.cooling ? '<i>↓</i>' : ''}</b><small>온도</small></span></button>`).join('');
     }).join('');
     return `
-      ${cooling.length ? `<p class="sp-alert"><b>관심 있던 ${esc(T.type(t).noun)} ${cooling.length}명이 식고 있어요</b><br>${cooling.slice(0, 3).map(r => `${esc(r.c.name)} ${r.tp.idle}일`).join(' · ')}째 연락 없음</p>` : ''}
+      ${cooling.length ? `<p class="sp-alert"><b>관심 있던 ${esc(T.type(t).noun)} ${cooling.length}${unit()}이 식고 있어요</b><br>${cooling.slice(0, 3).map(r => `${esc(r.c.name)} ${r.tp.idle}일`).join(' · ')}째 연락 없음</p>` : ''}
       <div class="sp-chips">${[['all', '전체', rows.length], ['hot', '뜨거움', n.hot], ['warm', '따뜻함', n.warm], ['cool', '식는 중', n.cool]].map(([k, l, x]) => `<button type="button" class="sp-chip ${tempFilter === k ? 'on' : ''}" data-sp="c-tf" data-v="${k}">${l} <b>${x}</b></button>`).join('')}</div>
       <div class="sp-list">${grp || `<p class="sp-muted" style="text-align:center;padding:24px 0">아직 ${esc(T.type(t).noun)}이 없어요. 위의 등록 · 엑셀 가져오기로 시작하세요</p>`}</div>
       <p class="sp-note">온도는 최근 연락 · 통화 반응(좋음/고민/안 받음) · 단계 · 남은 날짜로 매겨요. 직접 고칠 필요 없어요.</p>`;
@@ -304,11 +307,11 @@ const CareUI = (() => {
     const typeCard = ty === 'route' ? routeHome(t, td) : ty === 'b2b' ? b2bHome(t, td) : personalHome(t, td);
     return `
       <section class="sp-card sp-today"><h2>오늘 — 연락할 사람</h2>
-        <p class="sp-hi">${first ? esc(first) + '님, ' : ''}오늘은 <b>${pk.length}명</b>${pk.length ? '에게 연락하면 돼요' : ' — 급한 연락은 없어요'}</p>
+        <p class="sp-hi">${first ? esc(first) + '님, ' : ''}오늘은 <b>${pk.length}${unit()}</b>${pk.length ? (unit() === '명' ? '에게' : '에') + ' 연락하면 돼요' : ' — 급한 연락은 없어요'}</p>
         <div class="sp-tri"><div><b>${pk.length}</b><small>연락</small></div><div><b>${visits}</b><small>${esc(T.word(t, 'visit'))}</small></div><div class="${cool ? 'late' : ''}"><b>${cool}</b><small>식는 중</small></div></div>
         ${pk.length ? `<p class="sp-muted small">급한 순서대로 골랐어요</p>${rows}` : `<p class="sp-muted small">지난 약속 · 오늘 약속 · 식는 ${esc(noun)} · 관리 일정이 생기면 여기에 모여요</p>`}
-        ${pk.length > 5 ? `<button class="sp-btn sp-wide" data-care="view" data-v="temp">${pk.length - 5}명 더 보기 · ${esc(pk.slice(5, 7).map(p => p.c.name).join(', '))}</button>` : ''}
-        ${pk.filter(p => p.c.phone).length > 1 ? `<button class="sp-btn sp-gold sp-wide" data-care="sendall">${pk.filter(p => p.c.phone).length}명에게 메시지 한 번에</button>` : ''}
+        ${pk.length > 5 ? `<button class="sp-btn sp-wide" data-care="view" data-v="temp">${pk.length - 5}${unit()} 더 보기 · ${esc(pk.slice(5, 7).map(p => p.c.name).join(', '))}</button>` : ''}
+        ${pk.filter(p => p.c.phone).length > 1 ? `<button class="sp-btn sp-gold sp-wide" data-care="sendall">${pk.filter(p => p.c.phone).length}${toWhom()} 메시지 한 번에</button>` : ''}
       </section>
       ${typeCard}
       <button class="sp-weekline" data-care="week"><b>이번 주 지금까지</b><span>연락 ${wk.contacts}명 · 놓친 약속 ${wk.missed} · 기록 하루 ${wk.recordMin}분</span><i>›</i></button>`;
@@ -376,7 +379,7 @@ const CareUI = (() => {
     const m = K().modal(`<h2>이번 주 — 효율이 숫자로</h2><p class="sp-muted">${md(w.from)}~${md(td)}</p>
       <p class="sp-saved">이번 주, 세일즈플래너가 <b>${h ? h + '시간 ' : ''}${mi}분</b>을 아껴 줬어요<br><small>기록 · 일정 계산 · 메시지 초안 시간 기준 (추정)</small></p>
       <div class="sp-kpis">
-        <section class="sp-card"><h2>연락한 ${esc(T.type(t).noun)}</h2><p class="sp-big">${w.contacts}<small>명</small></p><p class="sp-muted small">지난주보다 ${w.contacts - w.last >= 0 ? '+' : ''}${w.contacts - w.last}</p></section>
+        <section class="sp-card"><h2>연락한 ${esc(T.type(t).noun)}</h2><p class="sp-big">${w.contacts}<small>${unit()}</small></p><p class="sp-muted small">지난주보다 ${w.contacts - w.last >= 0 ? '+' : ''}${w.contacts - w.last}</p></section>
         <section class="sp-card"><h2>놓친 약속</h2><p class="sp-big ${w.missed ? 'late' : ''}">${w.missed}<small>건</small></p></section>
         <section class="sp-card"><h2>챙긴 만기 · 날짜</h2><p class="sp-big">${w.kept}<small>건</small></p></section>
         <section class="sp-card"><h2>하루 기록 시간</h2><p class="sp-big">${w.recordMin}<small>분</small></p><p class="sp-muted small">통화 뒤 한 번 누르기</p></section>

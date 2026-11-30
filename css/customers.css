@@ -242,3 +242,6 @@
 .sp-order tr.odd td { background: #fff6e6; } .sp-order tr.sum td { font-weight: 800; border-bottom: 0; }
 .sp-card > .sp-row { width: 100%; margin-top: 6px; }
 .sp-quick .sp-btn { padding: 0 8px; font-size: 13px; }
+.sp-inlinedate { min-height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; font: inherit; font-size: 13px; }
+[hidden] { display: none !important; }
+.sp-head .sp-headbtns .sp-btn { padding: 0 8px; font-size: 13px; white-space: nowrap; min-width: 0; }

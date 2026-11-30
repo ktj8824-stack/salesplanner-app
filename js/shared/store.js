@@ -21,7 +21,7 @@ const Store = {
   async init(role) {
     this.role = role;
     const cfg = window.CEOP_CONFIG || {};
-    let forced = false; try { forced = localStorage.getItem('CEOP_DEMO') === '1'; } catch { /* 저장소 막힘 */ }
+    let forced = false; try { forced = localStorage.getItem('SP_DEMO') === '1'; } catch { /* 저장소 막힘 */ }
     this.forcedDemo = forced;
     // 서버 주소가 있는데 연결 프로그램을 못 받았으면(인터넷이 약함) 데모로 빠지지 말고 멈춰서 알려요
     // (그대로 두면 '김대표님' 데모 일정이 진짜처럼 보여요)
@@ -325,8 +325,8 @@ const Store = {
   },
 
   /** 로그인 화면의 '데모 둘러보기' — 서버가 연결돼 있어도 이 기기에서만 데모로 */
-  enterDemo() { try { localStorage.setItem('CEOP_DEMO', '1'); } catch { /* */ } location.reload(); },
-  exitDemo() { try { localStorage.removeItem('CEOP_DEMO'); } catch { /* */ } location.reload(); },
+  enterDemo() { try { localStorage.setItem('SP_DEMO', '1'); } catch { /* */ } location.reload(); },
+  exitDemo() { try { localStorage.removeItem('SP_DEMO'); } catch { /* */ } location.reload(); },
 
   resetDemo() { localStorage.removeItem(this.KEY); this._loadDemo(); this._emit(); },
 

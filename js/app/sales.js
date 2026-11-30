@@ -108,7 +108,7 @@ const Sales = (() => {
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     box.innerHTML = `
       <header class="sp-head">
-        <div><div class="sp-sub">${esc(t.name)} 템플릿${DB.live() ? '' : ' · 데모 (이 기기에만 저장)'}</div><h1>${esc(customerWord(t))} 관리</h1></div>
+        <div><div class="sp-sub">${esc(t.name)}${DB.live() ? '' : ' · 데모 (이 기기에만 저장)'}</div><h1>${esc(customerWord(t))} 관리</h1></div>
         <div class="sp-headbtns"><button class="sp-btn sp-gold" data-sp="send">메시지 보내기</button><button class="sp-btn" data-sp="import">엑셀 가져오기</button><button class="sp-btn sp-dark" data-sp="add">+ ${esc(customerWord(t))} 등록</button></div>
       </header>
       <p class="sp-indline">${esc(T.type(t).name)} · <b>${esc(t.name)}</b> <button class="sp-link" data-sp="change">업종 바꾸기</button></p>
@@ -116,7 +116,7 @@ const Sales = (() => {
       ${view !== 'stage' ? `<div data-careview>${CareUI.view(view)}</div>` : `<section class="sp-card">
         <h2>다시 연락할 일 <span class="sp-muted">${due.length}건 · 7일 안</span></h2>
         ${due.length ? due.map(f => `<button class="sp-due ${f.overdue ? 'late' : ''}" data-sp="open" data-id="${f.customerId}"><b>${esc(md(f.date))}</b><span>${esc(f.name)} — ${esc(f.task)}</span>${f.overdue ? '<em>지남</em>' : ''}</button>`).join('') : '<p class="sp-muted">가까운 할 일이 없어요</p>'}
-        <p class="sp-note">입력하지 않아도 템플릿 규칙(단계 · 날짜 · 생일 · 연락 없음)으로 자동 계산돼요</p>
+        <p class="sp-note">입력하지 않아도 업종 규칙(단계 · 날짜 · 생일 · 연락 없음)으로 자동 계산돼요</p>
       </section>
       <div class="sp-tabs" role="tablist" aria-label="진행 단계" style="grid-template-columns:repeat(${t.stages.length},minmax(0,1fr))">
         ${t.stages.map((s, i) => `<button role="tab" aria-selected="${i === tab}" class="${i === tab ? 'on' : ''}" data-sp="tab" data-i="${i}"><b>${list.filter(c => c.stage === s).length}</b><span>${esc(s)}</span></button>`).join('')}
@@ -333,7 +333,7 @@ const Sales = (() => {
 
   /** 결과 버튼 + 말(글)에서 저장할 일 목록 만들기 */
   function planFrom(t, c, choice, parsed) {
-    const mood = (parsed && parsed.mood) || choice || null;
+    const mood = choice || (parsed && parsed.mood) || null;   // 직접 누른 버튼을 말보다 먼저 믿음 (일일 점검 제5호)
     const next = T.nextStage(t, c.stage);
     const items = [];
     if (mood === 'good' && next) items.push({ k: 'stage', on: true, label: `단계 이동: ${c.stage} → ${next}`, to: next });
@@ -349,7 +349,7 @@ const Sales = (() => {
   function noteSheet(id, callMin) {
     const t = tpl(), c = S().customers.find(x => x.id === id); if (!c) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let choice = null, parsed = null, plan = { items: [] };
+    let choice = null, parsed = null, plan = { items: [] }, fixedDate = null;
     const m = modal(`
       <h2>${callMin ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
       <p class="sp-muted">${callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
@@ -361,8 +361,14 @@ const Sales = (() => {
     const ta = m.querySelector('textarea'), box2 = m.querySelector('.sp-plan');
     const draw = () => {
       plan = planFrom(t, c, choice, parsed);
-      box2.innerHTML = plan.items.length ? `<h3>이렇게 저장할게요 <span class="sp-muted">틀린 건 체크 해제</span></h3>${plan.items.map((it, i) => `<label class="sp-chk"><input type="checkbox" data-i="${i}" ${it.on ? 'checked' : ''}><span>${esc(it.label)}${it.why ? ` <small>(${esc(it.why)})</small>` : ''}</span></label>`).join('')}` : '';
+      if (fixedDate) plan.items.filter(x => x.k === 'next').forEach(x => { x.date = fixedDate; x.why = '직접 고침'; });
+      box2.innerHTML = plan.items.length ? `<h3>이렇게 저장할게요 <span class="sp-muted">틀린 건 체크 해제 · 날짜는 눌러서 고치기</span></h3>${plan.items.map((it, i) => `<label class="sp-chk"><input type="checkbox" data-i="${i}" ${it.on ? 'checked' : ''}><span>${it.k === 'next'
+        ? `다음 연락 <input type="date" class="sp-inlinedate" data-d="${i}" value="${esc(it.date)}"> — ${esc(it.task)}` : esc(it.label)}${it.why ? ` <small>(${esc(it.why)})</small>` : ''}</span></label>`).join('')}` : '';
       box2.querySelectorAll('input[type=checkbox]').forEach(cb => cb.onchange = () => { plan.items[Number(cb.dataset.i)].on = cb.checked; });
+      box2.querySelectorAll('input[data-d]').forEach(di => {
+        di.onclick = e => e.stopPropagation();
+        di.onchange = () => { const it = plan.items[Number(di.dataset.d)]; if (T._date.isYmd(di.value)) { it.date = di.value; it.why = '직접 고침'; fixedDate = di.value; } };
+      });
     };
     m.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
       choice = b.dataset.mood;
@@ -382,6 +388,7 @@ const Sales = (() => {
     m.querySelector('[data-save]').onclick = () => {
       if (ta.value.trim() && !parsed) parsed = NoteParse.parse(ta.value, today());
       if (parsed) { const keep = plan.items.map(i => i.on); plan = planFrom(t, c, choice, parsed); plan.items.forEach((it, i) => { if (keep[i] === false) it.on = false; }); }
+      if (fixedDate) plan.items.filter(x => x.k === 'next').forEach(x => { x.date = fixedDate; });
       const text = ta.value.trim();
       if (!callMin && !text) { toast('한마디를 적거나 말해 주세요'); return; }
       act(async () => {
@@ -664,8 +671,8 @@ const Sales = (() => {
     const m = modal(`<h2>${r.items.length}줄을 읽었어요</h2>
       <p class="sp-muted">맞춘 칸: ${Object.keys(r.map).map(k => `<b>${LAB[k]}</b>`).join(' · ')}${r.hasHead ? '' : ' (제목이 없어 내용으로 짐작했어요)'}</p>
       <div class="sp-impsum"><span class="ok">등록 ${ok.length}명</span>${dup ? `<span>같은 번호 ${dup}명 건너뜀</span>` : ''}${bad ? `<span class="bad">확인 필요 ${bad}줄 건너뜀</span>` : ''}${r.cut ? `<span class="bad">${ImportParse.MAX}명 넘는 ${r.total - ImportParse.MAX}줄은 다음에</span>` : ''}</div>
-      <div class="sp-imptable"><table><thead><tr><th>이름</th><th>전화</th><th>회사 · 주소</th><th>단계</th></tr></thead><tbody>
-      ${r.items.slice(0, 30).map(x => `<tr class="${x.problem ? 'bad' : x.dup ? 'dup' : ''}"><td>${esc(x.name || '—')}</td><td>${esc(x.phone || '—')}</td><td>${esc([x.org, x.address].filter(Boolean).join(' · ') || '—')}</td><td>${esc(x.problem || (x.dup ? '이미 있음' : x.stage || t.stages[0]))}</td></tr>`).join('')}
+      <div class="sp-imptable"><table><thead><tr><th>이름</th><th>전화</th><th>회사 · 주소</th><th>생일</th><th>단계</th></tr></thead><tbody>
+      ${r.items.slice(0, 30).map(x => `<tr class="${x.problem ? 'bad' : x.dup ? 'dup' : ''}"><td>${esc(x.name || '—')}</td><td>${esc(x.phone || '—')}</td><td>${esc([x.org, x.address].filter(Boolean).join(' · ') || '—')}</td><td>${esc(x.birthday || '—')}</td><td>${esc(x.problem || (x.dup ? '이미 있음' : x.stage || t.stages[0]))}</td></tr>`).join('')}
       </tbody></table>${r.items.length > 30 ? `<p class="sp-muted small">… 외 ${r.items.length - 30}줄</p>` : ''}</div>
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-save ${ok.length ? '' : 'disabled'}>${ok.length}명 등록</button></div>`);
     m.querySelector('[data-save]').onclick = e => {
@@ -734,13 +741,18 @@ const Sales = (() => {
     const dueT = due(1).filter(f => f.date === tomorrow);
     const d = U.at(ymd, '00:00');
     const L = [`[${d.getMonth() + 1}월 ${d.getDate()}일 영업 일지] ${who || ''}`.trim()];
-    L.push(`■ 방문 ${visits.length}곳${visits.length ? ': ' + visits.map(v => `${v.start} ${v.title}`).join(' / ') : ''}`);
+    // 방문 = 끝난 방문 일정 + '다녀옴' 기록(일정 없이 들른 곳). 아직 안 간 일정은 '계획'으로만
+    const now = new Date(), done = visits.filter(v => U.at(v.date, v.end || v.start) <= now);
+    const doneIds = new Set(done.map(v => v.briefing && v.briefing.customerId).filter(Boolean));
+    const walkIns = acts.filter(a => a.kind === 'visit' && !(a.body && a.body.order) && !doneIds.has(a.customerId));
+    const visitN = done.length + new Set(walkIns.map(a => a.customerId)).size;
+    L.push(`■ 방문 ${visitN}곳${visits.length > done.length ? ` (오늘 계획 ${visits.length}곳)` : ''}${visitN ? ': ' + done.map(v => `${v.start} ${v.title}`).concat([...new Set(walkIns.map(a => name(a.customerId)))]).join(' / ') : ''}`);
     L.push(`■ 통화 ${calls.length}건${calls.length ? ': ' + calls.map(a => `${name(a.customerId)}(${a.body.minutes || '?'}분${a.body.result ? ', ' + (RES[a.body.result] || '') : ''})`).join(', ') : ''}`);
     if (moves.length) L.push('■ 단계 이동: ' + moves.map(a => `${name(a.customerId)} ${a.body.from}→${a.body.to}`).join(', '));
     if (msgs.length) L.push(`■ 메시지 ${msgs.length}명: ` + msgs.map(a => name(a.customerId)).join(', '));
     if (memos.length) L.push('■ 메모: ' + memos.slice(0, 6).map(a => `${name(a.customerId)} — ${a.body.text}`).join(' / '));
     L.push(`■ 내일: 다시 연락 ${dueT.length}명${dueT.length ? ' (' + dueT.map(f => f.name).join(', ') + ')' : ''}`);
-    return { text: L.join('\n'), counts: { visits: visits.length, calls: calls.length, moves: moves.length, memos: memos.length, msgs: msgs.length } };
+    return { text: L.join('\n'), counts: { visits: visitN, calls: calls.length, moves: moves.length, memos: memos.length, msgs: msgs.length } };
   }
 
   /** 주문 받기 (거래처 순회형): 품목 · 금액 · 다음 납품일 → 방문 기록 + 다음 납품 알림 */
