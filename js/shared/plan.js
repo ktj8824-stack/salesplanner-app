@@ -14,7 +14,9 @@ const Plan = {
   PAY_OPEN: false,
   FREE_UNTIL: '2027-02-28T23:59:59+09:00',
   FREE_TEXT: '2027년 2월 28일까지 무료',
-  isFree(now = new Date()) { return !this.PAY_OPEN && now < new Date(this.FREE_UNTIL); },
+  /** 결제를 숨긴 동안(config FEATURES.payment = false)은 날짜와 상관없이 무료 — 결제 화면 · 결제 버튼이 어디에도 안 나옴 */
+  payHidden() { const f = window.CEOP_CONFIG && CEOP_CONFIG.FEATURES; return !!(f && f.payment === false); },
+  isFree(now = new Date()) { return this.payHidden() || (!this.PAY_OPEN && now < new Date(this.FREE_UNTIL)); },
   FEATURES: {
     basic: ['비서 웹 · 대표 앱 · 기사 계정', '역산 알림 (기상 · 기사 호출 · 출발)', '일정 겹침 · 동선 확인, 비서톡'],
     premium: ['기본의 모든 기능', 'AI 비서 — 말로 일정 등록 · 변경 · 미루기', '아침 브리핑 자동 정리'],
