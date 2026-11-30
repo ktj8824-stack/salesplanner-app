@@ -222,6 +222,10 @@ const CareUI = (() => {
       ${recent.length ? recent.map(a => `<div class="sp-act"><b>${esc(md(a.date))}</b><span>${esc(K().actText(a))}</span><em class="${a.by}">${a.by === 'auto' ? '자동' : '직접'}</em></div>`).join('') : '<p class="sp-muted">아직 기록이 없어요</p>'}
       ${all.length > 6 ? `<p class="sp-muted small">전체 ${all.length}건</p>` : ''}
     </section>`);
+    // 팀 소속: 누가 보는 고객인지 (회사 고객은 팀장도 봄 · 개인 고객은 나만)
+    if (K().teamId()) parts.push(c.owner === 'company'
+      ? `<p class="sp-own"><span>🏢 회사 고객 · 팀장도 함께 봐요</span></p>`
+      : `<p class="sp-own"><span>🔒 개인 고객 · 나만 봐요</span><button class="sp-link" data-sp="c-share" data-id="${esc(c.id)}">회사와 공유</button></p>`);
     return parts.join('');
   }
 
@@ -305,7 +309,8 @@ const CareUI = (() => {
         <div class="sp-pkbtns">${c.phone ? `<a class="sp-btn" href="tel:${esc(c.phone.replace(/[^0-9+]/g, ''))}" data-care="call" data-id="${esc(c.id)}">전화</a><button class="sp-btn" data-care="msg" data-id="${esc(c.id)}">메시지</button>` : ''}<button class="sp-btn" data-care="later" data-id="${esc(c.id)}">미루기</button></div></div>`;
     }).join('');
     const typeCard = ty === 'route' ? routeHome(t, td) : ty === 'b2b' ? b2bHome(t, td) : personalHome(t, td);
-    return `
+    let teamNote = false; try { teamNote = !!K().teamId() && localStorage.getItem('sp_team_note_v1') !== '1'; } catch { /* */ }
+    return `${teamNote ? `<section class="sp-card sp-sample"><b>팀 안내</b><p class="sp-muted">내가 등록한 ${esc(noun)}은 기본으로 <b>팀장도 함께 봐요</b>. 가족 · 지인처럼 나만 볼 분은 등록할 때 '개인 고객'에 체크해 주세요. 회사를 그만두면 회사 고객은 팀장에게 넘어가요.</p><button class="sp-btn sp-wide" data-care="teamok">알겠어요</button></section>` : ''}
       <section class="sp-card sp-today"><h2>오늘 — 연락할 사람</h2>
         <p class="sp-hi">${first ? esc(first) + '님, ' : ''}오늘은 <b>${pk.length}${unit()}</b>${pk.length ? (unit() === '명' ? '에게' : '에') + ' 연락하면 돼요' : ' — 급한 연락은 없어요'}</p>
         <div class="sp-tri"><div><b>${pk.length}</b><small>연락</small></div><div><b>${visits}</b><small>${esc(T.word(t, 'visit'))}</small></div><div class="${cool ? 'late' : ''}"><b>${cool}</b><small>식는 중</small></div></div>
@@ -356,6 +361,7 @@ const CareUI = (() => {
       });
       else if (k === 'view') { K().setView(el.dataset.v); App.go('customers'); }
       else if (k === 'sample') K().act(async () => { const n = await K().insertSamples(K().S().templateId); K().toast(`예시 ${n}${unit()}을 넣었어요`); App.render(); });
+      else if (k === 'teamok') { try { localStorage.setItem('sp_team_note_v1', '1'); } catch { /* */ } App.render(); }
       else if (k === 'week') weekSheet();
       else if (k === 'sendall') { const it = picks().filter(p => p.c.phone).slice(0, 50).map(p => ({ c: p.c, reason: K().reasonOf(p.c) })); K().reviewSend(it, 'care', ''); }
     });
@@ -546,6 +552,7 @@ const CareUI = (() => {
       case 'c-visit': if (c) visitSheet(c.id); break;
       case 'c-meet': if (c) meetSheet(c.id); break;
       case 'c-grade': if (c) saveAndReopen(c, async () => setF(c, { __grade: el.dataset.v }), `${el.dataset.v}급으로 정했어요`); break;
+      case 'c-share': if (c && confirm(`${c.name} 님을 회사 고객으로 바꿀까요? 팀장도 볼 수 있게 되고, 다시 개인 고객으로 되돌리는 건 팀장만 할 수 있어요.`)) K().act(async () => { await SalesStore.shareWithCompany(c, K().teamId()); K().toast('회사 고객으로 바꿨어요 · 팀장도 볼 수 있어요'); K().closeModal(); K().openCard(c.id); }); break;
       case 'c-stop': if (c) K().act(async () => { setF(c, { __creditStop: F(c).__creditStop ? null : today() }); await SalesStore.updateCustomer(c); K().toast(F(c).__creditStop ? '외상 멈춤으로 표시했어요 · 주문 받을 때 알려 드려요' : '외상 멈춤을 풀었어요'); if (document.querySelector('.sp-modal')) { K().closeModal(); K().openCard(c.id); } }); break;
       case 'c-armsg': if (c) { const ar = Care.arOpen(c), tot = ar.reduce((n, x) => n + x.a, 0), days = ar.length ? Math.max(...ar.map(x => D.diff(today(), x.d))) : 0; K().reviewSend([{ c, reason: null }], 'care', '', { [c.id]: Care.arMessage(c, tot, days) }); } break;
       case 'c-arall': { const r = Care.receivables(list(), acts(), today()).list.filter(x => x.c.phone); K().reviewSend(r.map(x => ({ c: x.c, reason: null })), 'care', '', Object.fromEntries(r.map(x => [x.c.id, Care.arMessage(x.c, x.total, x.days)]))); break; }

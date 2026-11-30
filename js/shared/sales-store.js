@@ -111,6 +111,16 @@ const SalesStore = {
     this._saveLocal();
   },
 
+  /** 개인 고객 → 회사 고객 (팀장도 봄). 되돌리기는 본사만 */
+  async shareWithCompany(c, companyId) {
+    if (!companyId) return;
+    if (this.live()) {
+      const { error } = await Store.client.from('sp_customers').update({ owner: 'company', company_id: companyId }).eq('id', c.id);
+      if (error) throw new Error('바꾸지 못했어요: ' + error.message);
+    }
+    c.owner = 'company'; c.companyId = companyId; this._saveLocal();
+  },
+
   /** 활동 기록. by: 'user' | 'auto' */
   async addActivity(c, kind, body, by, date) {
     const a = { id: this.newId(), customerId: c.id, kind, date, by: by === 'auto' ? 'auto' : 'user', body: body || {} };

@@ -249,3 +249,5 @@
 .sp-sample p { margin: 6px 0 12px; }
 .sp-samplebar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0 10px; padding: 8px 12px; border-radius: 10px; background: rgba(201,164,92,.12); font-size: 13px; }
 .sp-samplebar .sp-link { white-space: nowrap; }
+.sp-priv { margin: 10px 0 4px; }
+.sp-own { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--bg2, #f4f2ee); font-size: 13px; }

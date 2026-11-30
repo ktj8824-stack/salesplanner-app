@@ -17,11 +17,16 @@ const Sales = (() => {
   const mine = () => S().customers.filter(c => c.templateId === S().templateId);
   const customerWord = t => T.type(t).noun;
 
+  /** 팀 소속이면 새 고객은 회사 고객 (팀장도 봄). personal=true 면 가족 · 지인처럼 나만 보는 개인 고객 */
+  const teamId = () => (DB.live() && typeof Store !== 'undefined' && Store.companyId) || null;
+  const ownerOf = personal => (teamId() && !personal ? { owner: 'company', companyId: teamId() } : { owner: 'personal', companyId: null });
+  const privBox = () => teamId() ? `<label class="sp-chk sp-priv"><input type="checkbox" name="personal"> <span><b>개인 고객으로 (팀장에게 안 보임)</b><small>가족 · 지인처럼 나만 볼 고객. 등록한 고객은 기본으로 팀장도 함께 봐요</small></span></label>` : '';
+
   /** 업종별 예시 고객 · 기록 · 일정 넣기 (js/shared/samples.js). 팀 계정이면 본사도 볼 수 있게 회사 고객으로 */
   async function insertSamples(id) {
     const t = T.get(id, S().industryName);
     const { customers, activities, schedules } = Samples.build(t, today(), new Date());
-    const team = DB.live() && typeof Store !== 'undefined' && Store.companyId;
+    const team = teamId();
     const byKey = {};
     const cs = customers.map(c => (byKey[c.key] = { id: DB.newId(), templateId: id, name: c.name, phone: c.phone, stage: c.stage, stageAt: c.stageAt, lastActivityAt: c.lastActivityAt,
       fields: c.fields, birthday: c.birthday, address: c.address || '', org: c.org || '', title: c.title || '', owner: team ? 'company' : 'personal', companyId: team ? Store.companyId : null,
@@ -423,10 +428,10 @@ const Sales = (() => {
       <input name="${k}" maxlength="${n}" value="${esc(v[k] || '')}" ${k === 'name' ? 'required' : ''} ${k === 'phone' ? 'inputmode="tel"' : k === 'email' ? 'type="email"' : ''}
         ${k === 'address' ? 'placeholder="동선 짤 때 써요 (예: 성수이로 113)"' : ''}></label>`).join('');
   }
-  async function saveNew(v, source) {
+  async function saveNew(v, source, personal) {
     const t = tpl();
     const c = await DB.addCustomer({ templateId: S().templateId, name: v.name, phone: v.phone || '', stage: t.stages[0],
-      stageAt: today(), lastActivityAt: today(), fields: {}, birthday: null, owner: 'personal', source,
+      stageAt: today(), lastActivityAt: today(), fields: {}, birthday: null, ...ownerOf(personal), source,
       org: v.org || '', title: v.title || '', email: v.email || '', address: v.address || '',
       nextContact: source === 'card' ? { date: U.addDays(today(), 1), task: '명함 받은 분께 인사 문자' } : null });
     await DB.addActivity(c, 'stage', { from: null, to: t.stages[0], source }, source === 'card' ? 'auto' : 'user', today());
@@ -442,7 +447,7 @@ const Sales = (() => {
     const m = modal(`<h2>${esc(customerWord(t))} 등록</h2>
       <button type="button" class="sp-btn sp-gold sp-wide" data-card>📇 명함 사진으로 채우기</button>
       <p class="sp-muted">${prefill ? '읽은 내용을 확인하고 등록을 눌러 주세요. 사진은 저장하지 않아요.' : '명함을 찍으면 이름 · 번호 · 회사 · 주소가 자동으로 채워져요'}</p>
-      <form>${custForm(prefill, unsure)}
+      <form>${custForm(prefill, unsure)}${privBox()}
       <div class="sp-err" aria-live="polite"></div>
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">등록</button></div></form>`);
     const err = m.querySelector('.sp-err'), cardBtn = m.querySelector('[data-card]');
@@ -466,7 +471,7 @@ const Sales = (() => {
       const dup = dupOf(v);
       if (dup && !e.target.dataset.dupOk) { e.target.dataset.dupOk = '1'; err.textContent = `같은 번호로 ${dup.name} 님이 이미 있어요. 그래도 등록하려면 한 번 더 눌러 주세요.`; return; }
       act(async () => {
-        const c = await saveNew(v, prefill ? 'card' : 'manual');
+        const c = await saveNew(v, prefill ? 'card' : 'manual', !!(e.target.personal && e.target.personal.checked));
         tab = 0; closeModal(); toast(`${c.name} 님을 등록했어요${prefill ? ' · 내일 인사 문자 알림을 넣었어요' : ''}`);
       });
     };
@@ -653,7 +658,7 @@ const Sales = (() => {
         let n = 0;
         for (const x of ok) {
           const c = await DB.addCustomer({ templateId: S().templateId, name: x.name, phone: x.phone, stage: x.stage || t.stages[0],
-            stageAt: today(), lastActivityAt: today(), fields: {}, birthday: x.birthday, owner: 'personal', source: 'excel',
+            stageAt: today(), lastActivityAt: today(), fields: {}, birthday: x.birthday, ...ownerOf(false), source: 'excel',
             org: x.org, title: x.title, email: x.email, address: x.address, nextContact: null });
           if (x.memo) await DB.addActivity(c, 'memo', { text: x.memo }, 'auto', today());
           n++; e.target.textContent = `등록 중… ${n}/${ok.length}`;
@@ -761,7 +766,7 @@ const Sales = (() => {
   }
 
   return {
-    _kit: { insertSamples, removeSamples, actText, visitsOf, hasPlanner, modal, closeModal, toast, act, tpl, mine, DB, S, today, md, esc, reviewSend, reasonOf, openCard, noteSheet, markCall, planVisit, stageHook, feat, rerender: () => render(), setView: v => { view = v; } },
+    _kit: { teamId, insertSamples, removeSamples, actText, visitsOf, hasPlanner, modal, closeModal, toast, act, tpl, mine, DB, S, today, md, esc, reviewSend, reasonOf, openCard, noteSheet, markCall, planVisit, stageHook, feat, rerender: () => render(), setView: v => { view = v; } },
     dayReport, stats, typeOf, openSend: g => sendSheet(g), startPick: () => { picking = true; pickOpen = null; }, noun: () => typeOf().noun,
     due, openCustomer: id => openCard(id), _checkReturn: () => checkReturn(),
     customer: id => S().customers.find(x => x.id === id) || null,
