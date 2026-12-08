@@ -336,7 +336,7 @@ const App = {
     if (s.mode === 'driver' && p.driverPhone) acts.push(`<a class="na light" href="${U.telLink(p.driverPhone)}">${Icon.svg('phone', 16)} ${U.esc(p.driverName || '기사')}님</a>`);
     // 영업사원은 직접 운전 → 장소가 있으면 길안내가 맨 앞 (브리핑은 그 옆). CEO플래너는 기사 차량이라 브리핑이 앞이었음
     else if (s.location && s.mode !== 'none' && !mode.trip) {
-      acts.push(`<a class="na light" href="${U.tmapLink(AutoNav.dest(s))}">${Icon.svg('nav', 16)} 길안내</a>`);
+      acts.push(`<button class="na light" data-navgo="${s.id}">${Icon.svg('nav', 16)} 길안내</button>`);
       if (s.briefing && s.briefing.who) acts.push(`<button class="na" data-brief="${s.id}">${Icon.svg('file', 16)} 브리핑</button>`);
     }
     else if (s.briefing && s.briefing.who) acts.push(`<button class="na light" data-brief="${s.id}">${Icon.svg('file', 16)} 미팅 브리핑</button>`);
@@ -441,7 +441,7 @@ const App = {
     const acts = [];
     if (!priv && !s.ackAt) acts.push(`<button class="primary" data-ack="${s.id}">확인</button>`);
     if (s.briefing && s.briefing.who) acts.push(`<button data-brief="${s.id}">${Icon.svg('file', 16)} 브리핑</button>`);
-    if (s.location && go) acts.push(`<a href="${U.tmapLink(AutoNav.dest(s))}">${Icon.svg('nav', 16)} 길안내</a>`);
+    if (s.location && go) acts.push(`<button data-navgo="${s.id}">${Icon.svg('nav', 16)} 길안내</button>`);
     if (!priv) acts.push(`<button data-postpone="${s.id}" ${this.sentAbout(s.id, '미뤄') ? 'disabled' : ''}>${this.sentAbout(s.id, '미뤄') ? '변경 요청 보냄' : '변경 요청'}</button>`);
     else acts.push(`<button data-delprivate="${s.id}">삭제</button>`);
     return `<article class="card ${isNext ? 'is-next' : ''} ${priv ? 'private' : ''}">
@@ -906,6 +906,7 @@ const App = {
     }));
     on('[data-ack]', safe(async el => { await Store.ack(el.dataset.ack); U.toast('확인했어요. 팀장에게 전달됐어요'); }));
     on('[data-brief]', el => this.briefing(el.dataset.brief));
+    on('[data-navgo]', el => AutoNav.openFor(Store.get(el.dataset.navgo)));   // 정해 둔 내비로 (티맵만 열던 것 고침)
     on('[data-late]', safe(async el => { const s = Store.get(el.dataset.late); if (s) await this.lateTell(s, 10); }));
     on('[data-postpone]', safe(async el => { const s = Store.get(el.dataset.postpone); await Store.send(`'${s.title}' (${this.dateTitle(s.date)} ${s.start}) 일정 미뤄 주세요.`, { ref: s.id }); U.toast('팀장에게 요청했어요'); }));
     on('[data-adjust]', safe(async el => {

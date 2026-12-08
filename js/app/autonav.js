@@ -137,6 +137,7 @@ const AutoNav = {
   /** 장소 이름으로 내비 열기 (출발지 없음 → 현재 위치) */
   go(app) {
     const l = this._leg;
+    if (this._remember) { this._remember = false; try { localStorage.setItem(this.KEY, app); } catch (e) { /* */ } }
     this._close();
     if (!l) return;
     try { localStorage.setItem('ceop_autonav_gone', l.s.id); } catch (e) { /* */ }   // 길안내 시작 = 출발 → 남겨 둔 알림 지움
@@ -154,6 +155,24 @@ const AutoNav = {
     setTimeout(() => { document.removeEventListener('visibilitychange', onHide); if (!left && !document.hidden && !this.isApp()) location.href = web; }, 1600);
   },
   cancel() { this._close(); },
+  /** 버튼으로 바로 길안내 (홈 카드 · 일정 · 고객 카드) — 정해 둔 내비(티맵/카카오맵)로, '매번 선택'이면 고르는 창
+      2026-12-08: 전에는 티맵 주소(tmap://)만 열어서 티맵이 없는 폰은 눌러도 아무 일이 없었어요 */
+  openFor(s) {
+    if (!s || !this.dest(s)) return;
+    this._leg = { s, p: null };
+    const pref = this.pref();
+    if (pref === 'tmap' || pref === 'kakaomap') return this.go(pref);
+    this._overlay(`
+      <div class="an-k">${U.esc(s.title || '길안내')}${s.start ? ' · ' + U.esc(s.start) + ' 시작' : ''}</div>
+      <div class="an-d">📍 ${U.esc(this.dest(s))}</div>
+      <div class="an-c">어느 내비로 안내할까요?</div>
+      <div class="an-b">
+        <button type="button" class="an-go an-tmap" onclick="AutoNav.go('tmap')">티맵</button>
+        <button type="button" class="an-go an-kakao" onclick="AutoNav.go('kakaomap')">카카오맵</button>
+      </div>
+      <label class="an-remember"><input type="checkbox" onchange="AutoNav._remember = this.checked"> 다음부터 묻지 않기</label>
+      <button type="button" class="an-link" onclick="AutoNav.cancel()">닫기</button>`, true);
+  },
 
   _laterMsg(l) {
     this._leg = l;

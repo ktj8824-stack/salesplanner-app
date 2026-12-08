@@ -240,6 +240,7 @@ const Sales = (() => {
     if (el.dataset.sp === 'visit') planVisit(el.dataset.id);
     if (el.dataset.sp === 'call') markCall(el.dataset.id);          // 기본 동작(전화 앱 열기)은 그대로
     if (el.dataset.sp === 'note') noteSheet(el.dataset.id, null);
+    if (el.dataset.sp === 'navgo') { const c = S().customers.find(x => x.id === el.dataset.id); if (c) { closeModal(); AutoNav.openFor({ id: 'c-' + c.id, title: c.name, location: c.address }); } }
     if (el.dataset.sp === 'order') orderSheet(el.dataset.id);
     if (el.dataset.sp === 'msg') { const c = S().customers.find(x => x.id === el.dataset.id); if (c) reviewSend([{ c, reason: reasonOf(c) }], 'care', ''); }
     if (el.dataset.sp === 'edit') { const d = el.closest('.sp-modal').querySelector('details.sp-edit'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth' }); } }
@@ -280,6 +281,7 @@ const Sales = (() => {
         ${T.type(t).id === 'route' ? `<button type="button" class="sp-btn sp-gold" data-sp="order" data-id="${c.id}">주문 받기</button>` : ''}
         ${T.type(t).id === 'b2b' ? `<button type="button" class="sp-btn sp-gold" data-sp="c-meet" data-id="${c.id}">미팅 기록</button>` : ''}
         ${hasPlanner() ? `<button type="button" class="sp-btn" data-sp="visit" data-id="${c.id}">${esc(T.word(t, 'visit'))} 잡기</button>` : ''}
+        ${c.address && window.AutoNav ? `<button type="button" class="sp-btn" data-sp="navgo" data-id="${c.id}">길안내</button>` : ''}
         <button type="button" class="sp-btn sp-dark" data-sp="note" data-id="${c.id}">말로 기록</button>
       </div>
       ${visitsOf(c).length ? `<div class="sp-visits">${visitsOf(c).map(v => `<div><b>${esc(md(v.date))} ${esc(v.start)}</b><span>${esc(v.location || '장소 미정')}</span></div>`).join('')}</div>` : ''}
