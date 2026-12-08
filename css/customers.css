@@ -268,3 +268,26 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 [data-main][hidden] { display: none !important; }
 .sp-more-fields { margin: 4px 0 10px; }
 .sp-more-fields summary { cursor: pointer; color: var(--slate); font-size: 13.5px; padding: 8px 2px; }
+/* 매물 (매물 중개 영업 · 2026-12-08) */
+.li-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.li-stats div { background: var(--bg2, #f3f5f8); border-radius: 12px; padding: 10px; text-align: center; }
+.li-stats b { display: block; font-size: 22px; }
+.li-stats small { color: var(--slate); font-size: 12px; }
+.li-warn { background: #FBF0DA; border: none; }
+.li-row { grid-template-columns: auto 1fr auto; }
+.li-row small { display: block; }
+.li-match { text-align: center; font-size: 11px; color: var(--slate); line-height: 1.2; }
+.li-match b { display: block; font-size: 18px; color: var(--brass, #A7864B); }
+.li-old { font-style: normal; color: #B4321F; font-weight: 700; }
+.li-hold { font-style: normal; color: #8A6214; font-weight: 700; }
+.li-h { font-size: 14px; margin: 16px 2px 6px; color: var(--slate); }
+.li-head small { color: var(--slate); }
+.li-head h2 { margin: 4px 0 2px; }
+.li-fresh { background: #E8F4EE; color: #1F6B47; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.li-status { display: flex; gap: 6px; margin: 10px 0; }
+.li-buyer { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, #e3e7ee); }
+.li-buyer small { grid-column: 1; color: var(--slate); font-size: 12.5px; }
+.li-buyer .sp-btn { grid-row: 1 / span 2; grid-column: 2; padding: 6px 14px; }
+.li-pick { display: block; width: 100%; text-align: left; background: var(--bg2, #f3f5f8); border: none; border-radius: 12px; padding: 10px 12px; margin: 6px 0; font: inherit; color: inherit; }
+.li-pick small { display: block; color: var(--slate); font-size: 12.5px; margin-top: 2px; }
+.li-warnline { font-size: 13px; color: #8A6214; margin: 8px 2px 0; }

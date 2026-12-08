@@ -5,7 +5,7 @@
    ========================================= */
 const SalesStore = {
   KEY: 'sp_demo_sales_v1',
-  data: { templateId: null, customers: [], activities: [], seeded: {} },
+  data: { templateId: null, customers: [], activities: [], listings: [], seeded: {} },
   loaded: false,
   error: null,
 
@@ -29,6 +29,12 @@ const SalesStore = {
       email: c.email ? String(c.email).slice(0, 80) : null, address: c.address ? String(c.address).slice(0, 120) : null,
       ...(c.companyId ? { company_id: c.companyId } : {}) };
   },
+  listFromRow(r) { return { id: r.id, templateId: r.template_id, title: r.title, price: r.price, fields: r.fields || {}, status: r.status, inAt: r.in_at, soldAt: r.sold_at, buyerId: r.buyer_id, sellerId: r.seller_id }; },
+  listToRow(l) {
+    return { id: l.id, rep_id: this.me(), template_id: l.templateId, title: String(l.title || '').slice(0, 80), price: Number.isFinite(+l.price) && l.price !== '' && l.price != null ? Math.round(+l.price) : null,
+      fields: l.fields || {}, status: l.status || 'open', in_at: l.inAt, sold_at: l.soldAt || null, buyer_id: l.buyerId || null, seller_id: l.sellerId || null,
+      ...(l.companyId ? { company_id: l.companyId } : {}) };
+  },
   actFromRow(a) { return { id: a.id, customerId: a.customer_id, kind: a.kind, date: a.date, by: a.by, body: a.body || {} }; },
 
   /** 불러오기 (동시에 여러 번 불러도 한 번만) */
@@ -39,17 +45,20 @@ const SalesStore = {
   async _load() {
     this.error = null;
     if (!this.live()) {
-      try { this.data = Object.assign({ templateId: null, customers: [], activities: [], seeded: {} }, JSON.parse(localStorage.getItem(this.KEY)) || {}); } catch { /* 처음 */ }
+      try { this.data = Object.assign({ templateId: null, customers: [], activities: [], listings: [], seeded: {} }, JSON.parse(localStorage.getItem(this.KEY)) || {}); } catch { /* 처음 */ }
+      if (!Array.isArray(this.data.listings)) this.data.listings = [];
       this.loaded = true; return;
     }
     const c = Store.client;
-    const [cu, ac] = await Promise.all([
+    const [cu, ac, li] = await Promise.all([
       c.from('sp_customers').select('*').eq('rep_id', this.me()).order('created_at'),
       c.from('sp_activities').select('*').eq('rep_id', this.me()).order('created_at', { ascending: false }).limit(300),
+      // 매물 (중고차 · 부동산 · 분양) — 표가 아직 없는 서버면 빈 목록
+      c.from('sp_listings').select('*').eq('rep_id', this.me()).order('in_at', { ascending: false }).limit(500).then(r => r, () => ({ data: [] })),
     ]);
     if (cu.error || ac.error) { this.error = (cu.error || ac.error).message; this.loaded = true; return; }
     this.data = { templateId: (Store.profile() || {}).templateId || null, industryName: (Store.profile() || {}).industryName || null, customers: cu.data.map(r => this.fromRow(r)),
-      activities: ac.data.map(a => this.actFromRow(a)), seeded: {} };
+      activities: ac.data.map(a => this.actFromRow(a)), listings: ((li && !li.error && li.data) || []).map(r => this.listFromRow(r)), seeded: {} };
     this.loaded = true;
   },
 
@@ -119,6 +128,40 @@ const SalesStore = {
       if (error) throw new Error('바꾸지 못했어요: ' + error.message);
     }
     c.owner = 'company'; c.companyId = companyId; this._saveLocal();
+  },
+
+  // ---- 매물 (매물 중개 영업) ----
+  async addListing(l) {
+    l.id = l.id || this.newId(); l.status = l.status || 'open';
+    if (this.live()) {
+      const { error } = await Store.client.from('sp_listings').insert(this.listToRow(l));
+      if (error) throw new Error('매물을 저장하지 못했어요: ' + error.message);
+    }
+    this.data.listings.unshift(l); this._saveLocal(); return l;
+  },
+  async updateListing(l) {
+    if (this.live()) {
+      const row = this.listToRow(l); delete row.id; delete row.rep_id;
+      const { error } = await Store.client.from('sp_listings').update(row).eq('id', l.id);
+      if (error) throw new Error('매물을 저장하지 못했어요: ' + error.message);
+    }
+    this._saveLocal();
+  },
+  async addListings(list) {
+    list.forEach(l => { l.id = l.id || this.newId(); l.status = l.status || 'open'; });
+    if (this.live() && list.length) {
+      const { error } = await Store.client.from('sp_listings').insert(list.map(l => this.listToRow(l)));
+      if (error) throw new Error('예시 매물을 넣지 못했어요: ' + error.message);
+    }
+    this.data.listings.unshift(...list); this._saveLocal();
+  },
+  async removeListings(ids) {
+    const set = new Set(ids); if (!set.size) return;
+    if (this.live()) {
+      const { error } = await Store.client.from('sp_listings').delete().in('id', [...set]);
+      if (error) throw new Error('매물을 지우지 못했어요: ' + error.message);
+    }
+    this.data.listings = this.data.listings.filter(l => !set.has(l.id)); this._saveLocal();
   },
 
   /** 활동 기록. by: 'user' | 'auto' */

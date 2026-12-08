@@ -6,6 +6,8 @@
      personal : 개인 고객 영업 (보험 · 자동차 · 금융 · 렌탈 · 교육 · 인테리어 · 방문판매 · 부동산)
      b2b      : 기업 수주 영업 (IT·솔루션 · 장비 · 광고 · 자재 — 긴 영업 기간 · 담당자 여럿 · 수주 가능성)
      route    : 거래처 순회 영업 (식자재·유통 · 제약 · 주류 — 정해진 거래처 · 방문 주기 · 주문 · 납품 · 미수금)
+   2026-12-08: 고르는 화면은 '묶음' 5개로 더 잘게 (계산은 위 3가지 방식 그대로 씀)
+     consult 개인 상담 · store 매장·전시장 · listing 매물 중개(중고차 · 부동산 — 매물과 사는 분 짝 맞추기) · b2b · route
    (화면·네트워크와 상관없는 순수 계산 모듈 → tests/templates-test.cjs)
    ========================================= */
 (function (root) {
@@ -23,6 +25,15 @@
     route: { id: 'route', name: '거래처 순회 영업', short: '거래처 순회', desc: '정해진 거래처를 돌며 주문 · 납품을 챙겨요', noun: '거래처', icon: 'truck',
       examples: '식자재·유통 · 제약·의료기기 · 주류·음료 · 사무용품', modules: ['cycle', 'order'] },
   };
+  /** 고르는 화면의 묶음 5개 (2026-12-08) — engine = 계산에 쓰는 영업 방식 */
+  const GROUPS = {
+    consult: { id: 'consult', engine: 'personal', name: '개인 상담 영업', desc: '상담하고 계약한 뒤 만기 · 갱신 · 재등록까지 챙겨요' },
+    store: { id: 'store', engine: 'personal', name: '매장 · 전시장 영업', desc: '매장 · 전시장에 온 손님을 다시 불러 계약까지' },
+    listing: { id: 'listing', engine: 'personal', name: '매물 중개 영업', desc: '사려는 분 · 팔려는 분과 매물(차 · 집)을 이어 줘요' },
+    b2b: { id: 'b2b', engine: 'b2b', name: '기업 수주 영업', desc: '회사에 제안하고 큰 건을 수주해요' },
+    route: { id: 'route', engine: 'route', name: '거래처 순회 영업', desc: '정해진 거래처를 돌며 주문 · 납품을 챙겨요' },
+  };
+  const GROUP_OF_TYPE = { personal: 'consult', b2b: 'b2b', route: 'route' };
   // 거래처 순회형 · 기업 수주형 공통 칸
   const ROUTE_FIELDS = [
     { key: 'cycle', label: '방문 주기', type: 'select', options: Object.keys(CYCLE) },
@@ -62,7 +73,7 @@
       words: { customer: '고객님', visit: '상담', honor: '님' },
     },
     auto: {
-      id: 'auto', type: 'personal', name: '자동차',
+      id: 'auto', type: 'personal', group: 'store', rep: true, name: '신차·수입차 딜러',
       win: '계약',
       stages: ['문의', '시승', '견적', '계약', '출고'],
       fields: [
@@ -101,7 +112,7 @@
       words: { customer: '고객님', visit: '상담', honor: '님' },
     },
     rental: {
-      id: 'rental', type: 'personal', name: '렌탈·통신·가전',
+      id: 'rental', type: 'personal', group: 'store', name: '렌탈·정수기',
       win: '설치',
       stages: ['문의', '상담', '계약', '설치', '관리'],
       fields: [
@@ -134,7 +145,7 @@
       words: { customer: '학부모님', visit: '상담', honor: '님' },
     },
     interior: {
-      id: 'interior', type: 'personal', name: '인테리어·리모델링',
+      id: 'interior', type: 'personal', group: 'store', name: '인테리어·리모델링',
       win: '계약',
       stages: ['문의', '실측', '견적', '계약', '시공', 'A/S'],
       fields: [
@@ -150,10 +161,12 @@
       words: { customer: '고객님', visit: '방문', honor: '님' },
     },
     realty: {
-      id: 'realty', type: 'personal', name: '부동산',
+      id: 'realty', type: 'personal', group: 'listing', name: '부동산 중개',
       win: '계약',
-      stages: ['문의', '매물 안내', '현장 방문', '계약'],
+      stages: ['문의', '매물 안내', '현장 방문', '계약', '입주'],
       fields: [
+        { key: 'side', label: '구분', type: 'select', options: ['구하는 분', '내놓는 분'] },
+        { key: 'want', label: '찾는 조건', type: 'text', hint: '예: 성수동 전세 3억 투룸' },
         { key: 'area', label: '희망 지역', type: 'text' },
         { key: 'budget', label: '예산(만 원)', type: 'number' },
         { key: 'moveIn', label: '입주 시기', type: 'date' },
@@ -164,8 +177,15 @@
         { id: 'lease', on: 'field', field: 'leaseEnd', days: -60, task: '만기 두 달 전 연락' },
         { id: 'moveIn', on: 'field', field: 'moveIn', days: -14, task: '입주 2주 전 확인' },
         { id: 'tour', on: 'stage', stage: '현장 방문', days: 2, task: '현장 방문 후 마음 확인' },
+        { id: 'moved', on: 'stage', stage: '입주', days: 30, task: '입주 1개월 · 불편 없으신지' },
       ],
       words: { customer: '고객님', visit: '안내', honor: '님' },
+      listing: { noun: '매물', unit: '건', fields: [
+        { key: 'model', label: '매물', type: 'text', hint: '예: 성수동 투룸 전세' },
+        { key: 'price', label: '가격 · 보증금(만 원)', type: 'number' },
+        { key: 'size', label: '면적(평)', type: 'number' },
+        { key: 'addr', label: '주소', type: 'text' },
+      ], staleDays: 45 },
     },
     door: {
       id: 'door', type: 'personal', name: '방문판매·화장품',
@@ -184,6 +204,150 @@
         { id: 'idle', on: 'idle', days: 45, task: '한 달 반 연락 없음' },
       ],
       words: { customer: '고객님', visit: '방문', honor: '님' },
+    },
+    // ── 개인 상담 (2026-12-08 더함) ──
+    card: {
+      id: 'card', type: 'personal', group: 'consult', name: '카드·금융 모집',
+      win: '발급',
+      stages: ['소개', '상담', '신청', '발급', '사용 관리'],
+      fields: [
+        { key: 'product', label: '상품', type: 'text' },
+        { key: 'referrer', label: '소개해 준 분', type: 'text' },
+        { key: 'useCheck', label: '실적 확인일', type: 'date' },
+      ],
+      rules: [
+        { id: 'issued', on: 'stage', stage: '발급', days: 14, task: '카드 받으셨는지 · 사용 안내' },
+        { id: 'use', on: 'field', field: 'useCheck', days: -5, task: '실적 채우셨는지 확인' },
+        { id: 'bday', on: 'birthday', days: 0, task: '생일 축하 연락' },
+        { id: 'idle', on: 'idle', days: 60, task: '두 달째 연락 없음' },
+      ],
+      words: { customer: '고객님', visit: '상담', honor: '님' },
+    },
+    sangjo: {
+      id: 'sangjo', type: 'personal', group: 'consult', name: '상조·장례',
+      win: '가입',
+      stages: ['소개', '상담', '가입', '유지'],
+      fields: [
+        { key: 'product', label: '상품 · 구좌', type: 'text' },
+        { key: 'family', label: '가족 · 대상 어르신', type: 'text' },
+        { key: 'referrer', label: '소개해 준 분', type: 'text' },
+        { key: 'paidUntil', label: '납입 완료 예정일', type: 'date' },
+      ],
+      rules: [
+        { id: 'join', on: 'stage', stage: '가입', days: 30, task: '가입 후 1개월 안부' },
+        { id: 'paid', on: 'field', field: 'paidUntil', days: -30, task: '납입 완료 · 추가 상품 안내' },
+        { id: 'bday', on: 'birthday', days: 0, task: '생일 축하 연락' },
+        { id: 'idle', on: 'idle', days: 90, task: '석 달째 연락 없음 · 안부' },
+      ],
+      words: { customer: '고객님', visit: '상담', honor: '님' },
+    },
+    fitness: {
+      id: 'fitness', type: 'personal', group: 'consult', name: '헬스·PT·필라테스',
+      win: '등록',
+      stages: ['문의', '체험', '등록', '이용 중', '재등록'],
+      fields: [
+        { key: 'goal', label: '목표', type: 'text' },
+        { key: 'pass', label: '이용권 · PT 횟수', type: 'text' },
+        { key: 'referrer', label: '소개해 준 분', type: 'text' },
+        { key: 'passEnd', label: '이용권 끝나는 날', type: 'date' },
+      ],
+      rules: [
+        { id: 'trial', on: 'stage', stage: '체험', days: 1, task: '체험 후 마음 확인' },
+        { id: 'end', on: 'field', field: 'passEnd', days: -10, task: '재등록 안내' },
+        { id: 'idle', on: 'idle', days: 14, task: '2주째 안 오심 · 안부' },
+      ],
+      words: { customer: '회원님', visit: '상담', honor: '님' },
+    },
+    // ── 매장 · 전시장 ──
+    phone: {
+      id: 'phone', type: 'personal', group: 'store', name: '휴대폰 매장',
+      win: '개통',
+      stages: ['방문 상담', '견적', '개통', '관리'],
+      fields: [
+        { key: 'model', label: '관심 기종', type: 'text' },
+        { key: 'carrier', label: '통신사 · 요금제', type: 'text' },
+        { key: 'referrer', label: '소개해 준 분', type: 'text' },
+        { key: 'contractEnd', label: '약정 끝나는 날', type: 'date' },
+      ],
+      rules: [
+        { id: 'quote', on: 'stage', stage: '견적', days: 2, task: '견적 후 결정 확인' },
+        { id: 'open', on: 'stage', stage: '개통', days: 7, task: '개통 1주 후 불편 없는지' },
+        { id: 'end', on: 'field', field: 'contractEnd', days: -45, task: '약정 끝나기 전 기기 변경 안내' },
+        { id: 'idle', on: 'idle', days: 120, task: '넉 달째 연락 없음' },
+      ],
+      words: { customer: '고객님', visit: '상담', honor: '님' },
+    },
+    furniture: {
+      id: 'furniture', type: 'personal', group: 'store', name: '가구·가전 매장',
+      win: '계약',
+      stages: ['방문 상담', '견적', '계약', '배송·설치', '관리'],
+      fields: [
+        { key: 'interest', label: '관심 제품', type: 'text' },
+        { key: 'budget', label: '예산(만 원)', type: 'number' },
+        { key: 'moveIn', label: '이사 · 입주일', type: 'date' },
+        { key: 'delivery', label: '배송 · 설치일', type: 'date' },
+      ],
+      rules: [
+        { id: 'quote', on: 'stage', stage: '견적', days: 3, task: '견적 후 결정 확인' },
+        { id: 'delivery', on: 'field', field: 'delivery', days: -1, task: '배송 전날 시간 안내' },
+        { id: 'after', on: 'stage', stage: '배송·설치', days: 14, task: '설치 2주 후 만족 확인' },
+        { id: 'moveIn', on: 'field', field: 'moveIn', days: -30, task: '이사 한 달 전 연락' },
+      ],
+      words: { customer: '고객님', visit: '상담', honor: '님' },
+    },
+    // ── 매물 중개 ──
+    usedcar: {
+      id: 'usedcar', type: 'personal', group: 'listing', rep: true, name: '중고차 매매',
+      win: '계약',
+      stages: ['문의', '매물 안내', '실차 확인', '계약', '출고·이전'],
+      fields: [
+        { key: 'side', label: '구분', type: 'select', options: ['사려는 분', '팔려는 분'] },
+        { key: 'want', label: '찾는 차 · 파는 차', type: 'text', hint: '예: 그랜저 2,000만 원 5만 km 이하' },
+        { key: 'budget', label: '예산 · 희망가(만 원)', type: 'number' },
+        { key: 'payment', label: '결제', type: 'select', options: ['현금', '할부', '리스', '대차(타던 차 넘김)'] },
+        { key: 'referrer', label: '소개해 준 분', type: 'text' },
+        { key: 'insurance', label: '보험 만기일', type: 'date' },
+        { key: 'carDoc', label: '서류', type: 'text', hint: '성능점검 · 이전 · 보험 · 할부' },
+      ],
+      rules: [
+        { id: 'tour', on: 'stage', stage: '실차 확인', days: 2, task: '차 보고 가신 뒤 마음 확인' },
+        { id: 'week', on: 'stage', stage: '출고·이전', days: 7, task: '출고 1주 · 차 괜찮으신지' },
+        { id: 'month', on: 'stage', stage: '출고·이전', days: 30, task: '출고 1개월 · 점검 안내' },
+        { id: 'swap', on: 'stage', stage: '출고·이전', days: 1095, task: '3년 · 차 바꿀 때 안내' },
+        { id: 'ins', on: 'field', field: 'insurance', days: -30, task: '보험 만기 안내' },
+        { id: 'idle', on: 'idle', days: 30, task: '한 달째 연락 없음 · 새 매물 안내' },
+      ],
+      words: { customer: '고객님', visit: '상담', honor: '님' },
+      listing: { noun: '차', unit: '대', fields: [
+        { key: 'model', label: '차종', type: 'text', hint: '예: 그랜저 IG 2.5' },
+        { key: 'year', label: '연식', type: 'number' },
+        { key: 'km', label: '주행거리(km)', type: 'number' },
+        { key: 'price', label: '가격(만 원)', type: 'number' },
+        { key: 'plate', label: '차량 번호', type: 'text', hint: '뒷 4자리' },
+      ], staleDays: 30 },
+    },
+    presale: {
+      id: 'presale', type: 'personal', group: 'listing', name: '분양 상담',
+      win: '청약·계약',
+      stages: ['문의', '방문 상담', '모델하우스', '청약·계약', '입주'],
+      fields: [
+        { key: 'want', label: '찾는 조건', type: 'text', hint: '예: 84타입 5억 이하 10층 이상' },
+        { key: 'budget', label: '예산(만 원)', type: 'number' },
+        { key: 'referrer', label: '소개해 준 분', type: 'text' },
+        { key: 'moveIn', label: '입주 예정일', type: 'date' },
+      ],
+      rules: [
+        { id: 'mh', on: 'stage', stage: '모델하우스', days: 2, task: '모델하우스 다녀가신 뒤 마음 확인' },
+        { id: 'contract', on: 'stage', stage: '청약·계약', days: 30, task: '계약 1개월 · 중도금 일정 안내' },
+        { id: 'moveIn', on: 'field', field: 'moveIn', days: -60, task: '입주 두 달 전 안내' },
+        { id: 'idle', on: 'idle', days: 21, task: '3주째 연락 없음' },
+      ],
+      words: { customer: '고객님', visit: '상담', honor: '님' },
+      listing: { noun: '세대', unit: '세대', fields: [
+        { key: 'model', label: '동 · 층 · 타입', type: 'text', hint: '예: 102동 15층 84A' },
+        { key: 'price', label: '분양가(만 원)', type: 'number' },
+        { key: 'floor', label: '층', type: 'number' },
+      ], staleDays: 60 },
     },
     // ── 기업 수주 영업 ──
     b2b: {
@@ -214,6 +378,45 @@
         { id: 'idle', on: 'idle', days: 30, task: '한 달째 연락 없음' },
       ],
       words: { customer: '담당자님', visit: '방문', honor: '님' },
+    },
+    ad: {
+      id: 'ad', type: 'b2b', name: '광고·마케팅 대행',
+      win: '계약',
+      stages: ['발굴', '미팅', '제안', '계약', '운영', '재계약'],
+      fields: DEAL_FIELDS.concat([{ key: 'channel', label: '채널 (검색 · SNS · 영상 …)', type: 'text' }, { key: 'renewal', label: '계약 끝나는 날', type: 'date' }]),
+      rules: [
+        { id: 'proposal', on: 'stage', stage: '제안', days: 5, task: '제안서 검토 확인' },
+        { id: 'report', on: 'stage', stage: '운영', days: 30, task: '한 달 성과 보고' },
+        { id: 'renewal', on: 'field', field: 'renewal', days: -30, task: '재계약 협의' },
+        { id: 'idle', on: 'idle', days: 21, task: '3주째 연락 없음' },
+      ],
+      words: { customer: '담당자님', visit: '미팅', honor: '님' },
+    },
+    staffing: {
+      id: 'staffing', type: 'b2b', name: '인력 파견·용역',
+      win: '계약',
+      stages: ['발굴', '미팅', '견적', '계약', '투입', '재계약'],
+      fields: DEAL_FIELDS.concat([{ key: 'headcount', label: '필요 인원', type: 'number' }, { key: 'renewal', label: '계약 끝나는 날', type: 'date' }]),
+      rules: [
+        { id: 'quote', on: 'stage', stage: '견적', days: 5, task: '견적 검토 확인' },
+        { id: 'start', on: 'stage', stage: '투입', days: 7, task: '투입 1주 · 현장 만족 확인' },
+        { id: 'renewal', on: 'field', field: 'renewal', days: -45, task: '재계약 협의' },
+        { id: 'idle', on: 'idle', days: 30, task: '한 달째 연락 없음' },
+      ],
+      words: { customer: '담당자님', visit: '미팅', honor: '님' },
+    },
+    franchise: {
+      id: 'franchise', type: 'b2b', name: '프랜차이즈 가맹',
+      win: '가맹 계약',
+      stages: ['문의', '설명회 · 미팅', '상권 조사', '가맹 계약', '오픈'],
+      fields: DEAL_FIELDS.concat([{ key: 'area', label: '희망 지역 · 상권', type: 'text' }, { key: 'openAt', label: '오픈 예정일', type: 'date' }]),
+      rules: [
+        { id: 'meet', on: 'stage', stage: '설명회 · 미팅', days: 3, task: '설명회 뒤 마음 확인' },
+        { id: 'open', on: 'field', field: 'openAt', days: -14, task: '오픈 2주 전 준비 점검' },
+        { id: 'after', on: 'stage', stage: '오픈', days: 30, task: '오픈 1개월 · 매출 확인' },
+        { id: 'idle', on: 'idle', days: 21, task: '3주째 연락 없음' },
+      ],
+      words: { customer: '예비 점주님', visit: '미팅', honor: '님' },
     },
     // ── 거래처 순회 영업 ──
     food: {
@@ -255,6 +458,18 @@
       ],
       words: { customer: '사장님', visit: '방문', honor: '사장님' },
     },
+    goods: {
+      id: 'goods', type: 'route', name: '생활용품·사무용품 유통',
+      win: '정기 거래',
+      stages: ['신규 발굴', '샘플·견적', '첫 주문', '정기 거래'],
+      fields: ROUTE_FIELDS.concat([{ key: 'owner', label: '사장님 · 담당자', type: 'text' }]),
+      rules: [
+        { id: 'cycle', on: 'cycle', field: 'cycle', days: 0, task: '방문 주기 — 들를 때예요' },
+        { id: 'delivery', on: 'field', field: 'nextDelivery', days: -1, task: '납품 전날 확인' },
+        { id: 'sample', on: 'stage', stage: '샘플·견적', days: 5, task: '샘플 · 견적 반응 확인' },
+      ],
+      words: { customer: '사장님', visit: '방문', honor: '사장님' },
+    },
     // ── 직접 만들기 바탕 (업종 이름은 사용자가 적은 대로) ──
     'gen-personal': {
       id: 'gen-personal', type: 'personal', hidden: true, name: '개인 고객 영업',
@@ -267,6 +482,33 @@
         { id: 'idle', on: 'idle', days: 45, task: '한 달 반 연락 없음' },
       ],
       words: { customer: '고객님', visit: '상담', honor: '님' },
+    },
+    'gen-store': {
+      id: 'gen-store', type: 'personal', group: 'store', hidden: true, name: '매장 · 전시장 영업',
+      win: '계약', stages: ['방문 상담', '견적', '계약', '관리'],
+      fields: [{ key: 'interest', label: '관심 제품', type: 'text' }, { key: 'referrer', label: '소개해 준 분', type: 'text' }, { key: 'renew', label: '교체 · 재구매 시기', type: 'date' }],
+      rules: [
+        { id: 'quote', on: 'stage', stage: '견적', days: 3, task: '견적 후 결정 확인' },
+        { id: 'after', on: 'stage', stage: '계약', days: 14, task: '구매 2주 후 만족 확인' },
+        { id: 'renew', on: 'field', field: 'renew', days: -30, task: '교체 · 재구매 안내' },
+        { id: 'idle', on: 'idle', days: 60, task: '두 달째 연락 없음' },
+      ],
+      words: { customer: '고객님', visit: '상담', honor: '님' },
+    },
+    'gen-listing': {
+      id: 'gen-listing', type: 'personal', group: 'listing', hidden: true, name: '매물 중개 영업',
+      win: '계약', stages: ['문의', '매물 안내', '현장 확인', '계약', '인도'],
+      fields: [{ key: 'side', label: '사려는 분 · 팔려는 분', type: 'select', options: ['사려는 분', '팔려는 분'] }, { key: 'want', label: '찾는 조건', type: 'text' }, { key: 'budget', label: '예산(만 원)', type: 'number' }, { key: 'referrer', label: '소개해 준 분', type: 'text' }],
+      rules: [
+        { id: 'tour', on: 'stage', stage: '현장 확인', days: 2, task: '보고 가신 뒤 마음 확인' },
+        { id: 'after', on: 'stage', stage: '인도', days: 30, task: '인도 1개월 안부' },
+        { id: 'idle', on: 'idle', days: 30, task: '한 달째 연락 없음 · 새 매물 안내' },
+      ],
+      words: { customer: '고객님', visit: '상담', honor: '님' },
+      listing: { noun: '매물', unit: '건', fields: [
+        { key: 'model', label: '매물 이름', type: 'text' },
+        { key: 'price', label: '가격(만 원)', type: 'number' },
+      ], staleDays: 30 },
     },
     'gen-b2b': {
       id: 'gen-b2b', type: 'b2b', hidden: true, name: '기업 수주 영업',
@@ -299,7 +541,17 @@
   const clone = o => JSON.parse(JSON.stringify(o));
 
   const Templates = {
-    FIELD_TYPES, RULE_ON, LIMITS, TYPES, CYCLE,
+    FIELD_TYPES, RULE_ON, LIMITS, TYPES, CYCLE, GROUPS,
+    /** 묶음 (업종 id 또는 템플릿) — 고르는 화면 · 머리 글자용. 계산은 type() */
+    group(t) {
+      const b = typeof t === 'string' ? BASE[t] : t;
+      const g = b && (b.group || (BASE[b.id] && BASE[b.id].group));
+      return GROUPS[g] || GROUPS[GROUP_OF_TYPE[(b && b.type) || 'personal']] || GROUPS.consult;
+    },
+    /** 묶음 안 업종 목록 */
+    listGroup(gid) { return this.list().filter(t => this.group(t.id).id === gid); },
+    /** 매물 관리가 있는 업종이면 그 설정 (중고차 · 부동산 · 분양) */
+    listing(t) { const b = typeof t === 'string' ? BASE[t] : t; return (b && (b.listing || (BASE[b.id] && BASE[b.id].listing))) || null; },
 
     /** 업종 목록 (첫 화면용 · '직접 만들기' 바탕은 뺌). type 을 주면 그 방식만 */
     list(type) { return Object.values(BASE).filter(t => !t.hidden && (!type || t.type === type)).map(t => ({ id: t.id, name: t.name, type: t.type, rep: !!t.rep, stages: t.stages.slice() })); },

@@ -172,8 +172,9 @@ const App = {
     const showRep = new Date().getHours() >= 16 || rep.counts.calls + rep.counts.memos + rep.counts.moves > 0;
     let care = '';
     try { care = CareUI.home(); } catch (e) { console.error(e); }
+    let li = ''; try { li = window.ListingUI ? ListingUI.home() : ''; } catch (e) { console.error(e); }
     return `<div class="sp-home">
-      ${care}
+      ${care}${li}
       ${showRep ? `<section class="sp-card"><h2>오늘 마감 보고서 <span class="sp-muted">자동 작성</span></h2><p class="sp-brief">방문 <b>${rep.counts.visits}</b> · 통화 <b>${rep.counts.calls}</b> · 단계 이동 <b>${rep.counts.moves}</b> · 메모 <b>${rep.counts.memos}</b></p><button class="sp-btn sp-dark" data-report style="width:100%;margin-top:8px">보고서 보기 · 보내기</button></section>` : ''}
     </div>`;
   },

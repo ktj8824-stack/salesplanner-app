@@ -65,11 +65,12 @@ const Samples = (() => {
       msg: '시공 3일 전이라 일정 다시 확인드려요. 엘리베이터 사용 신청 부탁드려요.',
     },
     realty: {
-      f: (i, A) => [{ area: '성수', budget: 30000 }, { area: '왕십리', budget: 25000, must: '역 도보 10분' }, { area: '마포', budget: 45000 }, { area: '송파', budget: 60000 },
+      f: (i, A) => [{ area: '성수', budget: 30000, side: '구하는 분', want: '성수동 전세 3억 투룸' }, { area: '왕십리', budget: 25000, must: '역 도보 10분', side: '구하는 분', want: '성수동 오피스텔 전세' }, { area: '마포', budget: 45000 }, { area: '송파', budget: 60000 },
         { area: '성수', moveIn: A(10) }, { area: '광진', budget: 20000 }, { area: '용산', leaseEnd: A(50) }, { area: '강동' }, { area: '서초', budget: 80000 }, { area: '동작', moveIn: A(30) }, { area: '은평' }, {}][i],
       memos: ['남향 · 3층 이상 원함', '주차 2대 필요', '학군 중요 — 초등학교 가까운 곳', '전세 만기 1월 · 그 전에 이사', '대출 가능 금액 확인 중'],
       calls: ['현장 방문 후 마음에 든다고', '다른 매물도 보고 싶대', '계약금 날짜 확인'],
       msg: '말씀하신 조건에 맞는 매물이 새로 나왔어요. 이번 주 보실 수 있을까요?',
+      listings: [['성수동 투룸 전세', 0, 0, 30000, -40], ['왕십리 원룸 월세', 0, 0, 1000, -8], ['마포 쓰리룸 매매', 0, 0, 89000, -15], ['성수동 오피스텔 전세', 0, 0, 24000, -3], ['송파 아파트 전세', 0, 0, 60000, -60]],
     },
     door: {
       f: (i, A) => [{ skin: '건성' }, { skin: '지성', bought: '토너' }, { skin: '복합성' }, { skin: '민감성' }, { skin: '건성', bought: '수분 크림' },
@@ -77,6 +78,86 @@ const Samples = (() => {
       memos: ['샘플 써 보고 촉촉하다고 함', '향 없는 제품 원함', '친구 소개로 연락', '계절 바뀌면 건조해짐', '정기 배송 관심'],
       calls: ['샘플 좋았다고 · 본품 고민', '재구매 시기 됐다고 알려 줌', '세트 할인 물어봄'],
       msg: '쓰시는 크림 거의 다 쓰셨을 때예요. 필요하시면 바로 챙겨 드릴게요.',
+    },
+    // ── 2026-12-08 더한 업종 ──
+    usedcar: {
+      f: (i, A) => [{ side: '사려는 분', want: '그랜저 2,000만 원 5만 km 이하', payment: '할부' }, { side: '사려는 분', want: '쏘렌토 하이브리드 3천만 원 2021년 이후', payment: '대차(타던 차 넘김)' },
+        { side: '팔려는 분', want: 'K5 2019년 6만 km', budget: 1450 }, { side: '사려는 분', want: '경차 800만 원', payment: '현금' }, { side: '사려는 분', want: '카니발 9인승', budget: 3500, insurance: A(40) },
+        { side: '사려는 분', want: '아반떼 1,500만', carDoc: '성능점검 ✓ · 이전 ✓ · 보험 ✓', insurance: A(25) }, { side: '사려는 분', want: '그랜저', insurance: A(15) },
+        { side: '사려는 분', want: '모닝 · 레이 700만 원' }, { side: '팔려는 분', want: '스포티지 2018년 9만 km', budget: 1300 }, { side: '사려는 분', want: '그랜저 IG 2,200만 원', payment: '할부' },
+        { side: '사려는 분', want: '수입 세단 3천만 원' }, {}][i],
+      memos: ['아이가 둘이라 뒷좌석 넓은 차 원함', '할부 60개월 · 월 40만 원 안쪽', '타던 차 넘기고 새로 사고 싶다고', '사고 이력 없는 차만', '주말에 실차 보러 오기로'],
+      calls: ['그 차 아직 있냐고 물어봄', '가격 조금만 더 맞춰 달라고', '보험 만기 같이 보자고'],
+      msg: '찾으시던 조건에 맞는 차가 새로 들어왔어요. 이번 주에 보러 오실래요?',
+      listings: [['그랜저 IG 2.5', 2020, 42000, 1950, -36], ['그랜저 HG 3.0', 2016, 120000, 1100, -12], ['쏘렌토 MQ4 하이브리드', 2021, 38000, 2980, -4], ['K5 DL3', 2020, 51000, 1690, -41],
+        ['아반떼 CN7', 2021, 29000, 1480, -9], ['모닝 어반', 2020, 33000, 790, -2], ['카니발 KA4 9인승', 2021, 47000, 3390, -18], ['레이', 2019, 61000, 690, -55]],
+    },
+    presale: {
+      f: (i, A) => [{ want: '84타입 5억 이하 10층 이상', budget: 50000 }, { want: '59타입 4억', budget: 40000 }, { want: '84타입 고층', moveIn: A(200) }, { want: '테라스 세대' }, { want: '59타입 3억 8천' },
+        { want: '84타입', moveIn: A(55) }, { want: '84A 남향' }, { want: '59타입' }, { want: '84타입 6억' }, { want: '59타입 4억 2천' }, { want: '펜트하우스' }, {}][i],
+      memos: ['청약 통장 15년 · 가점 높음', '중도금 대출 가능한지 확인 필요', '아이 학교 때문에 남향 · 고층 원함', '부모님과 같이 보러 오기로', '계약금 10% 준비됨'],
+      calls: ['모델하우스 다녀가서 마음에 든다고', '잔여 세대 있는지 물어봄', '중도금 일정 다시 알려 달라고'],
+      msg: '말씀하신 조건에 맞는 세대가 남아 있어요. 이번 주 상담 가능하실까요?',
+      listings: [['102동 15층 84A', 0, 0, 49500, -20], ['103동 7층 59B', 0, 0, 38900, -50], ['101동 22층 84B', 0, 0, 52000, -6], ['104동 3층 59A', 0, 0, 36500, -70]],
+    },
+    card: {
+      f: (i, A) => [{ product: '신용카드' }, { product: '체크카드' }, { product: '신용카드', useCheck: A(4) }, { product: '자동차 할부' }, { product: '신용카드' }, { product: '보험 연계' },
+        { product: '신용카드', useCheck: A(20) }, { product: '체크카드' }, { product: '신용카드' }, { product: '신용카드' }, { product: '체크카드' }, {}][i],
+      memos: ['주유 할인 많은 카드 원함', '연회비 없는 걸로', '회사 동료 소개', '이번 달 실적 30만 원 남음', '자동이체 옮기기로'],
+      calls: ['카드 잘 받았다고', '실적 기준 다시 물어봄', '가족 카드도 신청하고 싶다고'],
+      msg: '카드 잘 받으셨나요? 첫 달 혜택 받으시려면 이번 달 실적만 채워 주시면 돼요.',
+    },
+    sangjo: {
+      f: (i, A) => [{ family: '어머니 80세' }, { product: '2구좌', family: '부모님' }, { product: '1구좌' }, { family: '아버지 75세' }, { product: '1구좌', paidUntil: A(25) },
+        { product: '2구좌' }, { product: '1구좌', family: '본인 · 배우자' }, { family: '부모님' }, { product: '1구좌' }, { product: '3구좌' }, {}, {}][i],
+      memos: ['형제들과 나눠 내기로 상의 중', '기존 상조 해지 · 이관 문의', '어머님 건강 걱정 많음', '월 납입 부담 적은 걸로', '지인 장례 때 좋았다고 연락'],
+      calls: ['가입 서류 잘 받았다고', '납입 끝나면 다른 상품도 보자고', '바빠서 다음 주에 통화하자고'],
+      msg: '가입 후 한 달 됐어요. 궁금한 점 있으면 언제든 연락 주세요.',
+    },
+    fitness: {
+      f: (i, A) => [{ goal: '다이어트 8kg' }, { goal: '체형 교정', pass: 'PT 20회' }, { goal: '근력', pass: '3개월' }, { goal: '허리 재활' }, { goal: '바디프로필', pass: 'PT 30회', passEnd: A(8) },
+        { pass: '6개월' }, { pass: '1년', passEnd: A(30) }, { goal: '다이어트' }, { goal: '체력' }, { pass: 'PT 10회', passEnd: A(5) }, { goal: '근력' }, {}][i],
+      memos: ['퇴근 후 저녁 8시 이후만 가능', '무릎이 안 좋아 하체 조심', '친구랑 같이 등록 원함', '식단 관리 도움 원함', '출장 잦아서 주 2회'],
+      calls: ['체험 좋았다고 · 등록 고민', '재등록 할인 물어봄', '요즘 바빠서 못 왔다고'],
+      msg: '요즘 못 뵌 것 같아요. 이번 주에 한 번 오셔서 몸 상태 같이 봐요!',
+    },
+    phone: {
+      f: (i, A) => [{ model: '최신 플래그십' }, { model: '보급형', carrier: '알뜰폰' }, { model: '폴더블', carrier: 'SK · 5G' }, { model: '어르신용' }, { model: '아이폰', contractEnd: A(30) },
+        { model: '키즈폰' }, { carrier: 'KT', contractEnd: A(50) }, { model: '태블릿' }, { model: '보급형' }, { model: '아이폰' }, { model: '갤럭시' }, {}][i],
+      memos: ['가족 결합 할인 원함', '데이터 무제한 필요', '기존 폰 보상 판매 문의', '부모님 폰도 같이', '요금 5만 원 안쪽'],
+      calls: ['견적 비교 중이라고', '개통 후 잘 쓰고 있다고', '약정 끝나면 바꿀 생각'],
+      msg: '개통하신 지 일주일 됐어요. 쓰시면서 불편한 점은 없으세요?',
+    },
+    furniture: {
+      f: (i, A) => [{ interest: '소파' }, { interest: '침대 · 매트리스', budget: 250 }, { interest: '식탁', moveIn: A(25) }, { interest: '냉장고 · 세탁기', budget: 400 }, { interest: '소파', delivery: A(1) },
+        { interest: '서재 가구' }, { interest: '거실장' }, { interest: '아이 침대' }, { interest: '에어컨' }, { interest: '드레스룸', budget: 600 }, { interest: '식탁' }, {}][i],
+      memos: ['신혼집 입주 앞두고 한꺼번에', '거실 폭 3.2m · 실측 필요', '반려견 있어 가죽 원함', '배송은 토요일 오전만', '다른 매장 견적 받아 봄'],
+      calls: ['견적 받아 보고 주말에 다시 온다고', '배송 시간 확인', '설치 후 만족한다고'],
+      msg: '배송 · 설치 2주 지났는데 불편한 점은 없으세요?',
+    },
+    ad: {
+      names: ['다온식품', '바른치과', '하루카페', '모아스포츠', '청담피부과', '정성한의원', '스마일학원', '그린마트', '오늘꽃집', '한빛안경', '라온펜션', '새벽베이커리'],
+      f: (i, A) => [{ amount: 300, chance: '10%', channel: '검색 광고' }, { amount: 600, chance: '30%', channel: 'SNS' }, { amount: 1200, chance: '50%', closeBy: A(7), channel: '영상' }, { amount: 900, chance: '70%', closeBy: A(3) },
+        { amount: 1500, chance: '90%', renewal: A(20) }, { amount: 800, chance: '90%' }, { amount: 2400, chance: '90%', renewal: A(150) }, { amount: 400, chance: '30%' }, { amount: 200, chance: '10%' }, { amount: 1000, chance: '50%', closeBy: A(14) }, { amount: 300, chance: '30%' }, { amount: 500, chance: '10%' }][i],
+      memos: ['지난 대행사 성과 불만', '월 예산 100만 원 안쪽', '리뷰 이벤트 원함', '영상 촬영까지 원스톱', '경쟁 업체 광고 많이 봄'],
+      calls: ['제안서 보고 연락 준다고', '한 달 성과 보고 좋았다고', '재계약 조건 묻는 중'],
+      msg: '이번 달 광고 성과 정리해서 보내 드려요. 다음 달 방향도 같이 잡아요.',
+    },
+    staffing: {
+      names: ['대한물류', '성일제조', '미래식품', '한성전자', '동서건설', '우리마트', '세진포장', '정우산업', '하나호텔', '서울병원', '동해물산', '나라유통'],
+      f: (i, A) => [{ amount: 1200, chance: '10%', headcount: 5 }, { amount: 3000, chance: '30%', headcount: 12 }, { amount: 4800, chance: '50%', closeBy: A(9), headcount: 20 }, { amount: 2000, chance: '70%', closeBy: A(2), headcount: 8 },
+        { amount: 6000, chance: '90%', renewal: A(30), headcount: 25 }, { amount: 2500, chance: '90%' }, { amount: 3600, chance: '90%', renewal: A(120) }, { amount: 900, chance: '30%' }, { amount: 700, chance: '10%' }, { amount: 4000, chance: '50%', closeBy: A(18) }, { amount: 1500, chance: '30%' }, { amount: 1000, chance: '10%' }][i],
+      memos: ['야간 인력 급구', '이직률 높아서 고민', '단가보다 안정성 중요', '명절 전 단기 인력', '현장 관리자 같이 원함'],
+      calls: ['견적 검토 중', '투입 인력 만족한다고', '재계약 단가 조정 원함'],
+      msg: '투입 일주일 됐어요. 현장에서 불편한 점 있으면 바로 말씀해 주세요.',
+    },
+    franchise: {
+      names: ['김예비 (성수)', '박창업 (분당)', '이점주 (일산)', '최도전 (수원)', '정시작 (인천)', '한오픈 (강남)', '오가맹 (부천)', '윤사장 (안양)', '서희망 (의정부)', '조새출발 (평택)', '문꿈 (용인)', '남첫가게 (하남)'],
+      f: (i, A) => [{ amount: 8000, chance: '10%', area: '성수 역세권' }, { amount: 9000, chance: '30%', area: '분당 정자' }, { amount: 8500, chance: '50%', closeBy: A(10), area: '일산 라페' }, { amount: 9500, chance: '70%', closeBy: A(4) },
+        { amount: 8000, chance: '90%', openAt: A(12) }, { amount: 8800, chance: '90%' }, { amount: 9000, chance: '90%' }, { amount: 7500, chance: '30%' }, { amount: 7000, chance: '10%' }, { amount: 8200, chance: '50%', closeBy: A(21) }, { amount: 7800, chance: '30%' }, { amount: 8000, chance: '10%' }][i],
+      memos: ['퇴직금으로 창업 준비', '상권 분석 자료 원함', '가족과 같이 운영 예정', '대출 상담 연결 필요', '다른 브랜드와 비교 중'],
+      calls: ['설명회 듣고 관심 있다고', '오픈 준비 잘 되고 있다고', '로열티 조건 다시 물어봄'],
+      msg: '오픈 한 달 축하드려요! 매출 정리해서 같이 보면서 다음 달 계획 잡아요.',
     },
     b2b: {
       names: ['청운건설', '한결테크', '동아정밀', '미래물산', '새솔푸드', '다온물류', '에이원제약', '빛나래교육', '서진엔지니어링', '누리소프트', '한빛유통', '태평양상사'],
@@ -122,6 +203,7 @@ const Samples = (() => {
   };
   // 직접 만든 업종 → 같은 방식의 대표 업종 예시를 빌려 씀
   const BORROW = { personal: 'insurance', b2b: 'b2b', route: 'food' };
+  const BORROW_ID = { goods: 'food' };   // 비슷한 업종 예시를 그대로 빌려 씀
 
   const ROUTE_ADDR = ['서울 성동구 성수이로 88', '서울 광진구 아차산로 200', '서울 성동구 왕십리로 222', '서울 성동구 뚝섬로 377', '서울 성동구 고산자로 270', '서울 성동구 왕십리로 206',
     '서울 성동구 서울숲길 17', '서울 성동구 행당로 82', '서울 성동구 응봉로 40', '서울 성동구 독서당로 160', '서울 성동구 금호로 110', '서울 성동구 마장로 155'];
@@ -134,7 +216,7 @@ const Samples = (() => {
   function build(t, today, now, variant) {
     const type = t.type, stages = t.stages, last = stages.length - 1;
     const wi = Math.max(0, stages.indexOf(t.win && stages.includes(t.win) ? t.win : stages[last]));
-    const sp = SPEC[t.base || t.id] || SPEC[t.id] || SPEC[BORROW[type]];
+    const sp = SPEC[t.base || t.id] || SPEC[t.id] || SPEC[BORROW_ID[t.base || t.id]] || SPEC[BORROW[type]];
     const A = n => addL(today, n);
     const st = i => stages[Math.max(0, Math.min(last, i))];
     const customers = [], activities = [], schedules = [];
@@ -236,7 +318,11 @@ const Samples = (() => {
     // 이 업종에 없는 칸은 빼요 (직접 만든 업종이 다른 업종 예시를 빌려 쓸 때)
     const keys = new Set(t.fields.map(f => f.key));
     for (const c of customers) for (const k of Object.keys(c.fields)) if (!k.startsWith('__') && !keys.has(k)) delete c.fields[k];
-    return { customers, activities, schedules };
+    // 매물 (매물 중개 영업 — 중고차 · 부동산 · 분양): 들어온 날이 다르게 · 하나는 이번 달 판매 완료
+    const listings = (sp.listings || []).map(([title, year, km, price, ago], i) => ({ title, price, inAt: A(ago), status: i === 1 && (t.base || t.id) === 'usedcar' ? 'hold' : 'open',
+      fields: Object.assign({ __sample: 1 }, year ? { year } : {}, km ? { km } : {}) }));
+    if (listings.length) listings.push({ title: (sp.listings[0][0] || '매물') + ' (판매 완료)', price: sp.listings[0][3], inAt: A(-30), status: 'sold', soldAt: A(-3), fields: { __sample: 1 } });
+    return { customers, activities, schedules, listings };
   }
 
   const isSample = c => !!(c && c.fields && c.fields.__sample);

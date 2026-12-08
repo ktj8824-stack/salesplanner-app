@@ -25,7 +25,7 @@ const Sales = (() => {
   /** 업종별 예시 고객 · 기록 · 일정 넣기 (js/shared/samples.js). 팀 계정이면 본사도 볼 수 있게 회사 고객으로 */
   async function insertSamples(id) {
     const t = T.get(id, S().industryName);
-    const { customers, activities, schedules } = Samples.build(t, today(), new Date());
+    const { customers, activities, schedules, listings } = Samples.build(t, today(), new Date());
     const team = teamId();
     const byKey = {};
     const cs = customers.map(c => (byKey[c.key] = { id: DB.newId(), templateId: id, name: c.name, phone: c.phone, stage: c.stage, stageAt: c.stageAt, lastActivityAt: c.lastActivityAt,
@@ -34,6 +34,11 @@ const Sales = (() => {
     await DB.addMany(cs, activities.map(a => ({ customerId: byKey[a.key].id, kind: a.kind, date: a.date, body: a.body })));
     const ack = new Date().toISOString();
     if (hasPlanner()) await Store.upsertMany(schedules.map(x => { const b = Object.assign({}, x.briefing, { customerId: byKey[x.briefing.customerKey].id }); delete b.customerKey; return Object.assign({}, x, { briefing: b, ackAt: ack }); }));
+    // 매물 예시 (중고차 · 부동산 · 분양) — 팔린 차는 예시 고객과 이어 줌
+    if (listings && listings.length && DB.addListings) {
+      const buyer = cs.find(c => c.stage === t.win) || cs[4];
+      await DB.addListings(listings.map(l => Object.assign({ templateId: id, companyId: team ? Store.companyId : null }, l, l.status === 'sold' && buyer ? { buyerId: buyer.id } : {})));
+    }
     return cs.length;
   }
   /** 예시 모두 지우기 (예시 고객 · 그 기록 · 예시 일정) */
@@ -41,6 +46,7 @@ const Sales = (() => {
     const ids = S().customers.filter(Samples.isSample).map(c => c.id), set = new Set(ids);
     const sch = !hasPlanner() ? [] : Store.list().filter(x => x.briefing && (x.briefing.sample || set.has(x.briefing.customerId))).map(x => x.id);
     if (sch.length) await Store.removeMany(sch);
+    if (DB.removeListings) await DB.removeListings((S().listings || []).filter(l => l.fields && l.fields.__sample).map(l => l.id));
     await DB.removeMany(ids);
     return ids.length;
   }
@@ -86,7 +92,7 @@ const Sales = (() => {
     // 2026-12-08 점검: 고객 화면을 열어도 고객이 안 보임(6줄 뒤) · 검색이 없음 → 머리를 줄이고 검색 칸을 맨 위에
     box.innerHTML = `
       <header class="sp-head">
-        <div><div class="sp-sub">${esc(T.type(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
+        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
         <div class="sp-headbtns"><button class="sp-btn sp-gold" data-sp="send">메시지 보내기</button><button class="sp-btn" data-sp="import">엑셀 가져오기</button><button class="sp-btn sp-dark" data-sp="add">+ ${esc(customerWord(t))} 등록</button></div>
       </header>
       <div class="sp-search"><input type="search" data-search value="${esc(q)}" placeholder="이름 · 전화번호 · ${T.type(t).id === 'personal' ? '메모' : '회사 · 담당자'}로 찾기" aria-label="${esc(customerWord(t))} 찾기" enterkeyhint="search" autocomplete="off"></div>
@@ -153,14 +159,14 @@ const Sales = (() => {
   /** 업종 고르기 — 영업 방식 3가지로 묶어서. 목록에 없으면 '직접 만들기' (질문 2개) */
   let pickOpen = null;
   function renderPick() {
-    const TY = T.TYPES;
+    const TY = T.GROUPS;   // 2026-12-08: 묶음 5개 (개인 상담 · 매장 · 매물 중개 · 기업 수주 · 거래처 순회)
     box.innerHTML = `
       <div class="sp-pick">
         <small class="sp-step">시작</small>
         <h1>어떤 영업을 하세요?</h1>
         <p class="sp-muted">고르면 메뉴 · 진행 단계 · ${'기록 칸'} · 알림이 그 영업에 맞게 짜여요. 나중에 바꿀 수 있어요.</p>
         ${Object.values(TY).map(ty => {
-          const list = T.list(ty.id), open = pickOpen === ty.id;
+          const list = T.listGroup(ty.id), open = pickOpen === ty.id;
           const rep = list.find(x => x.rep);
           return `<section class="sp-type ${open ? 'open' : ''}">
             <div class="sp-typehead"><b>${esc(ty.name)}</b><small>${esc(ty.desc)}</small></div>
@@ -262,7 +268,7 @@ const Sales = (() => {
   function fieldInput(f, v) {
     const ctl = f.type === 'select'
       ? `<select name="${f.key}"><option value="">선택</option>${f.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-      : `<input name="${f.key}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}">`;
+      : `<input name="${f.key}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}"${f.hint ? ` placeholder="${esc(f.hint)}"` : ''}>`;
     return `<label class="sp-field"><span>${esc(f.label)}</span>${ctl}</label>`;
   }
   function openCard(id) {
@@ -284,6 +290,7 @@ const Sales = (() => {
         ${c.address && window.AutoNav ? `<button type="button" class="sp-btn" data-sp="navgo" data-id="${c.id}">길안내</button>` : ''}
         <button type="button" class="sp-btn sp-dark" data-sp="note" data-id="${c.id}">말로 기록</button>
       </div>
+      ${window.ListingUI && ListingUI.on() ? ListingUI.cardSection(c) : ''}
       ${visitsOf(c).length ? `<div class="sp-visits">${visitsOf(c).map(v => `<div><b>${esc(md(v.date))} ${esc(v.start)}</b><span>${esc(v.location || '장소 미정')}</span></div>`).join('')}</div>` : ''}
       ${CareUI.cardBody(c)}
       <details class="sp-edit"><summary>정보 고치기 · 단계 옮기기</summary>
@@ -564,7 +571,7 @@ const Sales = (() => {
     const main = base.map(k => one(key(k))).join('');
     const rest = CARD_KEYS.filter(x => !base.includes(x[0])).map(one).join('');
     const stageSel = `<label class="sp-field"><span>지금 단계</span><select name="_stage">${t.stages.map((st, i) => `<option ${i === 0 ? 'selected' : ''}>${esc(st)}</option>`).join('')}</select></label>`;
-    const PRI = ['referrer', 'amount', 'closeBy', 'cycle', 'interest', 'family', 'product', 'items'];   // 먼저 보일 칸 (소개자 · 금액 · 결정일 · 방문 주기 …)
+    const PRI = ['side', 'want', 'referrer', 'amount', 'closeBy', 'cycle', 'interest', 'family', 'product', 'items'];   // 먼저 보일 칸 (소개자 · 금액 · 결정일 · 방문 주기 …)
     const fs = t.fields.filter(f => !/^__/.test(f.key)).map((f, i) => [PRI.includes(f.key) ? PRI.indexOf(f.key) : 50 + i, f]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
     const top = fs.slice(0, 3), more = fs.slice(3);
     const bday = ty === 'personal' ? `<label class="sp-field"><span>생일</span><input name="_birthday" placeholder="MM-DD (예: 03-15)" inputmode="numeric" maxlength="5"></label>` : '';

@@ -44,11 +44,14 @@ const CareUI = (() => {
     if (ty === 'personal') { v.push(['ref', '소개 지도']); if ((tpl().base || tpl().id) === 'auto') v.push(['ship', '출고 진행']); }
     if (ty === 'route') v.push(['route', '오늘 순서'], ['ar', '미수금']);
     if (ty === 'b2b') v.push(['pipe', '이번 달 수주']);
+    // 매물 중개 (중고차 · 부동산 · 분양): '매물' 보기를 두 번째에 (2026-12-08)
+    const lc = T.listing && T.listing(tpl());
+    if (lc && window.ListingUI) v.splice(1, 0, ['listing', lc.noun === '차' ? '매물 (차)' : lc.noun === '매물' ? '매물' : '매물 (' + lc.noun + ')']);
     return v;
   }
   function view(name) {
     try {
-      return { temp: tempView, ref: refView, ship: shipView, route: routeView, ar: arView, pipe: pipeView }[name]();
+      return { temp: tempView, ref: refView, ship: shipView, route: routeView, ar: arView, pipe: pipeView, listing: () => ListingUI.view() }[name]();
     } catch (e) { console.error(e); return `<p class="sp-muted">화면을 그리지 못했어요: ${esc(e.message)}</p>`; }
   }
 
