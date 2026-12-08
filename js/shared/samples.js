@@ -216,9 +216,13 @@ const Samples = (() => {
     // 일정: 오늘 방문 4건 (2건은 끝남 · 2건은 남음) + 내일 1건
     const word = (t.words && t.words.visit) || '방문';
     const h = now.getHours() + now.getMinutes() / 60;
-    const slot = x => { const v = Math.max(7, Math.min(21.5, Math.round(x * 2) / 2)); return `${String(Math.floor(v)).padStart(2, '0')}:${v % 1 ? '30' : '00'}`; };
+    const slot = v => `${String(Math.floor(v)).padStart(2, '0')}:${v % 1 ? '30' : '00'}`;
     const pick = type === 'route' ? [0, 2, 3, 6] : type === 'b2b' ? [2, 3, 9, 1] : [1, 3, 7, 10];
-    const times = [h - 3.5, h - 1.5, h + 1, h + 2.5];
+    // 2026-12-05 실사용 점검: 아침에 열면 앞 2건이 둘 다 07:00 으로 겹쳤어요 → 10:00 부터 (아침 팀 회의 · 이동 뒤), 앞 약속과 2시간씩 (상담 1시간 + 이동 · 여유)
+    const gap = type === 'route' ? 1 : 2;
+    let prev = -Infinity;
+    const times = [h - 3.5, h - 1.5, h + 1, h + 2.5].map(x => { const v = Math.max(10, Math.round(x * 2) / 2, prev + gap); prev = v; return v; });
+    for (let i = times.length - 1, cap = 21; i >= 0; i--) { times[i] = Math.min(times[i], cap); cap = times[i] - gap; }   // 밤늦게 열어도 21시 안에서 거꾸로 맞춤
     pick.forEach((k, j) => {
       const c = customers[k], start = slot(times[j]), [hh, mm] = start.split(':').map(Number);
       const endMin = Math.min(hh * 60 + mm + (type === 'route' ? 30 : 60), 23 * 60 + 30);

@@ -31,7 +31,9 @@ const CareUI = (() => {
   function picks() {
     const t = tpl(), td = today();
     const route = T.type(t).id === 'route';   // 순회형은 방문 주기를 '오늘 들를 곳'에서 따로 챙김
-    return Care.picks(t, list().filter(c => !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => !(route && f.ruleId === 'cycle')));
+    // 2026-12-05 실사용 점검: 오늘 만날 고객(아직 안 끝난 약속)이 '상담 날짜 잡기'로 또 연락 목록에 나왔어요 → 만나서 이야기하면 되니 빼요
+    const meet = new Set(typeof Store !== 'undefined' && Store.byDate ? Store.byDate(td).filter(s => s.status !== 'cancelled' && s.briefing && s.briefing.customerId && U.at(s.date, s.end || s.start) > new Date()).map(s => s.briefing.customerId) : []);
+    return Care.picks(t, list().filter(c => !meet.has(c.id) && !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => !(route && f.ruleId === 'cycle')));
   }
   const tempChip = tp => `<span class="sp-temp ${tp.level}">${tp.label}</span>`;
   const av = c => `<span class="sp-av">${esc(String(c.name)[0])}</span>`;
@@ -278,7 +280,7 @@ const CareUI = (() => {
     const meets = acts().filter(a => a.customerId === c.id && a.body && a.body.meeting).slice(0, 3);
     const concerns = [...new Set(meets.flatMap(a => a.body.meeting.concerns || []))];
     const si = t.stages.indexOf(c.stage);
-    return `<section class="sp-sec"><div class="sp-dealtop"><div><b>${won(F(c).amount)}만 원</b><small>${esc(F(c).closeBy ? '결정 ' + md(F(c).closeBy) : '결정일 미정')}</small></div><div class="sp-chance"><b>${parseInt(F(c).chance, 10) || 0}%</b><small>수주 가능성</small></div></div>
+    return `<section class="sp-sec"><div class="sp-dealtop"><div><b>${won(F(c).amount)}만 원</b><small>${esc(F(c).closeBy ? '결정 ' + md(F(c).closeBy) : '결정일 미정')}</small></div>${si >= t.stages.indexOf(Care.winOf ? Care.winOf(t) : t.stages[t.stages.length - 1]) && si >= 0 ? `<div class="sp-chance"><b>✓</b><small>${esc(c.stage)} 완료</small></div>` : `<div class="sp-chance"><b>${parseInt(F(c).chance, 10) || 0}%</b><small>수주 가능성</small></div>`}</div>
         <div class="sp-steps">${t.stages.map((s, i) => `<span class="${i <= si ? 'on' : ''}">${esc(s)}</span>`).join('')}</div></section>
       ${warn.map(w => `<section class="sp-sec sp-risk"><h3>이 딜이 멈출 수 있어요</h3><p>${esc(w.text)}</p><p class="sp-tipline">→ ${esc(w.act)}</p></section>`).join('')}
       <section class="sp-sec"><h3>사람 지도</h3>

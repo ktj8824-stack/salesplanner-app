@@ -53,8 +53,8 @@ const App = {
     // 뒤로 가기(스와이프·안드로이드 뒤로): 다른 탭이면 홈으로, 열린 창이 있으면 닫기
     try { history.replaceState({ tab: 'home' }, ''); } catch { /* */ }
     window.addEventListener('popstate', e => {
-      const open = document.querySelector('.modal-back, .voice-back');
-      if (open) { open.remove(); try { history.pushState({ tab: this.tab }, ''); } catch { /* */ } return; }
+      const open = document.querySelector('.sp-mback, .modal-back, .voice-back');   // 고객 창(.sp-mback)도 뒤로 가기로 닫기
+      if (open) { const sheet = open.classList.contains('sp-mback'); open.remove(); if (!sheet) try { history.pushState({ tab: this.tab }, ''); } catch { /* */ } return; }
       this.go((e.state && e.state.tab) || 'home', true);
     });
     if (window.AutoNav) AutoNav.init();   // 차에 타면 자동 길안내 (?go=next · salesplanner://next)
@@ -62,6 +62,8 @@ const App = {
 
   go(tab, fromHistory) {
     if (window.AutoNav && AutoNav.closeGuide) AutoNav.closeGuide();   // 자동 길안내 가이드가 떠 있으면 닫고 이동
+    // 2026-12-08 점검: 고객 창이 떠 있는 채 아래 탭을 누르면 창이 다른 화면 위에 남음 → 탭을 옮기면 열린 창은 모두 닫기
+    document.querySelectorAll('.sp-mback, .modal-back').forEach(b => b.remove());
     if (!fromHistory && tab !== this.tab) {
       try { if (tab === 'home') history.replaceState({ tab }, ''); else if (this.tab === 'home') history.pushState({ tab }, ''); else history.replaceState({ tab }, ''); } catch { /* file: 등 */ }
     }
@@ -136,6 +138,21 @@ const App = {
   /** '출발했어요'를 누른 시각 (기기에 저장, 일정 id별) */
   /** 실제 출발·도착 기록 (대표가 누른 것 + 기사님이 보낸 상태) — 쌓이면 이동 시간을 배워요 */
   actualOf(s) { return Learn.actual(s, Store.messages()); },
+  /** 혼자 쓰는 영업사원 (회사 없음) → 팀장에게 보낼 곳이 없음 */
+  solo() { return Store.mode === 'supabase' && !Store.companyId; },
+  /** 이 일정의 고객 (고객 카드에서 잡은 일정 · 예시 일정) */
+  custOf(s) { const id = s && s.briefing && s.briefing.customerId; return id && typeof Sales !== 'undefined' ? Sales.customer(id) : null; },
+  /** 2026-12-05 실사용 점검: 늦을 때 기다리는 사람은 고객 → 고객에게 보낼 문자를 바로 열어요 (팀 소속이면 팀장에게도 알림) */
+  async lateTell(s, min, extra) {
+    const c = this.custOf(s), me = (this.profile().name || '').trim();
+    const team = !this.solo();
+    if (team) await Store.send(extra || `'${s.title}' ${min}분 정도 늦을 것 같아요.`, { ref: s.id });
+    if (c && c.phone && typeof MsgDraft !== 'undefined') {
+      const text = `${String(c.name).replace(/\s*님$/, '')}님, ${me ? me + '입니다. ' : ''}죄송해요, 길이 막혀서 ${s.start} 약속에 ${min}분 정도 늦을 것 같아요. 조금만 기다려 주세요.`;
+      U.toast(team ? '팀장에게 알렸어요 · 고객 문자 창을 열게요' : '고객 문자 창을 열게요');
+      setTimeout(() => { location.href = MsgDraft.smsHref(c.phone, text, /iPhone|iPad/.test(navigator.userAgent)); }, 300);
+    } else U.toast(team ? '팀장에게 보냈어요 · 고객 번호가 없어 문자는 직접 보내 주세요' : '고객 번호가 없어요. 고객 카드에 번호를 넣으면 다음부터 문자 창이 열려요');
+  },
   departedAt(id) { const s = Store.get(id); return s ? this.actualOf(s).departAt || null : null; },
 
   /** 이 일정에 대해 대표가 이미 보낸 요청이 있는지 (조정 요청 등) */
@@ -166,7 +183,14 @@ const App = {
     if (Store.mode !== 'demo' || typeof Demo === 'undefined' || !SalesStore.data.templateId) return;
     const t = Templates.get(SalesStore.data.templateId, SalesStore.data.industryName);
     const mine = SalesStore.data.customers.filter(c => c.templateId === SalesStore.data.templateId);
-    Store.data.schedules = Store.data.schedules.filter(s => !s.demoDay).concat(Demo.dayFor(t, mine, Templates.type(t).id));
+    const keep = Store.data.schedules.filter(s => !s.demoDay);
+    // 2026-12-05 실사용 점검: 예시 일정(samples)과 데모 하루가 겹쳐 같은 시각 상담 2건 · 같은 고객 하루 2번이 나왔어요 → 겹치는 데모 방문은 빼요
+    const td = U.today(), mins = hm => { const [h, m] = String(hm).split(':').map(Number); return h * 60 + m; };
+    const busy = keep.filter(s => s.date === td && s.status !== 'cancelled');
+    const met = new Set(keep.filter(s => s.briefing && s.briefing.customerId && s.date >= td).map(s => s.briefing.customerId));
+    const clash = d => busy.some(s => mins(d.start) < mins(s.end || s.start) + 60 && mins(s.start) < mins(d.end || d.start) + 60);   // 이동 1시간 여유
+    const day = Demo.dayFor(t, mine, Templates.type(t).id).filter(d => d.category === 'meeting' || !((d.briefing && met.has(d.briefing.customerId)) || (d.date === td && clash(d))));
+    Store.data.schedules = keep.concat(day);
     Store._saveDemo();
   },
 
@@ -226,7 +250,7 @@ const App = {
       html += `<p class="drv-line eta ${e.late > 0 ? 'late' : ''}">${Icon.svg('car', 15)} 출발 ${U.hm(e.depart)} · 도착 예상 <b>${U.hm(e.at)}</b>${e.learned ? `<small>${e.slotLabel || '지난 기록'} 평균 ${e.min}분</small>` : ''}</p>`;
       if (e.late > 0) {
         const sent = msgs.some(m => m.ref === s.id && /늦을 것 같아요/.test(m.body) && m.at >= e.depart.toISOString());
-        html += `<div class="late-box"><span>${Icon.svg('alert', 16)} 약 <b>${e.late}분</b> 늦을 것 같아요</span>${s.visibility === 'private' ? '' : sent ? '<small>팀장에게 알렸어요</small>' : `<button class="btn" data-latenote="${s.id}" data-min="${e.late}">팀장에게 알리기</button>`}</div>`;
+        html += `<div class="late-box"><span>${Icon.svg('alert', 16)} 약 <b>${e.late}분</b> 늦을 것 같아요</span>${s.visibility === 'private' ? '' : sent ? '<small>팀장에게 알렸어요</small>' : `<button class="btn" data-latenote="${s.id}" data-min="${e.late}">${this.custOf(s) ? '고객에게 알리기' : '팀장에게 알리기'}</button>`}</div>`;
       }
     }
     return html;
@@ -383,13 +407,18 @@ const App = {
     const txt = w.shortMin && !/겹/.test(w.msg) ? `이동 시간이<br>${w.shortMin}분 부족해요` : '앞 일정과<br>시간이 겹쳐요';
     const label = stage === 'seen' ? `${Icon.svg('check', 14)} ${U.esc(name)} 확인 중` : stage === 'asked' ? '조정 요청함' : '팀장에게 조정';
     // 둘 다 대표 개인 일정이면 비서가 조정할 일이 아님 → 버튼 없이 안내만
+    if (this.solo()) return `<span></span><div class="tl-gap conflict" role="note"><i class="bar"></i><div class="cg"><span>${txt}</span><small class="muted">일정을 눌러 시간을 바꾸거나 고객에게 미리 연락해 주세요</small></div></div>`;
     if (w.a.visibility === 'private' && w.b.visibility === 'private') return `<span></span><div class="tl-gap conflict" role="note"><i class="bar"></i><div class="cg"><span>${txt}</span><small class="muted">개인 일정끼리라 팀장에겐 안 보여요</small></div></div>`;
     return `<span></span><div class="tl-gap conflict" role="note"><i class="bar"></i><div class="cg"><span title="${U.esc(w.msg)}">${txt}</span>
       <button class="${stage === 'seen' ? 'sent' : stage === 'asked' ? 'asked' : ''}" data-adjust="${w.b.id}" data-prev="${w.a.id}" ${stage !== 'none' ? 'disabled' : ''}>${label}</button></div></div>`;
   },
 
   rowPast(s) {
-    return `<div class="tl-item past"><span class="n">${U.esc(s.title)}</span><span class="done">끝남</span></div>`;
+    // 2026-12-05 실사용 점검: 상담이 끝나도 '끝남'만 보여서, 차에 타기 전 가장 기억이 생생할 때 기록할 곳이 없었어요 → 한 번 누르기 기록
+    const c = s.status !== 'cancelled' && this.custOf(s);
+    const done = c && typeof Sales !== 'undefined' && Sales.visited(c.id, s.date);
+    const rec = c && !done ? `<button class="tl-rec" data-visitnote="${U.esc(c.id)}">어땠어요? 기록</button>` : '';
+    return `<div class="tl-item past"><span class="n">${U.esc(s.title)}</span>${rec || `<span class="done">${done ? '기록함' : '끝남'}</span>`}</div>`;
   },
 
   row(s, isNext) {
@@ -873,12 +902,11 @@ const App = {
     on('[data-latenote]', safe(async el => {
       const s = Store.get(el.dataset.latenote); if (!s) return;
       const e = Learn.eta(s, Store.messages(), Store.list());
-      await Store.send(`'${s.title}'에 약 ${el.dataset.min}분 늦을 것 같아요 (출발 ${e ? U.hm(e.depart) : ''} · 도착 예상 ${e ? U.hm(e.at) : ''}). 상대방께 전달 부탁해요.`, { ref: s.id });
-      U.toast('팀장에게 알렸어요');
+      await this.lateTell(s, el.dataset.min, `'${s.title}'에 약 ${el.dataset.min}분 늦을 것 같아요 (출발 ${e ? U.hm(e.depart) : ''} · 도착 예상 ${e ? U.hm(e.at) : ''}).`);
     }));
     on('[data-ack]', safe(async el => { await Store.ack(el.dataset.ack); U.toast('확인했어요. 팀장에게 전달됐어요'); }));
     on('[data-brief]', el => this.briefing(el.dataset.brief));
-    on('[data-late]', safe(async el => { const s = Store.get(el.dataset.late); await Store.send(`'${s.title}' 10분 정도 늦을 것 같아요.`, { ref: s.id }); U.toast('팀장에게 보냈어요'); }));
+    on('[data-late]', safe(async el => { const s = Store.get(el.dataset.late); if (s) await this.lateTell(s, 10); }));
     on('[data-postpone]', safe(async el => { const s = Store.get(el.dataset.postpone); await Store.send(`'${s.title}' (${this.dateTitle(s.date)} ${s.start}) 일정 미뤄 주세요.`, { ref: s.id }); U.toast('팀장에게 요청했어요'); }));
     on('[data-adjust]', safe(async el => {
       const b = Store.get(el.dataset.adjust), a = Store.get(el.dataset.prev);
@@ -886,6 +914,7 @@ const App = {
       U.toast('팀장에게 조정을 요청했어요');
     }));
     on('[data-addprivate]', () => this.addPrivate());
+    on('[data-visitnote]', el => { if (typeof Sales !== 'undefined') Sales._kit.noteSheet(el.dataset.visitnote, 0, { visit: true }); });
     on('[data-gotab]', b => this.go(b.dataset.gotab));
     on('[data-report]', () => this.openReport());
     on('[data-sendmsg]', () => { this.go('customers'); setTimeout(() => Sales.openSend('due'), 50); });
@@ -933,6 +962,7 @@ const App = {
       if (this.native() === 'ios') window.webkit.messageHandlers.ceoAlarms.postMessage(json);
       else window.CEOAndroid.setAlarms(json);
     } catch (e) { console.warn('알림 예약 실패', e); }
+    if (window.CarAuto) CarAuto.push();   // 차에 타면 자동 길안내 구간도 함께
   },
 
   /** 영업 알림 목록 (폰 알람 · 브라우저 알림 공용) */

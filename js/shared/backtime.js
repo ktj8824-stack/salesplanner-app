@@ -23,9 +23,9 @@
 
     // 일정 분류 — arriveEarlyMin: 시작보다 얼마나 일찍 도착해야 하는지
     CATEGORIES: {
-      meeting:  { label: '사내 회의', emoji: '💼', arriveEarlyMin: 5 },
-      external: { label: '외부 미팅', emoji: '🤝', arriveEarlyMin: 10 },
-      dinner:   { label: '접대 식사', emoji: '🍽️', arriveEarlyMin: 10 },
+      meeting:  { label: '회의', emoji: '💼', arriveEarlyMin: 5 },
+      external: { label: '고객 방문 · 상담', emoji: '🤝', arriveEarlyMin: 10 },
+      dinner:   { label: '식사 · 접대', emoji: '🍽️', arriveEarlyMin: 10 },
       golf:     { label: '골프', emoji: '⛳', arriveEarlyMin: 60, arriveLabel: '클럽하우스 도착 (티오프 1시간 전)' },
       trip:     { label: '출장', emoji: '🧳', arriveEarlyMin: 10 },
       event:    { label: '행사', emoji: '🎤', arriveEarlyMin: 20 },

@@ -9,7 +9,7 @@ const Demo = {
     const day = n => U.at(U.addDays(U.today(), -n), '09:00').toISOString();
     return [
       { id: 'n1', pinned: true, at: day(3), title: '세일즈플래너에 오신 걸 환영해요',
-        body: '비서님이 일정을 넣으면 대표님 앱에 바로 보여요.\n출발 · 기사 호출 시간은 앱이 거꾸로 계산해 알려 드려요.\n일정이 겹치면 홈 화면에 빨간 줄로 표시돼요.' },
+        body: '팀장이 일정이나 방문 루트를 보내면 영업사원 앱에 바로 보여요.\n출발 시간은 앱이 거꾸로 계산해 알려 드려요.\n일정이 겹치면 홈 화면에 빨간 줄로 표시돼요.' },
       { id: 'n2', at: day(1), title: 'AI 비서 사용법',
         body: '아래 메뉴 가운데 마이크를 누르고 말씀하세요.\n예: "점심 30분 미뤄 줘", "길 막혀서 15분 늦어"\n바꾸기 전에 꼭 한 번 확인을 받아요.' },
       { id: 'n3', at: day(0), title: '2027년 2월 28일까지 무료',
@@ -24,18 +24,17 @@ const Demo = {
   members(p = {}) {
     return [
       { loginId: 'kim', name: p.name || '박지훈', role: 'ceo', phone: p.ceoPhone || '' },
-      { loginId: 'lee', name: p.secretaryName || '이비서', role: 'secretary', phone: p.secretaryPhone || '' },
-      { loginId: 'park', name: p.driverName || '박기사', role: 'driver', phone: p.driverPhone || '' },
+      { loginId: 'lee', name: p.secretaryName || '이팀장', role: 'secretary', phone: p.secretaryPhone || '' },
     ];
   },
   /** 지난 3주 기록 — 실제 출발·도착 시각과 식사 평가가 있는 일정 */
   history(t, S) {
     const at = (d, hm) => U.at(d, hm).toISOString();
     const trip = (n, depart, min, extra = {}) => { const d = U.addDays(t, -n);
-      return S({ title: '한빛전자 실무 미팅', category: 'external', date: d, start: '10:00', end: '11:00', location: '한빛전자 삼성동 사옥', origin: '본사', mode: 'driver', travelMin: 35, ackAt: at(d, '08:00'),
+      return S({ title: '한빛전자 실무 미팅', category: 'external', date: d, start: '10:00', end: '11:00', location: '한빛전자 삼성동 사옥', origin: '본사', mode: 'car', travelMin: 35, ackAt: at(d, '08:00'),
         actual: { departAt: at(d, depart), arriveAt: U.addMin(U.at(d, depart), min).toISOString() }, ...extra }); };
     const meal = (n, title, place, rating, b = {}) => { const d = U.addDays(t, -n);
-      return S({ title, category: 'dinner', date: d, start: '12:00', end: '13:30', location: place, mode: 'driver', travelMin: 25, ackAt: at(d, '08:00'), actual: { rating }, briefing: b }); };
+      return S({ title, category: 'dinner', date: d, start: '12:00', end: '13:30', location: place, mode: 'car', travelMin: 25, ackAt: at(d, '08:00'), actual: { rating }, briefing: b }); };
     return [
       trip(15, '09:05', 40), trip(9, '09:03', 45), trip(4, '09:08', 41),
       // 같은 길도 퇴근 시간대(17시대)엔 60분 안팎 — 시간대별 학습 시연

@@ -24,7 +24,8 @@
 
   /** 이 고객의 활동 (최신 먼저) */
   const actsOf = (acts, c) => (acts || []).filter(a => a.customerId === c.id).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  const lastCall = (acts, c) => actsOf(acts, c).find(a => a.kind === 'call');
+  // 통화 · 만난 뒤 누른 결과 (좋았어요 · 고민 중 · 거절) — 만나고 기록한 반응도 온도에 반영 (2026-12-05 실사용 점검)
+  const lastCall = (acts, c) => actsOf(acts, c).find(a => a.kind === 'call' || (a.kind === 'visit' && a.body && a.body.result));
 
   // ───────── 온도 ─────────
   /**
@@ -335,6 +336,9 @@
   }
   /** 딜 멈춤 경고 */
   function dealWarn(t, c, acts, today) {
+    // 2026-12-08 점검: 이미 수주한 고객에게 '딜이 멈출 수 있어요 · 결정권자 몰라요' → 수주 단계부터는 딜 경고 없음
+    const wi = t.stages.indexOf(winOf(t));
+    if (wi >= 0 && t.stages.indexOf(c.stage) >= wi) return [];
     const w = [], people = F(c).__people || [];
     const boss = people.find(p => p.role === '결정권자');
     if (boss && !boss.met) w.push({ k: 'boss', text: `결정권자 ${boss.name}와 아직 직접 만난 적이 없어요. 실무자만 만난 딜은 끝에서 자주 엎어져요.`, act: `실무자에게 ${boss.name} 미팅 부탁하기` });
@@ -409,6 +413,7 @@
   }
 
   const Care = {
+    winOf,
     temp, memos, talk, careSteps, familyChances, referrals, referralLift, SHIP, ship, shipText,
     grade, visitMix, routeToday, VISIT_TAGS, lastVisit, parseOrder, priceOrder, orderConfirm,
     arOpen, arAdd, arPay, receivables, arMessage, parseMeeting, meetingPlan, dealWarn, pipeline,

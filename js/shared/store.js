@@ -6,7 +6,7 @@
    화면 코드는 모드와 상관없이 Store.* 만 사용합니다.
    ========================================= */
 const Store = {
-  KEY: 'CEOP_DATA_V1',
+  KEY: 'SP_DATA_V2',   // 2026-12-08: 데모에서 기사 차량 일정 뺌 → 새로 만듦
   role: 'ceo',          // 'ceo' | 'secretary' | 'driver'
   mode: 'demo',         // 'demo' | 'supabase'
   data: null,
@@ -370,9 +370,17 @@ const Store = {
     this.companyId = me.data.company_id; this.myLogin = me.data.login_id;
     if (this.role === 'ceo') this.ceoId = user.id;
     else {
-      const { data, error } = await this.client.from('sp_links').select('ceo_id').eq('member_id', user.id).eq('role', this.role).limit(1);
+      const { data, error } = await this.client.from('sp_links').select('ceo_id').eq('member_id', user.id).eq('role', this.role);
       if (error) throw error;
-      this.ceoId = data && data[0] ? data[0].ceo_id : null;
+      // 본사 · 팀장은 팀원 여러 명과 연결 → 고른 팀원(이 기기에 기억) · 없으면 첫 팀원 (2026-12-08: 1명만 보이던 것)
+      const ids = [...new Set((data || []).map(r => r.ceo_id))];
+      let want = null; try { want = localStorage.getItem('sp_sec_rep'); } catch { /* */ }
+      this.ceoId = ids.includes(want) ? want : ids[0] || null;
+      this.reps = [];
+      if (ids.length > 1) {
+        const { data: ps } = await this.client.from('sp_profiles').select('id, name').in('id', ids);
+        this.reps = ids.map(id => ({ id, name: ((ps || []).find(p => p.id === id) || {}).name || '팀원' })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+      }
       // 본사 · 팀장은 팀원이 아직 없어도 들어올 수 있어요 (회사 코드로 팀원을 받음)
       if (!this.ceoId && this.role !== 'secretary') throw new Error('연결된 팀장이 없어요. 본사에 연결을 요청해 주세요.');
     }

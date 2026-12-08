@@ -77,10 +77,25 @@
   /** 문장 나누기 (마침표 · 줄바꿈 · '그리고' · '아 그리고') */
   const sentences = text => String(text || '').split(/[.!?。\n]+|\s(?:아\s)?그리고\s/).map(s => s.trim()).filter(Boolean);
 
+  /** '오후 2시' · '2시 반' · '14:30' → 'HH:MM' (오전/오후 없이 1~6시는 오후로 봄) */
+  function findTime(t) {
+    let m = String(t || '').match(/(\d{1,2}):(\d{2})/);
+    if (m && +m[1] < 24 && +m[2] < 60) return `${String(+m[1]).padStart(2, '0')}:${m[2]}`;
+    m = String(t || '').match(/(오전|오후|아침|저녁|밤|낮)?\s*(\d{1,2})\s*시\s*(반|(\d{1,2})\s*분)?/);
+    if (!m) return null;
+    let h = +m[2]; const min = m[3] === '반' ? 30 : m[4] ? +m[4] : 0;
+    if (/오후|저녁|밤/.test(m[1] || '') && h < 12) h += 12;
+    else if (!m[1] && h >= 1 && h <= 6) h += 12;
+    if (h > 23 || min > 59) return null;
+    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  }
+  /** 날짜 문장이 '만나는 약속'인지 (방문 · 미팅 · 상담 · 보기로 …) */
+  const MEET = /방문|만나|만남|미팅|상담|뵙|뵈|찾아|들르|들를|보기로|보자|가기로|오시기로|오기로|약속|시승|실측|설명/;
+
   const NoteParse = {
-    findDate,
+    findDate, findTime,
     /**
-     * @returns {{ mood: 'good'|'hold'|'no'|null, nextStage: boolean, date: string|null, dateText: string|null, dateSentence: string|null, todos: string[], text: string }}
+     * @returns {{ mood: 'good'|'hold'|'no'|null, nextStage: boolean, date: string|null, dateText: string|null, dateSentence: string|null, todos: string[], text: string, time: string|null, meet: boolean }}
      */
     parse(text, today) {
       const clean = String(text || '').trim();
@@ -90,8 +105,11 @@
       const d = findDate(clean, today);
       const ds = d ? ss.find(x => x.includes(d.text)) || null : null;          // 날짜가 들어 있는 문장 = 다음 연락 내용
       const todos = ss.filter(x => TODO.test(x) && x !== ds).map(x => x.replace(/\s+/g, ' ').slice(0, 60));
+      // 2026-12-08 점검: '다음 주 화요일 오후 2시 사무실 방문'이 할 일로만 남고 일정(출발 알람)은 안 생김 → 시각 + 만남이면 약속으로
+      const time = ds ? findTime(ds) : null;
+      const meet = !!(ds && time && MEET.test(ds));
       return { mood, nextStage: mood === 'good', date: d ? d.date : null, dateText: d ? d.text : null,
-        dateSentence: ds ? ds.replace(/\s+/g, ' ').slice(0, 60) : null, todos, text: clean };
+        dateSentence: ds ? ds.replace(/\s+/g, ' ').slice(0, 60) : null, todos, text: clean, time, meet };
     },
   };
 

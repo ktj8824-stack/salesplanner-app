@@ -9,7 +9,7 @@ const Sales = (() => {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const today = () => U.today();
   const md = d => String(d || '').slice(5).replace('-', '.');
-  let box = null, tab = 0, busy = false, picking = false, view = 'temp';
+  let box = null, tab = 0, busy = false, picking = false, view = 'temp', q = '';
 
   const S = () => DB.data;
   const tpl = () => T.get(S().templateId, S().industryName);
@@ -70,7 +70,8 @@ const Sales = (() => {
     return `<p class="sp-samplebar"><span>예시 ${esc(w)} ${n}${T.type(t).id === 'personal' ? '명' : '곳'}이 들어 있어요 (가상 이름 · 번호)</span><button class="sp-link" data-sp="sample-del">예시 모두 지우기</button></p>`;
   }
   function render() {
-    if (!box || !document.body.contains(box)) return;
+    // 홈에서 기록했을 때(통화 뒤 · 만난 뒤) 홈 목록도 새로 그려요 (2026-12-05 실사용 점검: 기록해도 홈에 그대로 남았음)
+    if (!box || !document.body.contains(box)) { if (DB.loaded && typeof App !== 'undefined' && App.tab === 'home' && !document.querySelector('.sp-modal, .modal-back')) App.render(); return; }
     if (!DB.loaded) { box.innerHTML = '<p class="sp-muted" style="padding:24px 0;text-align:center">고객을 불러오는 중…</p>'; return; }
     if (DB.error) { box.innerHTML = `<div class="sp-card"><b>고객을 불러오지 못했어요</b><p class="sp-muted">${esc(DB.error)}</p><button class="sp-btn" data-sp="reload">다시 시도</button></div>`; return; }
     if (!S().templateId || picking) return renderPick();
@@ -82,13 +83,16 @@ const Sales = (() => {
     const due = list.flatMap(c => T.followups(t, c, today()).map(f => Object.assign(f, { name: c.name })))
       .filter(f => f.date <= U.addDays(today(), 7))
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    // 2026-12-08 점검: 고객 화면을 열어도 고객이 안 보임(6줄 뒤) · 검색이 없음 → 머리를 줄이고 검색 칸을 맨 위에
     box.innerHTML = `
       <header class="sp-head">
-        <div><div class="sp-sub">${esc(t.name)}${DB.live() ? '' : ' · 데모 (이 기기에만 저장)'}</div><h1>${esc(customerWord(t))} 관리</h1></div>
+        <div><div class="sp-sub">${esc(T.type(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
         <div class="sp-headbtns"><button class="sp-btn sp-gold" data-sp="send">메시지 보내기</button><button class="sp-btn" data-sp="import">엑셀 가져오기</button><button class="sp-btn sp-dark" data-sp="add">+ ${esc(customerWord(t))} 등록</button></div>
       </header>
-      <p class="sp-indline">${esc(T.type(t).name)} · <b>${esc(t.name)}</b> <button class="sp-link" data-sp="change">업종 바꾸기</button></p>
-      ${sampleBar(t, list)}
+      <div class="sp-search"><input type="search" data-search value="${esc(q)}" placeholder="이름 · 전화번호 · ${T.type(t).id === 'personal' ? '메모' : '회사 · 담당자'}로 찾기" aria-label="${esc(customerWord(t))} 찾기" enterkeyhint="search" autocomplete="off"></div>
+      <div data-found>${found(t, list)}</div>
+      <div data-main ${q ? 'hidden' : ''}>
+        ${sampleBar(t, list)}
       <div class="sp-chips sp-views" role="tablist" aria-label="보기">${CareUI.views(T.type(t).id).map(([k, l]) => `<button type="button" role="tab" class="sp-chip ${k === view ? 'on' : ''}" aria-selected="${k === view}" data-sp="view" data-v="${k}">${esc(l)}</button>`).join('')}</div>
       ${view !== 'stage' ? `<div data-careview>${CareUI.view(view)}</div>` : `<section class="sp-card">
         <h2>다시 연락할 일 <span class="sp-muted">${due.length}건 · 7일 안</span></h2>
@@ -101,7 +105,44 @@ const Sales = (() => {
       <div class="sp-list">
         ${rows.length ? rows.map(c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}</b><small>${esc(summary(t, c))}</small></span><span class="sp-muted">${esc(md(c.stageAt))}~</span></button>`).join('')
           : `<p class="sp-muted" style="text-align:center;padding:24px 0">'${esc(stage)}' 단계 ${esc(customerWord(t))}이 없어요</p>`}
-      </div>`}`;
+      </div>`}
+      </div>`;
+  }
+
+  // ---------- 찾기 · 최근 본 고객 ----------
+  const RECENT = 'sp_recent_customers';
+  function recentIds() { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch { return []; } }
+  function pushRecent(id) { try { localStorage.setItem(RECENT, JSON.stringify([id, ...recentIds().filter(x => x !== id)].slice(0, 8))); } catch { /* */ } }
+  const norm = v => String(v || '').toLowerCase().replace(/[\s-]/g, '');
+  /** 이름 · 번호(끝 4자리만 쳐도) · 회사 · 칸 값 · 메모에서 찾기 — 초성은 아직 */
+  function search(list, text) {
+    const w = norm(text); if (!w) return [];
+    const score = c => {
+      const name = norm(c.name), ph = norm(c.phone);
+      if (name === w) return 100; if (name.startsWith(w)) return 80; if (name.includes(w)) return 60;
+      if (/^\d{3,}$/.test(w) && ph.includes(w)) return 50;
+      const rest = norm([c.org, c.title, c.address, c.memo, ...Object.values(c.fields || {}).filter(v => typeof v === 'string' || typeof v === 'number')].join(' '));
+      return rest.includes(w) ? 20 : 0;
+    };
+    return list.map(c => [score(c), c]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 30).map(x => x[1]);
+  }
+  function found(t, list) {
+    const row = c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}</b><small>${esc([c.stage, c.phone, summary(t, c)].filter(Boolean).join(' · '))}</small></span></button>`;
+    if (q.trim()) {
+      const hits = search(list, q);
+      return `<div class="sp-list sp-found">${hits.length ? `<p class="sp-muted">${hits.length}${T.type(t).id === 'personal' ? '명' : '곳'} 찾았어요</p>${hits.map(row).join('')}`
+        : `<p class="sp-muted" style="text-align:center;padding:18px 0">'${esc(q)}'(으)로 찾은 ${esc(customerWord(t))}이 없어요</p><button class="sp-btn sp-wide" data-sp="add">+ ${esc(customerWord(t))} 등록</button>`}</div>`;
+    }
+    const rec = recentIds().map(id => list.find(c => c.id === id)).filter(Boolean).slice(0, 5);
+    return rec.length ? `<div class="sp-recent"><small>최근 본</small>${rec.map(c => `<button class="sp-chip" data-sp="open" data-id="${c.id}">${esc(c.name)}</button>`).join('')}</div>` : '';
+  }
+  function onSearch(e) {
+    if (!e.target.matches('[data-search]')) return;
+    q = e.target.value;
+    const t = tpl(), list = mine();
+    const f = box.querySelector('[data-found]'), m = box.querySelector('[data-main]');
+    if (f) f.innerHTML = found(t, list);
+    if (m) m.hidden = !!q.trim();
   }
 
   function summary(t, c) {
@@ -171,7 +212,10 @@ const Sales = (() => {
   }
 
   // ---------- 창 ----------
-  function modal(html) { closeModal(); const b = document.createElement('div'); b.className = 'sp-mback'; b.innerHTML = `<div class="sp-modal" role="dialog" aria-modal="true">${html}</div>`; b.addEventListener('click', onModalClick); lockScroll(b); document.body.appendChild(b); return b; }
+  function modal(html) { closeModal(); const b = document.createElement('div'); b.className = 'sp-mback'; b.innerHTML = `<div class="sp-modal" role="dialog" aria-modal="true">${html}</div>`; b.addEventListener('click', onModalClick); lockScroll(b);
+    // 안드로이드 '뒤로'로 창이 닫히게 기록 하나 남김 (앱 화면에서만 · 창이 이미 떠 있으면 새로 안 남김)
+    if (typeof App !== 'undefined' && App.tab && !document.querySelector('.sp-mback')) try { history.pushState({ tab: App.tab, sheet: 1 }, ''); } catch { /* */ }
+    document.body.appendChild(b); return b; }
   /** 아래에서 올라오는 창을 위아래로 밀 때 창과 뒤 화면이 같이 끌려 올라가 아래가 비치는 것 막기 (아이폰).
    *  창 안 내용이 넘칠 때만 창 안에서 스크롤, 아니면 끌림 자체를 막음 */
   function lockScroll(b) {
@@ -213,16 +257,18 @@ const Sales = (() => {
     : a.kind === 'visit' ? `방문${a.body.tags && a.body.tags.length ? ' · ' + a.body.tags.join(' · ') : ''}${a.body.text ? ' — ' + a.body.text : ''}`
     : a.kind === 'call' ? `통화 ${a.body.minutes || ''}분${a.body.result ? ' · ' + (RES[a.body.result] || '') : ''}${a.body.text ? ' — ' + a.body.text : ''}` : a.kind;
 
+  /** 업종 칸 하나 (고객 카드 고치기 · 등록 창 같이 씀) */
+  function fieldInput(f, v) {
+    const ctl = f.type === 'select'
+      ? `<select name="${f.key}"><option value="">선택</option>${f.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+      : `<input name="${f.key}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}">`;
+    return `<label class="sp-field"><span>${esc(f.label)}</span>${ctl}</label>`;
+  }
   function openCard(id) {
     const t = tpl(), c = S().customers.find(x => x.id === id); if (!c) return;
+    pushRecent(id);
     const next = T.nextStage(t, c.stage);
-    const inputs = t.fields.map(f => {
-      const v = (c.fields || {})[f.key] ?? '';
-      const ctl = f.type === 'select'
-        ? `<select name="${f.key}"><option value="">선택</option>${f.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-        : `<input name="${f.key}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}">`;
-      return `<label class="sp-field"><span>${esc(f.label)}</span>${ctl}</label>`;
-    }).join('');
+    const inputs = t.fields.map(f => fieldInput(f, (c.fields || {})[f.key] ?? '')).join('');
     const tp = Care.temp(t, c, S().activities, today());
     const m = modal(`
       <div class="sp-mhead"><span class="sp-av big">${esc(c.name[0])}</span><div><h2>${esc(c.name)}</h2>
@@ -338,22 +384,47 @@ const Sales = (() => {
     return { mood, items };
   }
 
-  function noteSheet(id, callMin) {
+  /** callMin: 통화 뒤(분) · opts.visit: 만나고 난 뒤 (2026-12-05 실사용 점검: 상담 끝나고 바로 한 번 누르기) */
+  /** 한마디에 '○요일 ○시 + 방문/상담…'이 있으면 일정 넣기 항목 (출발 알람 · 길안내까지) */
+  function planFull(t, c, choice, parsed, word) {
+    const p = planFrom(t, c, choice, parsed);
+    if (parsed && parsed.meet && parsed.date && parsed.time && hasPlanner()) {
+      const it = { k: 'visit', on: true, date: parsed.date, start: parsed.time };
+      it.label = visitLabel(c, word, it);
+      p.items.push(it);
+      p.items.filter(x => x.k === 'next').forEach(x => { x.task = `${word} 약속 ${parsed.time}`; });
+    }
+    return p;
+  }
+  function visitLabel(c, word, it) {
+    const d = new Date(it.date + 'T00:00'), W = '일월화수목금토';
+    return `일정으로 넣기: ${md(it.date)} (${W[d.getDay()]}) ${it.start} ${c.name} ${word}${c.address ? ' · 출발 알람 · 길안내' : ' · 출발 알람 (주소를 넣으면 길안내까지)'}`;
+  }
+  function visitSchedule(c, word, date, start, location) {
+    const [h, mi] = start.split(':').map(Number), endMin = Math.min(h * 60 + mi + 60, 23 * 60 + 59);
+    const end = String(Math.floor(endMin / 60)).padStart(2, '0') + ':' + String(endMin % 60).padStart(2, '0');
+    return { title: `${c.name} ${word}`, category: 'external', date, start, end,
+      location: (location || '').slice(0, 80), mode: location ? 'car' : 'none', travelMin: location ? 30 : 0, bufferMin: 10,
+      visibility: 'normal', status: 'scheduled', ackAt: new Date().toISOString(),
+      briefing: { customerId: c.id, who: c.name, purpose: `${c.stage} 단계 ${word}` } };
+  }
+  function noteSheet(id, callMin, opts) {
     const t = tpl(), c = S().customers.find(x => x.id === id); if (!c) return;
+    const visit = !!(opts && opts.visit), moods = visit ? MOODS.filter(([k]) => k !== 'noans') : MOODS, word = T.word(t, 'visit');
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let choice = null, parsed = null, plan = { items: [] }, fixedDate = null;
     const m = modal(`
-      <h2>${callMin ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
-      <p class="sp-muted">${callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
-      ${callMin ? `<div class="sp-moods" role="radiogroup" aria-label="통화 결과">${MOODS.map(([k, l]) => `<button type="button" role="radio" aria-checked="false" class="sp-mood" data-mood="${k}">${l}</button>`).join('')}</div>` : ''}
+      <h2>${visit ? `${esc(c.name)}님 ${esc(word)} 어땠어요?` : callMin ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
+      <p class="sp-muted">${visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
+      ${callMin || visit ? `<div class="sp-moods" role="radiogroup" aria-label="${visit ? '만난 결과' : '통화 결과'}">${moods.map(([k, l]) => `<button type="button" role="radio" aria-checked="false" class="sp-mood" data-mood="${k}">${l}</button>`).join('')}</div>` : ''}
       <label class="sp-field"><span>한마디 (선택)</span><textarea name="note" rows="3" placeholder="예: 샘플 반응 좋대. 다음 주 화요일에 다시 보재. 자료 메일로 보내 달래"></textarea></label>
       <div class="sp-actions">${SR ? '<button type="button" class="sp-btn" data-mic>말하기</button>' : ''}<button type="button" class="sp-btn" data-parse>정리하기</button></div>
       <div class="sp-plan" aria-live="polite"></div>
-      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${callMin ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>`);
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${callMin || visit ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>`);
     const ta = m.querySelector('textarea'), box2 = m.querySelector('.sp-plan');
     const draw = () => {
-      plan = planFrom(t, c, choice, parsed);
-      if (fixedDate) plan.items.filter(x => x.k === 'next').forEach(x => { x.date = fixedDate; x.why = '직접 고침'; });
+      plan = planFull(t, c, choice, parsed, word);
+      if (fixedDate) plan.items.filter(x => x.k === 'next' || x.k === 'visit').forEach(x => { x.date = fixedDate; x.why = '직접 고침'; if (x.k === 'visit') x.label = visitLabel(c, word, x); });
       box2.innerHTML = plan.items.length ? `<h3>이렇게 저장할게요 <span class="sp-muted">틀린 건 체크 해제 · 날짜는 눌러서 고치기</span></h3>${plan.items.map((it, i) => `<label class="sp-chk"><input type="checkbox" data-i="${i}" ${it.on ? 'checked' : ''}><span>${it.k === 'next'
         ? `다음 연락 <input type="date" class="sp-inlinedate" data-d="${i}" value="${esc(it.date)}"> — ${esc(it.task)}` : esc(it.label)}${it.why ? ` <small>(${esc(it.why)})</small>` : ''}</span></label>`).join('')}` : '';
       box2.querySelectorAll('input[type=checkbox]').forEach(cb => cb.onchange = () => { plan.items[Number(cb.dataset.i)].on = cb.checked; });
@@ -379,25 +450,27 @@ const Sales = (() => {
     };
     m.querySelector('[data-save]').onclick = () => {
       if (ta.value.trim() && !parsed) parsed = NoteParse.parse(ta.value, today());
-      if (parsed) { const keep = plan.items.map(i => i.on); plan = planFrom(t, c, choice, parsed); plan.items.forEach((it, i) => { if (keep[i] === false) it.on = false; }); }
-      if (fixedDate) plan.items.filter(x => x.k === 'next').forEach(x => { x.date = fixedDate; });
+      if (parsed) { const keep = plan.items.map(i => i.on); plan = planFull(t, c, choice, parsed, word); plan.items.forEach((it, i) => { if (keep[i] === false) it.on = false; }); }
+      if (fixedDate) plan.items.filter(x => x.k === 'next' || x.k === 'visit').forEach(x => { x.date = fixedDate; });
       const text = ta.value.trim();
-      if (!callMin && !text) { toast('한마디를 적거나 말해 주세요'); return; }
+      if (!callMin && !text && !(visit && choice)) { toast(visit ? '결과를 누르거나 한마디를 남겨 주세요' : '한마디를 적거나 말해 주세요'); return; }
       act(async () => {
         const d = today();
-        if (callMin) await DB.addActivity(c, 'call', { minutes: callMin, result: plan.mood, text }, 'user', d);
+        if (visit) await DB.addActivity(c, 'visit', { result: plan.mood, text }, 'user', d);
+        else if (callMin) await DB.addActivity(c, 'call', { minutes: callMin, result: plan.mood, text }, 'user', d);
         else await DB.addActivity(c, 'memo', { text }, 'user', d);
         for (const it of plan.items.filter(x => x.on)) {
           if (it.k === 'stage') { const r = T.moveStage(t, c, it.to, d, 'auto'); Object.assign(c, r.customer); await DB.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', d); await stageHook(t, c, it.to, d); }
           if (it.k === 'next') c.nextContact = { date: it.date, task: it.task };
           if (it.k === 'todo') await DB.addActivity(c, 'memo', { text: '할 일: ' + it.task, todo: true }, 'auto', d);
+          if (it.k === 'visit' && hasPlanner()) await Store.upsert(visitSchedule(c, word, it.date, it.start, c.address || ''));
         }
         await DB.updateCustomer(c);
         closeModal();
-        toast(plan.items.some(x => x.on) ? '기록하고 다음 할 일까지 정리했어요' : '기록했어요');
+        toast(plan.items.some(x => x.on && x.k === 'visit') ? `기록하고 ${md(plan.items.find(x => x.k === 'visit').date)} ${plan.items.find(x => x.k === 'visit').start} ${word} 일정 · 출발 알람까지 넣었어요` : plan.items.some(x => x.on) ? '기록하고 다음 할 일까지 정리했어요' : '기록했어요');
       });
     };
-    if (!callMin) ta.focus();
+    if (!callMin && !visit) ta.focus();
   }
 
   // ---------- 방문 일정 (플래너 일정 = 역산 알람 · 오늘 시간선에 그대로 들어감) ----------
@@ -443,26 +516,66 @@ const Sales = (() => {
       <input name="${k}" maxlength="${n}" value="${esc(v[k] || '')}" ${k === 'name' ? 'required' : ''} ${k === 'phone' ? 'inputmode="tel"' : k === 'email' ? 'type="email"' : ''}
         ${k === 'address' ? 'placeholder="동선 짤 때 써요 (예: 성수이로 113)"' : ''}></label>`).join('');
   }
-  async function saveNew(v, source, personal) {
-    const t = tpl();
-    const c = await DB.addCustomer({ templateId: S().templateId, name: v.name, phone: v.phone || '', stage: t.stages[0],
-      stageAt: today(), lastActivityAt: today(), fields: {}, birthday: null, ...ownerOf(personal), source,
+  async function saveNew(v, source, personal, ex) {
+    const t = tpl(); ex = ex || {};
+    const stage = ex.stage && t.stages.includes(ex.stage) ? ex.stage : t.stages[0];
+    const c = await DB.addCustomer({ templateId: S().templateId, name: v.name, phone: v.phone || '', stage,
+      stageAt: today(), lastActivityAt: today(), fields: ex.fields || {}, birthday: ex.birthday || null, ...ownerOf(personal), source,
       org: v.org || '', title: v.title || '', email: v.email || '', address: v.address || '',
       nextContact: source === 'card' ? { date: U.addDays(today(), 1), task: '명함 받은 분께 인사 문자' } : null });
-    await DB.addActivity(c, 'stage', { from: null, to: t.stages[0], source }, source === 'card' ? 'auto' : 'user', today());
+    await DB.addActivity(c, 'stage', { from: null, to: stage, source }, source === 'card' ? 'auto' : 'user', today());
+    if (ex.memo) await DB.addActivity(c, 'memo', { text: ex.memo }, 'user', today());
     return c;
+  }
+  /** 등록 창의 업종 칸 · 단계 · 생일 · 기억할 것 읽기 */
+  function extraOf(form, t) {
+    const fd = new FormData(form), fields = {}, bad = [];
+    for (const f of t.fields) {
+      if (!fd.has(f.key)) continue;
+      let val = fd.get(f.key); if (val === '' || val == null) continue;
+      if (f.type === 'number') val = Number(val);
+      if (!T.fieldOk(f, val)) bad.push(f.label); else fields[f.key] = val;
+    }
+    let b = String(fd.get('_birthday') || '').trim().replace(/[./\s]/g, '-');
+    if (/^\d{4}$/.test(b)) b = b.slice(0, 2) + '-' + b.slice(2);
+    if (b && /^\d{1,2}-\d{1,2}$/.test(b)) b = b.split('-').map(x => x.padStart(2, '0')).join('-');
+    if (b && !/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(b)) bad.push('생일(월-일)');
+    return { fields, birthday: b || null, stage: String(fd.get('_stage') || ''), memo: String(fd.get('_memo') || '').trim(), bad };
   }
   const digits = v => String(v || '').replace(/\D/g, '');
   /** 같은 번호로 이미 등록된 고객 */
   function dupOf(v) { const d = digits(v.phone); return d.length >= 9 ? S().customers.find(c => digits(c.phone) === d) : null; }
   function readOf(form) { const o = {}; CARD_KEYS.forEach(([k]) => { o[k] = String(form[k].value || '').trim(); }); return o; }
 
+  /** 2026-12-08 점검: 보험인데 등록 칸이 회사 · 직함 · 이메일뿐, 생일 · 소개자 · 단계는 등록 뒤 '고치기'로 다시 → 업종에 맞는 칸을 등록 창에서 바로
+      개인 고객: 이름 · 연락처 · 단계 · 생일 · 업종 칸(소개자 · 가족 …) · 주소 / 기업: 회사 · 담당자 · 직함 · 연락처 · 단계 · 금액 …
+      거래처: 거래처 이름 · 연락처 · 주소 · 단계 · 방문 주기 … / 나머지는 '더 적기'에 접어 둠 */
+  function addFields(t, v, unsure) {
+    v = v || {}; unsure = unsure || [];
+    const ty = T.type(t).id;
+    const base = { personal: ['name', 'phone', 'address'], b2b: ['org', 'name', 'title', 'phone'], route: ['name', 'phone', 'address'] }[ty] || ['name', 'phone'];
+    const label = { personal: {}, b2b: { name: '담당자 이름', org: '회사' }, route: { name: '거래처 이름', title: '담당자 · 사장님' } }[ty] || {};
+    const one = ([k, l, n]) => `<label class="sp-field ${unsure.includes(k) ? 'sp-unsure' : ''}"><span>${esc(label[k] || l)}${unsure.includes(k) ? ' <em>확인해 주세요</em>' : ''}</span>
+      <input name="${k}" maxlength="${n}" value="${esc(v[k] || '')}" ${k === 'name' ? 'required' : ''} ${k === 'phone' ? 'inputmode="tel"' : k === 'email' ? 'type="email"' : ''}
+        ${k === 'address' ? 'placeholder="동선 짤 때 써요 (예: 성수이로 113)"' : ''}></label>`;
+    const key = k => CARD_KEYS.find(x => x[0] === k);
+    const main = base.map(k => one(key(k))).join('');
+    const rest = CARD_KEYS.filter(x => !base.includes(x[0])).map(one).join('');
+    const stageSel = `<label class="sp-field"><span>지금 단계</span><select name="_stage">${t.stages.map((st, i) => `<option ${i === 0 ? 'selected' : ''}>${esc(st)}</option>`).join('')}</select></label>`;
+    const PRI = ['referrer', 'amount', 'closeBy', 'cycle', 'interest', 'family', 'product', 'items'];   // 먼저 보일 칸 (소개자 · 금액 · 결정일 · 방문 주기 …)
+    const fs = t.fields.filter(f => !/^__/.test(f.key)).map((f, i) => [PRI.includes(f.key) ? PRI.indexOf(f.key) : 50 + i, f]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const top = fs.slice(0, 3), more = fs.slice(3);
+    const bday = ty === 'personal' ? `<label class="sp-field"><span>생일</span><input name="_birthday" placeholder="MM-DD (예: 03-15)" inputmode="numeric" maxlength="5"></label>` : '';
+    return `${main}${stageSel}${bday}${top.map(f => fieldInput(f, '')).join('')}
+      <label class="sp-field"><span>기억할 것 (선택)</span><input name="_memo" maxlength="200" placeholder="${ty === 'personal' ? '예: 아이 둘 · 보험료 부담 · 점심시간 통화 편함' : ty === 'b2b' ? '예: 예산 3월 확정 · 결정권자는 상무님' : '예: 사장님 오후 3시 이후 · 화요일 휴무'}"></label>
+      <details class="sp-more-fields"><summary>더 적기 (${[...CARD_KEYS.filter(x => !base.includes(x[0])).map(x => label[x[0]] || x[1]), ...more.map(f => f.label)].slice(0, 4).join(' · ')}…)</summary>${rest}${more.map(f => fieldInput(f, '')).join('')}</details>`;
+  }
   function addCustomer(prefill, unsure) {
     const t = tpl();
     const m = modal(`<h2>${esc(customerWord(t))} 등록</h2>
       <button type="button" class="sp-btn sp-gold sp-wide" data-card>📇 명함 사진으로 채우기</button>
       <p class="sp-muted">${prefill ? '읽은 내용을 확인하고 등록을 눌러 주세요. 사진은 저장하지 않아요.' : '명함을 찍으면 이름 · 번호 · 회사 · 주소가 자동으로 채워져요'}</p>
-      <form>${custForm(prefill, unsure)}${privBox()}
+      <form>${addFields(t, prefill, unsure)}${privBox()}
       <div class="sp-err" aria-live="polite"></div>
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">등록</button></div></form>`);
     const err = m.querySelector('.sp-err'), cardBtn = m.querySelector('[data-card]');
@@ -483,10 +596,11 @@ const Sales = (() => {
     m.querySelector('form').onsubmit = e => {
       e.preventDefault();
       const v = readOf(e.target); if (!v.name) return;
+      const ex = extraOf(e.target, t); if (ex.bad.length) { err.textContent = '다시 확인해 주세요: ' + ex.bad.join(', '); return; }
       const dup = dupOf(v);
       if (dup && !e.target.dataset.dupOk) { e.target.dataset.dupOk = '1'; err.textContent = `같은 번호로 ${dup.name} 님이 이미 있어요. 그래도 등록하려면 한 번 더 눌러 주세요.`; return; }
       act(async () => {
-        const c = await saveNew(v, prefill ? 'card' : 'manual', !!(e.target.personal && e.target.personal.checked));
+        const c = await saveNew(v, prefill ? 'card' : 'manual', !!(e.target.personal && e.target.personal.checked), extraOf(e.target, t));
         tab = 0; closeModal(); toast(`${c.name} 님을 등록했어요${prefill ? ' · 내일 인사 문자 알림을 넣었어요' : ''}`);
       });
     };
@@ -785,11 +899,13 @@ const Sales = (() => {
     dayReport, stats, typeOf, openSend: g => sendSheet(g), startPick: () => { picking = true; pickOpen = null; }, noun: () => typeOf().noun,
     due, openCustomer: id => openCard(id), _checkReturn: () => checkReturn(),
     customer: id => S().customers.find(x => x.id === id) || null,
+    /** 그날 이 고객을 만나고 기록했는지 */
+    visited: (id, date) => (S().activities || []).some(a => a.customerId === id && a.kind === 'visit' && a.date === date),
     templateName: () => (S().templateId ? tpl().name : ''),
     ready: () => (DB.loaded ? Promise.resolve() : DB.load()),
     /** 화면 붙이기. 처음 한 번 불러오고, 그다음부터는 그리기만 */
     mount(el, opts = {}) {
-      if (box !== el) { box = el; box.addEventListener('click', onClick); }
+      if (box !== el) { box = el; box.addEventListener('click', onClick); box.addEventListener('input', onSearch); }
       if (!DB.loaded) {
         render();
         DB.load().then(async () => {
