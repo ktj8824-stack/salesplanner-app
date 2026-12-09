@@ -157,11 +157,58 @@ const SalesStore = {
   },
   async removeListings(ids) {
     const set = new Set(ids); if (!set.size) return;
+    const paths = this.data.listings.filter(l => set.has(l.id)).flatMap(l => ((l.fields && l.fields.__photos) || []).map(p => p.p).filter(Boolean));
     if (this.live()) {
       const { error } = await Store.client.from('sp_listings').delete().in('id', [...set]);
       if (error) throw new Error('매물을 지우지 못했어요: ' + error.message);
     }
+    if (paths.length && this.live()) await Store.client.storage.from('sp-listing-photos').remove(paths).catch(() => { });
     this.data.listings = this.data.listings.filter(l => !set.has(l.id)); this._saveLocal();
+  },
+
+  // ---- 매물 사진 (2026-12-09) — 서버: 공개 저장소 sp-listing-photos/<내 id>/<매물 id>/… (고객 문자에 링크를 넣으려고)
+  //      데모: 작게 줄인 사진을 이 기기에만 (3장까지)
+  PHOTO_MAX: 6,
+  /** 사진 줄이기 → JPEG Blob (긴 변 max px) */
+  async _shrink(file, max) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('사진을 열지 못했어요')); i.src = url; });
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      return await new Promise((ok, no) => cv.toBlob(b => (b ? ok(b) : no(new Error('사진을 줄이지 못했어요'))), 'image/jpeg', 0.82));
+    } finally { URL.revokeObjectURL(url); }
+  },
+  async addPhoto(l, file) {
+    l.fields = l.fields || {};
+    const list = Array.isArray(l.fields.__photos) ? l.fields.__photos : [];
+    const max = this.live() ? this.PHOTO_MAX : 3;
+    if (list.length >= max) throw new Error(`사진은 ${max}장까지 넣을 수 있어요`);
+    if (!/^image\//.test(file.type || '')) throw new Error('사진 파일만 넣을 수 있어요');
+    let ph;
+    if (this.live()) {
+      const blob = await this._shrink(file, 1280);
+      const path = `${this.me()}/${l.id}/${Date.now().toString(36)}.jpg`;
+      const B = Store.client.storage.from('sp-listing-photos');
+      const up = await B.upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+      if (up.error) throw new Error('사진을 올리지 못했어요: ' + up.error.message);
+      ph = { p: path, u: B.getPublicUrl(path).data.publicUrl };
+    } else {
+      const blob = await this._shrink(file, 480);
+      const u = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+      ph = { p: '', u };
+    }
+    l.fields.__photos = list.concat([ph]);
+    try { await this.updateListing(l); }
+    catch (e) { l.fields.__photos = list; if (ph.p) await Store.client.storage.from('sp-listing-photos').remove([ph.p]).catch(() => { }); throw e; }
+    return ph;
+  },
+  async removePhoto(l, i) {
+    const list = (l.fields && l.fields.__photos) || [], ph = list[i]; if (!ph) return;
+    l.fields.__photos = list.filter((_, k) => k !== i);
+    await this.updateListing(l);
+    if (ph.p && this.live()) await Store.client.storage.from('sp-listing-photos').remove([ph.p]).catch(() => { });
   },
 
   /** 활동 기록. by: 'user' | 'auto' */

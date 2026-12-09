@@ -1,7 +1,7 @@
 /* =========================================
    세일즈플래너 — 매물 화면 (매물 중개 영업: 중고차 · 부동산 · 분양) · 2026-12-08
    · 고객 화면 '매물' 보기: 판매 중 · 오래된 매물 · 이번 달 판매 · 매물마다 '찾던 고객 N명'
-   · 매물 카드: 고치기 · 상태(판매 중 / 계약 중 / 판매 완료 → 산 분) · 찾던 고객에게 문자 한 번에
+   · 매물 카드: 사진(서버에 올리면 문자에 사진 링크) · 고치기 · 상태(판매 중 / 계약 중 / 판매 완료 → 산 분) · 찾던 고객에게 문자 한 번에
    · 고객 카드: '맞는 매물 N대' → 문자로 보내기
    · 홈: 새로 들어온 매물을 찾던 고객 · 오래된 매물
    계산은 js/shared/listing.js (시험 있음). 저장은 SalesStore (sp_listings)
@@ -20,12 +20,15 @@ const ListingUI = (() => {
   const me = () => ((typeof Store !== 'undefined' && Store.profile && Store.profile().name) || '').trim();
   /** 받침에 맞는 조사: j('차', '이', '가') → '차가' · j('매물', '이', '가') → '매물이' */
   const j = (w, a, b) => { const ch = String(w).charCodeAt(String(w).length - 1); const has = ch >= 0xAC00 && ch <= 0xD7A3 && (ch - 0xAC00) % 28 > 0; return w + (has ? a : b); };
+  const photos = l => (l && l.fields && Array.isArray(l.fields.__photos) ? l.fields.__photos : []);
+  const thumb = l => { const p = photos(l)[0]; return p ? `<img class="sp-av li-thumb" src="${esc(p.u)}" alt="" loading="lazy">` : `<span class="sp-av">${esc((l.title || '?')[0])}</span>`; };
   const STATUS = { open: '판매 중', hold: '계약 중', sold: '판매 완료' };
 
   /** 찾던 고객에게 보낼 문자 */
   function textFor(c, l) {
     const n = String(c.name).replace(/\s*님$/, '');
-    return `${n}님, ${me() ? me() + '입니다. ' : ''}찾으시던 조건에 맞는 ${j(cfg().noun, '이', '가')} 들어왔어요.\n${Listing.line(l)}\n편하실 때 보러 오실래요?`;
+    const ph = photos(l).find(p => p.p && /^https:/.test(p.u));   // 서버에 올린 사진이면 링크도 같이
+    return `${n}님, ${me() ? me() + '입니다. ' : ''}찾으시던 조건에 맞는 ${j(cfg().noun, '이', '가')} 들어왔어요.\n${Listing.line(l)}${ph ? '\n사진: ' + ph.u : ''}\n편하실 때 보러 오실래요?`;
   }
   const smsBtn = (c, l, label) => c.phone ? `<a class="sp-btn" data-li="sent" data-c="${esc(c.id)}" data-l="${esc(l.id)}" href="${esc(MsgDraft.smsHref(c.phone, textFor(c, l), ios()))}">${esc(label || '문자')}</a>` : '<small class="sp-muted">번호 없음</small>';
 
@@ -37,7 +40,7 @@ const ListingUI = (() => {
     const stale = Listing.stale(L, td, c.staleDays);
     const row = l => {
       const n = Listing.buyersFor(l, custs(), K().tpl()).length, age = Listing.age(l, td);
-      return `<button class="sp-row li-row" data-li="open" data-id="${esc(l.id)}"><span class="sp-av">${esc((l.title || '?')[0])}</span>
+      return `<button class="sp-row li-row" data-li="open" data-id="${esc(l.id)}">${thumb(l)}
         <span class="sp-rt"><b>${esc(l.title)}</b><small>${esc(Listing.line(l).split(' · ').slice(1).join(' · '))}</small>
         <small>${l.status === 'hold' ? '<em class="li-hold">계약 중</em> · ' : ''}들어온 지 ${age}일${age >= c.staleDays && l.status !== 'sold' ? ' <em class="li-old">오래됨</em>' : ''}</small></span>
         ${n ? `<span class="li-match">찾던 고객<b>${n}</b></span>` : '<span></span>'}</button>`;
@@ -97,6 +100,8 @@ const ListingUI = (() => {
     const age = Listing.age(l, today());
     const m = K().modal(`
       <div class="li-head"><small>${esc(STATUS[l.status] || '')} · 들어온 지 ${age}일${age >= c.staleDays && l.status !== 'sold' ? ' · <em class="li-old">오래됨</em>' : ''}</small><h2>${esc(l.title)}</h2><p class="sp-muted">${esc(Listing.line(l).split(' · ').slice(1).join(' · ') || '자세한 내용은 고치기에서')}</p></div>
+      <div class="li-photos">${photos(l).map((p, i) => `<button type="button" class="li-ph" data-li="photo" data-id="${esc(l.id)}" data-i="${i}" aria-label="사진 ${i + 1} 크게 보기"><img src="${esc(p.u)}" alt=""></button>`).join('')}
+        ${photos(l).length < (SalesStore.live() ? SalesStore.PHOTO_MAX : 3) ? `<label class="li-ph li-add" aria-label="사진 넣기">+ 사진<input type="file" accept="image/*" multiple hidden data-li-file="${esc(l.id)}"></label>` : ''}</div>
       ${fresh ? `<p class="li-fresh">등록했어요${buyers.length ? ` — 이 ${esc(j(c.noun, '을', '를'))} 찾던 고객이 <b>${buyers.length}명</b> 있어요` : ''}</p>` : ''}
       <div class="li-status" role="group" aria-label="상태">${Object.entries(STATUS).map(([k, v]) => `<button type="button" class="sp-chip ${l.status === k ? 'on' : ''}" data-li="status" data-id="${esc(l.id)}" data-v="${k}">${v}</button>`).join('')}</div>
       ${l.status === 'sold' ? `<p class="sp-muted">${l.soldAt ? md(l.soldAt) + ' 판매' : ''}${buyer ? ` · <button class="sp-link" data-li="cust" data-id="${esc(buyer.id)}">${esc(buyer.name)}님</button>` : ''}</p>` : ''}
@@ -178,6 +183,24 @@ const ListingUI = (() => {
     </section>`;
   }
 
+  // ---------- 사진 ----------
+  function viewPhoto(id, i) {
+    const l = all().find(x => x.id === id), p = l && photos(l)[i]; if (!p) return;
+    const m = K().modal(`<div class="li-big"><img src="${esc(p.u)}" alt="${esc(l.title)} 사진 ${i + 1}"></div>
+      <div class="sp-actions"><button type="button" class="sp-btn" data-li="phdel" data-id="${esc(id)}" data-i="${i}">이 사진 지우기</button><button type="button" class="sp-btn sp-dark" data-li="open" data-id="${esc(id)}">돌아가기</button></div>`);
+    m.querySelector('.sp-modal').classList.add('li-bigwrap');
+  }
+  async function addFiles(id, files) {
+    const l = all().find(x => x.id === id); if (!l || !files || !files.length) return;
+    K().toast('사진 올리는 중…');
+    let n = 0;
+    for (const f of [...files]) {
+      try { await SalesStore.addPhoto(l, f); n++; } catch (e) { K().toast(e.message); break; }
+    }
+    if (n) { K().toast(`사진 ${n}장 넣었어요`); open(id); }
+  }
+  if (typeof document !== 'undefined') document.addEventListener('change', e => { const el = e.target.closest('[data-li-file]'); if (el) addFiles(el.dataset.liFile, el.files); });
+
   // ---------- 누르기 (홈 · 고객 화면 · 창 어디서든) ----------
   function click(e) {
     const el = e.target.closest('[data-li]'); if (!el || !on()) return;
@@ -190,6 +213,11 @@ const ListingUI = (() => {
     e.preventDefault();
     if (k === 'open') open(el.dataset.id);
     else if (k === 'add') add();
+    else if (k === 'photo') viewPhoto(el.dataset.id, +el.dataset.i);
+    else if (k === 'phdel') {
+      const l = all().find(x => x.id === el.dataset.id); if (!l || !confirm('이 사진을 지울까요?')) return;
+      K().act(async () => { await SalesStore.removePhoto(l, +el.dataset.i); open(l.id); });
+    }
     else if (k === 'status') setStatus(el.dataset.id, el.dataset.v);
     else if (k === 'cust') { K().closeModal(); Sales.openCustomer(el.dataset.id); }
     else if (k === 'view') { K().setView('listing'); if (typeof App !== 'undefined' && App.go) App.go('customers'); }
