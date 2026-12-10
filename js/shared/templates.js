@@ -533,6 +533,35 @@
     },
   };
 
+  /** 업종 찾기 낱말 (2026-12-10) — 고르는 화면 검색칸. 업종 이름에 없는 말로 찾아도 나오게 */
+  const KEYWORDS = {
+    insurance: '보험 설계사 FC 재무 종신 실손 암보험 연금 GA 생명 손해',
+    auto: '자동차 신차 수입차 딜러 카마스터 영업소 전시장 차 벤츠 BMW 현대 기아',
+    finance: '금융 대출 은행 담보 전세자금 신용 대출상담 캐피탈 저축은행',
+    rental: '렌탈 정수기 공기청정기 비데 안마의자 코웨이 매트리스 구독',
+    edu: '교육 학원 과외 학습지 어학 입시 상담실장 유치원',
+    interior: '인테리어 리모델링 시공 욕실 도배 바닥 집수리 창호 샷시',
+    realty: '부동산 공인중개 중개사 아파트 전세 월세 매매 원룸 상가 오피스텔 집',
+    door: '방문판매 화장품 뷰티 건강식품 다단계 네트워크 카운셀러 방판',
+    card: '카드 신용카드 카드모집 모집인 금융상품 통장',
+    sangjo: '상조 장례 선수금 라이프',
+    fitness: '헬스 PT 필라테스 요가 피트니스 짐 트레이너 회원권 골프',
+    phone: '휴대폰 핸드폰 폰 통신 대리점 판매점 인터넷 TV 개통',
+    furniture: '가구 가전 매장 침대 소파 냉장고 에어컨 혼수 주방',
+    usedcar: '중고차 매매상사 딜러 차 매입 판매 수출',
+    presale: '분양 모델하우스 청약 아파트 오피스텔 상가 지식산업센터',
+    b2b: 'IT 솔루션 소프트웨어 SaaS 시스템 보안 클라우드 전산 기업 영업',
+    equipment: '장비 기계 자재 설비 공구 산업 건설 부품 산업용',
+    ad: '광고 마케팅 대행 홍보 SNS 온라인 검색광고 디자인',
+    staffing: '인력 파견 용역 아웃소싱 경비 청소 도급 채용',
+    franchise: '프랜차이즈 가맹 창업 가맹점 개발 본사',
+    food: '식자재 유통 납품 식당 급식 농산물 정육 수산 도매',
+    pharma: '제약 의료기기 MR 병원 약국 영업 의약품 의원 치과',
+    liquor: '주류 음료 맥주 소주 와인 생수 업소 술',
+    goods: '생활용품 사무용품 문구 소모품 위생 포장재 납품 도매',
+  };
+  const norm = s => String(s || '').toLowerCase().replace(/[\s·.,/()\-]+/g, '');
+
   // ---- 날짜 (기기 시간대와 상관없이 'YYYY-MM-DD' 문자열로만 계산) ----
   const toDay = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
   const fromDay = n => new Date(n * 864e5).toISOString().slice(0, 10);
@@ -553,6 +582,34 @@
     /** 매물 관리가 있는 업종이면 그 설정 (중고차 · 부동산 · 분양) */
     listing(t) { const b = typeof t === 'string' ? BASE[t] : t; return (b && (b.listing || (BASE[b.id] && BASE[b.id].listing))) || null; },
 
+    KEYWORDS,
+    /** 업종 찾기 — 이름 · 찾기 낱말 · 묶음 이름에서. 이름이 앞에서 맞으면 먼저. 빈 말이면 [] */
+    search(q) {
+      const k = norm(q); if (!k) return [];
+      // 띄어 쓴 말은 낱말마다도 찾아 합침 ('세차 용품' → '용품'으로 생활용품)
+      const parts = String(q).trim().split(/\s+/).filter(x => norm(x));
+      if (parts.length > 1) {
+        const whole = this._search(k), seen = new Set(whole.map(t => t.id)), more = [];
+        for (const w of parts) for (const t of this._search(norm(w))) if (!seen.has(t.id)) { seen.add(t.id); more.push(t); }
+        return whole.concat(more);
+      }
+      return this._search(k);
+    },
+    _search(k) {
+      const out = [];
+      for (const t of this.list()) {
+        const name = norm(t.name), words = String(KEYWORDS[t.id] || '').split(/\s+/).map(norm).filter(Boolean);
+        let score = 0;
+        const one = k.length < 2;   // 한 글자('차' · '약')는 낱말 앞에서만 — '프랜차이즈'에 '차'가 걸리지 않게
+        if (name.startsWith(k)) score = 4;
+        else if (!one && name.includes(k)) score = 3;
+        else if (words.some(w => w === k)) score = 2.5;
+        else if (words.some(w => w.startsWith(k) || (!one && (w.includes(k) || (w.length >= 2 && k.includes(w)))))) score = 2;
+        else if (!one && norm(this.group(t.id).name).includes(k)) score = 1;
+        if (score) out.push({ t, score: score + words.filter(w => w.length >= 2 && k.includes(w)).length / 10 });   // 여러 낱말이 맞으면 조금 위로
+      }
+      return out.sort((a, b) => b.score - a.score || (b.t.rep ? 1 : 0) - (a.t.rep ? 1 : 0)).map(x => x.t);
+    },
     /** 업종 목록 (첫 화면용 · '직접 만들기' 바탕은 뺌). type 을 주면 그 방식만 */
     list(type) { return Object.values(BASE).filter(t => !t.hidden && (!type || t.type === type)).map(t => ({ id: t.id, name: t.name, type: t.type, rep: !!t.rep, stages: t.stages.slice() })); },
 

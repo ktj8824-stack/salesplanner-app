@@ -313,3 +313,29 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .sp-chk.late small { color: #c0392b; font-weight: 600; }
 .sp-chk.soon small { color: var(--brass); font-weight: 600; }
 .pk-home .sp-actions { margin-top: 8px; }
+
+/* 업종 고르기 (2026-12-10) — 찾기칸 + 한 화면 단추 격자 · 내 도구 고르기 */
+.sp-picksearch { display: block; margin: 14px 0 6px; position: sticky; top: 0; z-index: 2; padding: 6px 0; background: var(--porcelain, #f1f2f5); }
+.sp-picksearch input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 13px 14px; border: 1.5px solid var(--line, #ddd); border-radius: 12px; background: #fff; }
+.sp-picksearch input:focus { outline: none; border-color: #b8913a; }
+.sp-pickhits { display: grid; gap: 8px; margin: 6px 0 10px; }
+.sp-indnew { border-style: dashed; background: transparent; }
+.sp-grp { margin: 14px 0 4px; }
+.sp-grp h3 { font-size: 14.5px; margin: 0 0 7px; display: flex; flex-direction: column; gap: 1px; }
+.sp-grp h3 small { font-weight: 400; color: #777; font-size: 12px; }
+.sp-indgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sp-ind2 { min-height: 48px; padding: 8px 6px; font-size: 13.5px; line-height: 1.25; font-weight: 600; text-align: center; word-break: keep-all; background: #fff; border: 1px solid var(--line, #e2e2e2); border-radius: 12px; color: inherit; }
+.sp-ind2.rep { border-color: #b8913a; background: #fffaf0; }
+.sp-ind2:active, .sp-ind:active { transform: scale(.98); }
+.sp-pickall .sp-wide { margin-top: 16px; }
+@media (min-width: 560px) { .sp-indgrid { grid-template-columns: repeat(4, 1fr); } }
+.pk-homeline { font-size: 13px; color: var(--slate, #666); margin: 8px 2px; }
+.pk-home h2 .sp-link { font-size: 13px; font-weight: 500; margin-left: 4px; }
+.pk-tools .pk-cat { border: 0; padding: 0; margin: 12px 0 4px; }
+.pk-tools .pk-cat legend { font-weight: 700; font-size: 14.5px; padding: 0 0 4px; }
+.pk-tools .pk-cat legend small { font-weight: 400; color: #777; font-size: 12px; margin-left: 4px; }
+.pk-tools .sp-chk span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.pk-tools .sp-chk small { flex-basis: 100%; }
+.pk-rec, .pk-for { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 6px; }
+.pk-rec { background: #fff1d6; color: #7a5a1c; }
+.pk-for { background: #eef0f3; color: #666; }

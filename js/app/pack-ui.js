@@ -17,7 +17,7 @@ const PackUI = (() => {
   const won = n => Number(n || 0).toLocaleString('ko-KR');
   const S = () => SalesStore.data;
   const today = () => U.today();
-  const tpl = () => T.get(S().templateId, S().industryName);
+  const tpl = () => (SalesStore.template ? SalesStore.template() : T.get(S().templateId, S().industryName));   // 내가 고른 도구까지
   const on = k => !!(P() && typeof Sales !== 'undefined' && SalesStore.loaded && S().templateId && P().has(tpl(), k));
   const list = () => S().customers.filter(c => c.templateId === S().templateId);
   const acts = () => S().activities;
@@ -224,10 +224,32 @@ const PackUI = (() => {
     if (on('soldout')) tools.push(btn('so', '', '품절 · 대체 안내'));
     if (on('reorder')) tools.push(btn('cut', '', cutOf() ? `주문 마감 ${esc(cutOf())}` : '주문 마감 시각 넣기'));
     if (on('samples')) tools.push(btn('go', '', '내 샘플', '', ' data-v="pk-samples"'));
-    if (!rows.length && !tools.length) return '';
-    return `<section class="sp-card pk-home"><h2>${esc(T.get(S().templateId).name)} 도구 <span class="sp-muted">업종 전용</span></h2>
+    const n = P().features(t).length;
+    if (!rows.length && !tools.length) return `<p class="pk-homeline">내 도구 ${n ? `${n}개 · 지금 챙길 것은 없어요` : '없음'} ${link('tools', '', n ? '도구 고르기' : '+ 도구 켜기')}</p>`;
+    return `<section class="sp-card pk-home"><h2>내 도구 <span class="sp-muted">${n}개</span> ${link('tools', '', '고르기')}</h2>
       ${rows.join('') || '<p class="sp-muted small">지금 챙길 것은 없어요</p>'}
       ${tools.length ? `<div class="sp-actions">${tools.join('')}</div>` : ''}</section>`;
+  }
+
+  /** 도구 고르기 (2026-12-10) — 업종이 정해 주던 도구를 하는 일별로 보고 켜고 끔. 업종 추천은 '추천' 표시 */
+  function toolsSheet() {
+    const base = T.get(S().templateId, S().industryName), cur = Array.isArray(S().tools) ? S().tools : null;
+    const cat = P().catalog(base, cur);
+    const m = K().modal(`<h2>내 도구 고르기</h2>
+      <p class="sp-muted">업종과 상관없이, 필요한 도구만 켜세요. <b>추천</b>은 '${esc(base.name)}'에 처음 켜 둔 것이에요.</p>
+      <form class="pk-tools">
+        ${cat.map(g => `<fieldset class="pk-cat"><legend>${esc(g.name)} <small>${esc(g.desc)}</small></legend>
+          ${g.tools.filter(x => x.ok).map(x => `<label class="sp-chk"><input type="checkbox" name="tool" value="${x.k}" ${x.on ? 'checked' : ''}>
+            <span><b>${esc(x.name)}</b>${x.rec ? ' <em class="pk-rec">추천</em>' : ''}${x.for && !x.rec ? ` <em class="pk-for">${esc(x.for)}용</em>` : ''}<small>${esc(x.tip)}</small></span></label>`).join('')}
+        </fieldset>`).join('')}
+        <div class="sp-actions"><button type="button" class="sp-link" data-pk="tools-rec">추천대로</button><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">저장</button></div>
+      </form>`);
+    const f = m.querySelector('form');
+    f.onsubmit = e => {
+      e.preventDefault();
+      const list = [...f.querySelectorAll('input[name=tool]:checked')].map(x => x.value);
+      K().act(async () => { await SalesStore.setTools(P().normalize(base, list)); K().closeModal(); K().toast(`도구 ${list.length}개를 켰어요`); K().rerender(); if (typeof App !== 'undefined' && App.render) App.render(); });
+    };
   }
   const cutOf = () => { try { return localStorage.getItem('sp_ordercut_' + (SalesStore.me ? SalesStore.me() : 'me')) || ''; } catch { return ''; } };
 
@@ -257,6 +279,8 @@ const PackUI = (() => {
     if (el.tagName !== 'INPUT') e.preventDefault();
     switch (a) {
       case 'open': if (c) { K().closeModal(); K().openCard(c.id); } break;
+      case 'tools': toolsSheet(); break;
+      case 'tools-rec': { const rec = new Set(P().recommended(T.get(S().templateId))); el.closest('form').querySelectorAll('input[name=tool]').forEach(x => { x.checked = rec.has(x.value); }); break; }
       case 'go': K().closeModal(); K().setView(el.dataset.v); App.go('customers'); K().rerender(); break;
       case 'cover': if (c) save(c, async () => { const g = P().coverGrid(t, c), w = el.dataset.who, k = el.dataset.k; g[w][k] = !g[w][k]; setF(c, { __cover: g }); }); break;
       case 'cover-msg': if (c) send([c], { [c.id]: P().coverText(c, P().coverGaps(t, c), me()) }); break;
@@ -400,6 +424,6 @@ const PackUI = (() => {
     });
   }
 
-  return { cardSecs, views, view, home, orderBtn, priceDropped, listingBtns, click };
+  return { cardSecs, views, view, home, orderBtn, priceDropped, listingBtns, click, toolsSheet };
 })();
 if (typeof window !== 'undefined') window.PackUI = PackUI;

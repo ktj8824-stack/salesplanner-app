@@ -57,7 +57,7 @@ const SalesStore = {
       c.from('sp_listings').select('*').eq('rep_id', this.me()).order('in_at', { ascending: false }).limit(500).then(r => r, () => ({ data: [] })),
     ]);
     if (cu.error || ac.error) { this.error = (cu.error || ac.error).message; this.loaded = true; return; }
-    this.data = { templateId: (Store.profile() || {}).templateId || null, industryName: (Store.profile() || {}).industryName || null, customers: cu.data.map(r => this.fromRow(r)),
+    this.data = { templateId: (Store.profile() || {}).templateId || null, industryName: (Store.profile() || {}).industryName || null, tools: Array.isArray((Store.profile() || {}).tools) ? Store.profile().tools : null, customers: cu.data.map(r => this.fromRow(r)),
       activities: ac.data.map(a => this.actFromRow(a)), listings: ((li && !li.error && li.data) || []).map(r => this.listFromRow(r)), seeded: {} };
     this.loaded = true;
   },
@@ -68,8 +68,21 @@ const SalesStore = {
   async setTemplate(id, label) {
     this.data.templateId = id;
     this.data.industryName = label ? String(label).trim().slice(0, 20) : null;
-    if (this.live()) await Store.saveProfile({ templateId: id, industryName: this.data.industryName });
+    this.data.tools = null;   // 업종을 바꾸면 도구는 그 업종 추천으로
+    if (this.live()) await Store.saveProfile({ templateId: id, industryName: this.data.industryName, tools: null });
     else this._saveLocal();
+  },
+  /** 내 도구 (업종 서랍) 켜고 끄기. null = 업종 추천 그대로 */
+  async setTools(list) {
+    this.data.tools = Array.isArray(list) ? list.slice(0, 30) : null;
+    if (this.live()) await Store.saveProfile({ tools: this.data.tools });
+    else this._saveLocal();
+  },
+  /** 지금 업종 템플릿 + 내가 고른 도구 (화면은 이걸로) */
+  template() {
+    const t = Templates.get(this.data.templateId, this.data.industryName);
+    if (Array.isArray(this.data.tools)) t.features = this.data.tools.slice();
+    return t;
   },
 
   /** 고객 추가 (실패하면 화면에서 빼고 오류를 던짐) */

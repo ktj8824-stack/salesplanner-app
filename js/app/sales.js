@@ -92,7 +92,7 @@ const Sales = (() => {
     // 2026-12-08 점검: 고객 화면을 열어도 고객이 안 보임(6줄 뒤) · 검색이 없음 → 머리를 줄이고 검색 칸을 맨 위에
     box.innerHTML = `
       <header class="sp-head">
-        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
+        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button>${window.PackUI ? ' <button class="sp-link" data-pk="tools">내 도구</button>' : ''}</div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
         <div class="sp-headbtns"><button class="sp-btn sp-gold" data-sp="send">메시지 보내기</button><button class="sp-btn" data-sp="import">엑셀 가져오기</button><button class="sp-btn sp-dark" data-sp="add">+ ${esc(customerWord(t))} 등록</button></div>
       </header>
       <div class="sp-search"><input type="search" data-search value="${esc(q)}" placeholder="이름 · 전화번호 · ${T.type(t).id === 'personal' ? '메모' : '회사 · 담당자'}로 찾기" aria-label="${esc(customerWord(t))} 찾기" enterkeyhint="search" autocomplete="off"></div>
@@ -156,29 +156,43 @@ const Sales = (() => {
     return f.slice(0, 2).join(' · ') || '항목을 채우면 여기에 보여요';
   }
 
-  /** 업종 고르기 — 영업 방식 3가지로 묶어서. 목록에 없으면 '직접 만들기' (질문 2개) */
-  let pickOpen = null;
+  /** 업종 고르기 (2026-12-10 다시 짬) — 펼치기 없이 한 화면에 전부, 한 번 누르면 끝.
+   *  · 위 찾기칸: '정수기' · '아파트' · '약국'처럼 아무 말로 찾기 (Templates.search)
+   *  · 못 찾으면 적은 말 그대로 '직접 만들기' (질문 2개)로 이어짐
+   *  · 아래: 묶음 5개는 작은 머리글로만, 업종은 단추 하나씩 */
+  let pickQ = '';
+  const indBtn = x => `<button class="sp-ind2 ${x.rep ? 'rep' : ''}" data-sp="ind" data-id="${x.id}">${esc(x.name)}</button>`;
+  function pickResults() {
+    const q = pickQ.trim(); if (!q) return '';
+    const hit = T.search(q).slice(0, 6);
+    return `<div class="sp-pickhits">
+      ${hit.map(x => `<button class="sp-ind" data-sp="ind" data-id="${x.id}"><b>${esc(x.name)}</b><small>${esc(T.group(x.id).name)} · ${esc(x.stages.join(' → '))}</small></button>`).join('')}
+      <button class="sp-ind sp-indnew" data-sp="custom"><b>'${esc(q.slice(0, 20))}'(으)로 직접 시작</b><small>${hit.length ? '위에 딱 맞는 게 없으면' : '목록에 없어요'} · 질문 두 개면 돼요</small></button>
+    </div>`;
+  }
   function renderPick() {
-    const TY = T.GROUPS;   // 2026-12-08: 묶음 5개 (개인 상담 · 매장 · 매물 중개 · 기업 수주 · 거래처 순회)
+    const TY = T.GROUPS;
     box.innerHTML = `
       <div class="sp-pick">
         <small class="sp-step">시작</small>
         <h1>어떤 영업을 하세요?</h1>
-        <p class="sp-muted">고르면 메뉴 · 진행 단계 · ${'기록 칸'} · 알림이 그 영업에 맞게 짜여요. 나중에 바꿀 수 있어요.</p>
-        ${Object.values(TY).map(ty => {
-          const list = T.listGroup(ty.id), open = pickOpen === ty.id;
-          const rep = list.find(x => x.rep);
-          return `<section class="sp-type ${open ? 'open' : ''}">
-            <div class="sp-typehead"><b>${esc(ty.name)}</b><small>${esc(ty.desc)}</small></div>
-            <div class="sp-typebody">
-              ${rep ? `<button class="sp-ind rep" data-sp="ind" data-id="${rep.id}"><b>${esc(rep.name)}</b><small>${esc(rep.stages.join(' → '))}</small></button>` : ''}
-              ${open ? list.filter(x => !x.rep).map(x => `<button class="sp-ind" data-sp="ind" data-id="${x.id}"><b>${esc(x.name)}</b><small>${esc(x.stages.join(' → '))}</small></button>`).join('')
-                : `<button class="sp-link sp-more" data-sp="more" data-type="${ty.id}">+ ${esc(list.filter(x => !x.rep).map(x => x.name).join(' · '))}</button>`}
-            </div></section>`;
-        }).join('')}
-        <button class="sp-btn sp-wide" data-sp="custom">목록에 없어요 · 직접 만들기</button>
+        <p class="sp-muted">하나만 누르면 바로 시작해요. 단계 · 기록 칸 · 알림 · 도구가 맞춰지고, 나중에 바꿀 수 있어요.</p>
+        <label class="sp-picksearch"><input type="search" data-pickq value="${esc(pickQ)}" placeholder="찾기 — 예: 정수기, 아파트, 약국, 식당 납품" autocomplete="off" enterkeyhint="search"></label>
+        <div data-pickhits>${pickResults()}</div>
+        <div class="sp-pickall" ${pickQ.trim() ? 'hidden' : ''}>
+          ${Object.values(TY).map(ty => `<section class="sp-grp"><h3>${esc(ty.name)} <small>${esc(ty.desc)}</small></h3>
+            <div class="sp-indgrid">${T.listGroup(ty.id).sort((a, b) => (b.rep ? 1 : 0) - (a.rep ? 1 : 0)).map(indBtn).join('')}</div></section>`).join('')}
+          <button class="sp-btn sp-wide" data-sp="custom">목록에 없어요 · 직접 만들기</button>
+        </div>
         ${S().templateId ? '<button class="sp-link" data-sp="cancelpick" style="margin-top:8px">바꾸지 않고 돌아가기</button>' : ''}
       </div>`;
+    const inp = box.querySelector('[data-pickq]');
+    inp.addEventListener('input', () => {
+      pickQ = inp.value;
+      box.querySelector('[data-pickhits]').innerHTML = pickResults();
+      box.querySelector('.sp-pickall').hidden = !!pickQ.trim();
+    });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const f = box.querySelector('[data-pickhits] [data-sp]'); if (f) f.click(); } });
   }
   const picked = () => setTimeout(() => window.dispatchEvent(new Event('sp:industry')), 0);   // 앱: 홈으로 · 메뉴 이름 바꾸기
   /** 직접 만들기: 업종 이름 + 질문 2개 → 영업 방식 */
@@ -186,7 +200,7 @@ const Sales = (() => {
     const m = modal(`<h2>직접 만들기</h2>
       <p class="sp-muted">업종 이름을 적고 두 가지만 골라 주세요. 그 영업 방식에 맞는 메뉴로 짜 드려요.</p>
       <form>
-        <label class="sp-field"><span>업종 이름</span><input name="label" maxlength="20" required placeholder="예: 정수기 렌탈 · 사무용품 납품 · 광고 대행"></label>
+        <label class="sp-field"><span>업종 이름</span><input name="label" maxlength="20" required value="${esc(pickQ.trim().slice(0, 20))}" placeholder="예: 정수기 렌탈 · 사무용품 납품 · 광고 대행"></label>
         <fieldset class="sp-q"><legend>주로 누구에게 파세요?</legend>
           <label class="sp-chk"><input type="radio" name="who" value="person" required> <span><b>개인</b><small>일반 손님 · 가족 · 개인 고객</small></span></label>
           <label class="sp-chk"><input type="radio" name="who" value="company"> <span><b>사업자 · 회사</b><small>가게 · 병원 · 회사 담당자</small></span></label>
@@ -213,7 +227,7 @@ const Sales = (() => {
       if (!label) return void (m.querySelector('.sp-err').textContent = '업종 이름을 적어 주세요.');
       if (!who || (who === 'company' && !hw)) return void (m.querySelector('.sp-err').textContent = '질문에 답해 주세요.');
       const p = T.pickType(who, hw);
-      act(async () => { await DB.setTemplate(p.base, label); await seedDemo(p.base); tab = 0; pickOpen = null; picking = false; closeModal(); toast(`'${label}' 업종으로 시작해요`); picked(); });
+      act(async () => { await DB.setTemplate(p.base, label); await seedDemo(p.base); tab = 0; pickQ = ''; picking = false; closeModal(); toast(`'${label}' 업종으로 시작해요`); picked(); });
     };
   }
 
@@ -827,8 +841,7 @@ const Sales = (() => {
   function onClick(e) {
     const el = e.target.closest('[data-sp]'); if (!el || !box.contains(el)) return;
     const k = el.dataset.sp;
-    if (k === 'ind') act(async () => { await DB.setTemplate(el.dataset.id, null); await seedDemo(el.dataset.id); tab = 0; picking = false; pickOpen = null; picked(); });
-    else if (k === 'more') { pickOpen = el.dataset.type; renderPick(); }
+    if (k === 'ind') act(async () => { await DB.setTemplate(el.dataset.id, null); await seedDemo(el.dataset.id); tab = 0; picking = false; pickQ = ''; picked(); toast(`'${T.get(el.dataset.id).name}'(으)로 시작해요 · 도구는 '내 도구'에서 바꿔요`); });
     else if (k === 'custom') customSheet();
     else if (k === 'change') { picking = true; render(); }
     else if (k === 'cancelpick') { picking = false; render(); }
@@ -909,7 +922,7 @@ const Sales = (() => {
 
   return {
     _kit: { teamId, insertSamples, removeSamples, actText, visitsOf, hasPlanner, modal, closeModal, toast, act, tpl, mine, DB, S, today, md, esc, reviewSend, reasonOf, openCard, noteSheet, markCall, planVisit, stageHook, feat, rerender: () => render(), setView: v => { view = v; } },
-    dayReport, stats, typeOf, openSend: g => sendSheet(g), startPick: () => { picking = true; pickOpen = null; }, noun: () => typeOf().noun,
+    dayReport, stats, typeOf, openSend: g => sendSheet(g), startPick: () => { picking = true; pickQ = ''; }, noun: () => typeOf().noun,
     due, openCustomer: id => openCard(id), _checkReturn: () => checkReturn(),
     customer: id => S().customers.find(x => x.id === id) || null,
     /** 그날 이 고객을 만나고 기록했는지 */

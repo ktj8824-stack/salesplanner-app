@@ -22,30 +22,40 @@
   const sig = me => (me ? `${me}입니다. ` : '');
 
   // ───────── 서랍 목록 ─────────
-  const DEFS = {
-    cover: { name: '가족 보장 빈칸 표', where: 'card' },
-    claimmsg: { name: '보험금 청구 서류 안내', where: 'card' },
-    explain: { name: '상담 설명 체크표', where: 'card' },
-    docs: { name: '서류 진행판', where: 'card' },
-    attend: { name: '이탈 신호', where: 'card' },
-    testdrive: { name: '시승 예약', where: 'card' },
-    swap: { name: '교체 시기 레이더', where: 'view' },
-    quote: { name: '견적 한 장', where: 'card' },
-    carecycle: { name: '관리 방문 주기', where: 'card' },
-    progress: { name: '공정 진행 · 사진', where: 'card' },
-    pricedrop: { name: '가격 내림 알림', where: 'listing' },
-    sheet: { name: '매물 한 장', where: 'listing' },
-    presale: { name: '청약 달력', where: 'view' },
-    quotehist: { name: '제안 · 견적 버전', where: 'card' },
-    adreport: { name: '월 성과 보고', where: 'card' },
-    opencheck: { name: '오픈 준비 체크표', where: 'card' },
-    reorder: { name: '지난 주문 다시 넣기', where: 'order' },
-    soldout: { name: '품절 · 대체 안내', where: 'home' },
-    samples: { name: '샘플 전달 기록', where: 'view' },
-    detail: { name: '디테일링 기록', where: 'card' },
-    shelf: { name: '매대 사진 기록', where: 'card' },
-    promo: { name: '행사 기간', where: 'card' },
+  // 2026-12-10 고침: 도구를 업종이 아니라 '하는 일'로 묶음. 업종은 추천만 하고, 영업사원이 켜고 끔
+  //   cat: 기능 묶음 · tip: 한 줄 설명 · for: 원래 어느 업종 말투인지(다른 업종도 켤 수 있음) · need: 켜려면 필요한 것
+  const CATS = {
+    sign: { name: '상담 · 계약', desc: '견적 · 서류 · 설명을 빠짐없이' },
+    keep: { name: '계약 뒤 관리', desc: '다시 연락할 때를 먼저 알려 줘요' },
+    work: { name: '진행 · 일정', desc: '공정 · 오픈 · 청약 · 보고 날짜' },
+    listing: { name: '매물', desc: '매물 가격 · 소개' },
+    order: { name: '주문 · 납품', desc: '거래처 주문 · 재고 · 매대' },
   };
+  const DEFS = {
+    quote: { name: '견적 한 장', where: 'card', cat: 'sign', tip: '조건 2~3개를 한 장 글로 비교해 보내요' },
+    quotehist: { name: '제안 · 견적 버전', where: 'card', cat: 'sign', tip: '몇 번째 견적인지 · 얼마 바뀌었는지 남겨요' },
+    docs: { name: '서류 진행판', where: 'card', cat: 'sign', tip: '받을 서류 체크 · 빠진 것만 요청 글' },
+    explain: { name: '상담 설명 체크표', where: 'card', cat: 'sign', tip: '꼭 설명할 것을 했는지 날짜로 남겨요', for: '보험' },
+    testdrive: { name: '시승 예약', where: 'card', cat: 'sign', tip: '시승 날짜 · 확인 문자', for: '자동차' },
+    carecycle: { name: '관리 방문 주기', where: 'card', cat: 'keep', tip: '몇 달마다 들를지 정하면 때 맞춰 알려요' },
+    attend: { name: '이탈 신호', where: 'card', cat: 'keep', tip: '평소보다 오래 안 오는 회원을 먼저', for: '회원제' },
+    swap: { name: '교체 시기 레이더', where: 'view', cat: 'keep', tip: '산 지 3·4·5년 · 할부 끝 · 보험 만기', for: '자동차' },
+    cover: { name: '가족 보장 빈칸 표', where: 'card', cat: 'keep', tip: '가족별 가입 · 빈칸을 한눈에', for: '보험' },
+    claimmsg: { name: '보험금 청구 서류 안내', where: 'card', cat: 'keep', tip: '통원 · 입원 · 수술별 서류 글', for: '보험' },
+    progress: { name: '공정 진행 · 사진', where: 'card', cat: 'work', tip: '공정 단계 · 현장 사진 · 진행 문자', for: '시공' },
+    opencheck: { name: '오픈 준비 체크표', where: 'card', cat: 'work', tip: '오픈일에서 거꾸로 할 일', for: '가맹' },
+    presale: { name: '청약 달력', where: 'view', cat: 'work', tip: '청약 · 발표 · 계약 · 중도금 날짜', for: '분양' },
+    adreport: { name: '월 성과 보고', where: 'card', cat: 'work', tip: '매달 보고 날짜 · 보고 글' },
+    pricedrop: { name: '가격 내림 알림', where: 'listing', cat: 'listing', tip: '값 내리면 찾던 고객에게 바로', need: 'listing' },
+    sheet: { name: '매물 한 장', where: 'listing', cat: 'listing', tip: '사진 · 조건을 한 장 글로', need: 'listing' },
+    reorder: { name: '지난 주문 다시 넣기', where: 'order', cat: 'order', tip: '지난 주문 그대로 · 마감 시각 알림', need: 'route' },
+    soldout: { name: '품절 · 대체 안내', where: 'home', cat: 'order', tip: '그 품목 사는 거래처에만 안내', need: 'route' },
+    samples: { name: '샘플 전달 기록', where: 'view', cat: 'order', tip: '누구에게 몇 개 · 남은 샘플' },
+    detail: { name: '디테일링 기록', where: 'card', cat: 'order', tip: '어떤 제품을 설명했는지' },
+    shelf: { name: '매대 사진 기록', where: 'card', cat: 'order', tip: '방문 때 매대 사진 · 비교' },
+    promo: { name: '행사 기간', where: 'card', cat: 'order', tip: '행사 끝나기 전에 알려요' },
+  };
+  const NEED = { listing: '매물을 다루는 업종에서만', route: '거래처 순회 영업에서만 (주문 창이 있어야 해요)' };
   const FEATURES = {
     insurance: ['cover', 'claimmsg', 'explain'],
     finance: ['docs'], card: ['docs'],
@@ -58,6 +68,7 @@
     realty: ['docs', 'pricedrop', 'sheet'],
     presale: ['presale', 'pricedrop', 'sheet'],
     'gen-listing': ['pricedrop', 'sheet'],
+    'gen-personal': ['docs'], 'gen-store': ['quote'],
     b2b: ['quotehist'], equipment: ['quotehist'], staffing: ['quotehist'], 'gen-b2b': ['quotehist'],
     ad: ['quotehist', 'adreport'],
     franchise: ['quotehist', 'opencheck'],
@@ -65,9 +76,28 @@
     pharma: ['samples', 'detail'],
     liquor: ['reorder', 'shelf', 'promo'],
   };
-  /** 이 업종에 열린 서랍 */
-  const features = t => (t && Array.isArray(t.features) ? t.features : FEATURES[baseOf(t)] || []).filter(k => DEFS[k]);
+  /** 이 도구를 이 업종에서 켤 수 있나 (매물 · 주문 창이 있어야 하는 도구) */
+  const fits = (t, k) => { const d = DEFS[k]; if (!d) return false; if (d.need === 'listing') return !!(t && t.listing); if (d.need === 'route') return !!t && t.type === 'route'; return true; };
+  /** 업종이 추천하는 도구 (처음 켜져 있는 것) */
+  const recommended = t => (FEATURES[baseOf(t)] || []).filter(k => fits(t, k));
+  /** 이 업종에서 켤 수 있는 도구 전부 (기능 묶음 순서) */
+  const available = t => Object.keys(DEFS).filter(k => fits(t, k));
+  /** 이 업종에 열린 서랍 — 영업사원이 고른 게 있으면(t.features) 그것, 없으면 추천 */
+  const features = t => (t && Array.isArray(t.features) ? t.features : FEATURES[baseOf(t)] || []).filter(k => DEFS[k] && fits(t, k));
   const has = (t, k) => features(t).includes(k);
+  /** 고르는 창용: 기능 묶음별 [{ cat, name, desc, tools:[{ k, name, tip, for, on, rec, ok, why }] }] */
+  function catalog(t, chosen) {
+    const on = new Set(Array.isArray(chosen) ? chosen : recommended(t)), rec = new Set(recommended(t));
+    return Object.entries(CATS).map(([cat, c]) => ({ cat, name: c.name, desc: c.desc,
+      tools: Object.entries(DEFS).filter(([, d]) => d.cat === cat).map(([k, d]) => ({ k, name: d.name, tip: d.tip, for: d.for || '', on: on.has(k) && fits(t, k), rec: rec.has(k), ok: fits(t, k), why: fits(t, k) ? '' : NEED[d.need] || '' })) }))
+      .filter(g => g.tools.some(x => x.ok));
+  }
+  /** 저장할 도구 목록 정리 — 없는 · 못 켜는 도구 빼고, 추천과 똑같으면 null (업종 바꿀 때 추천을 따라가게) */
+  function normalize(t, list) {
+    const pick = [...new Set((list || []).filter(k => fits(t, k)))].sort((a, b) => Object.keys(DEFS).indexOf(a) - Object.keys(DEFS).indexOf(b));
+    const rec = recommended(t).slice().sort((a, b) => Object.keys(DEFS).indexOf(a) - Object.keys(DEFS).indexOf(b));
+    return pick.join() === rec.join() ? null : pick;
+  }
 
   // ───────── 보험: 가족 보장 빈칸 표 ─────────
   const COVER_DEFAULT = ['종신', '정기', '실손', '암', '연금', '운전자'];
@@ -139,11 +169,12 @@
       _: ['신분증', '소득 증빙', '주민등록등본'],
     },
     card: { _: ['신분증', '소득 증빙 (필요 시)', '결제 계좌'] },
+    _any: { _: ['신분증', '계약서', '계약금 · 입금 확인'] },
     usedcar: { _: ['성능 · 상태 점검 기록부', '자동차 등록증', '매매 계약서', '이전 등록 신청 (구청 · 대행)', '보험 가입 (출고 전)', '할부 · 리스 서류 (해당 시)'] },
     realty: { _: ['등기부등본 확인', '건축물대장 확인', '신분증 · 도장', '계약금 입금', '확정일자 · 전입 안내'] },
   };
   function docList(t, c) {
-    const set = DOC_SETS[baseOf(t)] || DOC_SETS.finance;
+    const set = DOC_SETS[baseOf(t)] || DOC_SETS._any;   // 서류판을 직접 켠 다른 업종 · 직접 만든 업종은 기본 서류
     const prod = F(c).product;
     return (set[prod] || set._ || []).slice();
   }
@@ -399,7 +430,7 @@
   }
 
   const Packs = {
-    DEFS, FEATURES, features, has,
+    CATS, DEFS, FEATURES, NEED, features, has, fits, recommended, available, catalog, normalize,
     COVER_DEFAULT, coverKinds, coverPeople, coverGrid, coverGaps, coverText,
     CLAIM_DOCS, claimText, EXPLAIN, explainState,
     DOC_SETS, docList, docState, docText,
