@@ -8,7 +8,7 @@ const Plan = {
   // 가격은 모두 부가세 별도(VAT 별도)예요. 결제 금액 = 가격 + 부가세 10% (B2B 관행, 세금계산서 기준)
   VAT_RATE: 0.1,
   PRICES: { basic: 59000, premium: 100000, perExec: 50000, maxExec: 20, trialDays: 14,
-    aiAddon: 9900 },   // 2026-12-10 사장님 결정: 유료는 AI 비서 하나 · 1명당 월 9,900원 (VAT 별도). 지금은 화면 표시만 — 결제 계산(charge · 서버 billing.js)은 결제 열 때 바꿈
+    aiAddon: 9900 },   // 2026-12-10 사장님 결정: 유료는 AI 비서 하나 · 1명당 월 9,900원 (부가세 포함 — 다른 가격과 달리 이 값이 결제 금액 그대로). 지금은 화면 표시만 — 결제 계산(charge · 서버 billing.js)은 결제 열 때 바꿈
   NAMES: { free: '무료 기간', trial: '무료 체험', basic: '기본', premium: 'AI 비서 포함', expired: '이용 기간 끝남' },
   // 출시 무료 기간: 이 날까지 결제를 닫고 모든 기능(AI 비서 포함)을 무료로 (버디 · 마이 · 로드 플래너와 같은 날)
   // 결제를 열 때: PAY_OPEN 을 true 로 (서버 billing.js 의 FREE_UNTIL 도 같이)
