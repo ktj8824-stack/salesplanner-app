@@ -77,9 +77,11 @@ const SalesStore = {
     const to = Templates.get(toId), now = new Date().toISOString();
     const plan = list.map(c => ({ c, stage: Templates.mapStage(Templates.has(c.templateId) ? Templates.get(c.templateId) : to, to, c.stage) }));
     if (this.live()) {
-      const by = {}; plan.forEach(x => { (by[x.stage] = by[x.stage] || []).push(x.c.id); });
-      for (const [stage, ids] of Object.entries(by)) {
-        const { error } = await Store.client.from('sp_customers').update({ template_id: toId, stage }).in('id', ids);
+      // 단계가 바뀐 고객은 단계 시작일도 오늘로 (안 그러면 다시 열 때 예전 날짜로 알림이 엉뚱하게 떠요)
+      const by = {}; plan.forEach(x => { const k = (x.stage !== x.c.stage ? '1' : '0') + x.stage; (by[k] = by[k] || []).push(x.c.id); });
+      for (const [k, ids] of Object.entries(by)) {
+        const stage = k.slice(1), row = k[0] === '1' ? { template_id: toId, stage, stage_at: now } : { template_id: toId, stage };
+        const { error } = await Store.client.from('sp_customers').update(row).in('id', ids);
         if (error) throw new Error('고객을 옮기지 못했어요: ' + error.message);
       }
     }

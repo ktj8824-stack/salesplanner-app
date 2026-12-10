@@ -390,8 +390,8 @@ const Store = {
       this.companyId ? this.client.from('sp_profiles').select('login_id, name, role, phone').eq('company_id', this.companyId) : Promise.resolve({ data: [] }),
       this.companyId ? this.client.from('sp_companies').select('plan, trial_until, paid_until, extra_execs, next_plan, next_extra_execs').eq('id', this.companyId).maybeSingle() : Promise.resolve({ data: null }),
       this.client.from('sp_notices').select('id, title, body, pinned, created_at').order('created_at', { ascending: false }).limit(30).then(r => r, () => ({ data: [] })),
-      // 결제 내역: 내 AI 비서 결제 (회사 없는 개인도). 표가 아직 없는 서버면 빈 목록
-      this.client.from('sp_payments').select('order_id, plan, kind, extra_execs, amount, vat_amount, status, method, approved_at, period_end, mode, created_at').eq('user_id', this.user.id).neq('status', 'READY').order('created_at', { ascending: false }).limit(12).then(r => r, () => ({ data: [] })),
+      // 결제 내역: 내 AI 비서 결제 (회사 없는 개인도) + 회사 결제(예전 팀 요금제). 보이는 범위는 서버 규칙(RLS)이 정함
+      this.client.from('sp_payments').select('order_id, plan, kind, extra_execs, amount, vat_amount, status, method, approved_at, period_end, mode, created_at').or(this.companyId ? `user_id.eq.${this.user.id},company_id.eq.${this.companyId}` : `user_id.eq.${this.user.id}`).neq('status', 'READY').order('created_at', { ascending: false }).limit(12).then(r => r, () => ({ data: [] })),
       this.client.from('sp_ai_subs').select('paid_until').eq('user_id', this.user.id).maybeSingle().then(r => r, () => ({ data: null })),
     ]);
     if (sch.error) throw sch.error;
