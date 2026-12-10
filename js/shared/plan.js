@@ -1,13 +1,15 @@
 /* 세일즈플래너 — 요금 (화면용). 규칙은 서버(supabase/functions/sp-account/billing.js)와 같아요. 실제 금액은 서버가 정해요.
    2026-12-10 사장님 결정:
    - 기본 기능 · 도구 22개 · 본사 기능은 무료 → 기간이 끝나도 잠그지 않아요 (state().active 는 늘 true)
-   - 유료는 AI 비서 하나: 1명당 월 9,900원 (부가세 포함) · 영업사원 각자 결제 (회사 없는 개인도)
+   - 유료는 AI 비서 하나: 1명당 월 4,900원 (부가세 포함 · 12-10 9,900원에서 내림) · 영업사원 각자 결제 (회사 없는 개인도)
+     AI 비서 = 돈이 드는 서버 AI: 명함 읽기(한 달 300장 · 무료는 10장) · 고객별 AI 문자 초안 (무료는 폰 안 기본 초안)
+     말 한마디 일정 정리 · 아침 브리핑은 폰 안 규칙으로 돌아가서 누구나 무료
      결제 1번 = 1개월, 남은 기간이 있으면 그 뒤로 이어 붙임 (자동 결제는 토스 빌링 승인 후)
    - 가입 후 14일은 AI 비서까지 무료 체험 (회사 trial_until)
    - 팀(본사) 요금: 금액 미정 → 팀 결제는 서버에서 막아 둠 */
 const Plan = {
   VAT_RATE: 0.1,
-  PRICES: { aiAddon: 9900, trialDays: 14 },   // aiAddon = 결제 금액 그대로 (부가세 포함)
+  PRICES: { aiAddon: 4900, trialDays: 14, freeCards: 10, aiCards: 300 },   // aiAddon = 결제 금액 그대로 (부가세 포함)
   NAMES: { free: '무료 기간', trial: '무료 체험', ai: 'AI 비서', team: 'AI 비서 (팀 요금제)', basic: '무료 · AI 비서 없음' },
   // 출시 무료 기간: 이 날까지 결제를 닫고 모든 기능(AI 비서 포함)을 무료로 (버디 · 마이 · 로드 플래너와 같은 날)
   // 결제를 열 때: PAY_OPEN 을 true 로 (서버 billing.js 의 FREE_UNTIL 도 같이)
@@ -18,7 +20,8 @@ const Plan = {
   payHidden() { const f = window.CEOP_CONFIG && CEOP_CONFIG.FEATURES; return !!(f && f.payment === false); },
   isFree(now = new Date()) { return this.payHidden() || (!this.PAY_OPEN && now < new Date(this.FREE_UNTIL)); },
   FEATURES: {
-    ai: ['말 한마디로 일정 · 고객 기록 정리', '명함 읽기 · 고객별 문자 초안', '아침 브리핑'],
+    ai: ['명함 읽기 · 한 달 300장 (무료는 10장)', '고객별 AI 문자 초안 (무료는 기본 초안)'],
+    free: ['말 한마디로 일정 · 고객 기록 정리', '아침 브리핑', '일정 · 고객 · 도구 22개 · 본사 기능'],
   },
 
   /** 지금 상태 { plan, active, ai, until, daysLeft } — 서버 planState 와 같은 규칙

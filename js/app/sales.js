@@ -618,7 +618,10 @@ const Sales = (() => {
         if (!cards.length) { err.textContent = '명함을 찾지 못했어요. 밝은 곳에서 명함만 크게 찍어 주세요.'; return; }
         if (cards.length === 1) addCustomer(cards[0], cards[0].unsure);
         else manyCards(cards);
-      } catch (e2) { err.textContent = e2.message; }
+      } catch (e2) {
+        err.textContent = e2.message;
+        if (e2.code === 'ai_paid' && typeof Plan !== 'undefined' && !Plan.payHidden()) err.insertAdjacentHTML('beforeend', ` <a href="${esc(Plan.payUrl())}">AI 비서 보기</a>`);
+      }
     };
     m.querySelector('form').onsubmit = e => {
       e.preventDefault();
@@ -726,7 +729,9 @@ const Sales = (() => {
     const t = tpl(), p = Store.profile() || {}, rep = { name: p.name || '', phone: p.ceoPhone || '' };
     const ad = purpose === 'ad', ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     const local = x => MsgDraft.draft({ today: today(), name: x.c.name, honor: T.word(t, 'honor'), visit: T.word(t, 'visit'), reason: x.reason, lastNote: lastNote(x.c), purpose, request, rep });
-    const useAi = !preset && feat('aiDraft') && DB.live() ? await aiConsent('메시지 초안') : false;
+    // AI 초안은 AI 비서(결제 · 체험 · 출시 무료 기간)만 — 아니면 폰 안 기본 초안 (2026-12-10). 서버도 같은 규칙으로 막음
+    const aiOk = typeof Plan === 'undefined' || Plan.can('ai');
+    const useAi = !preset && aiOk && feat('aiDraft') && DB.live() ? await aiConsent('메시지 초안') : false;
     let m = modal('<h2>글 만드는 중…</h2><p class="sp-muted">기록을 읽고 사람마다 다른 글을 쓰고 있어요</p>');
     const ai = useAi ? await aiDrafts(items, purpose, request) : null;
     const texts = items.map(x => { if (preset && preset[x.c.id]) return preset[x.c.id]; const a = ai && ai[x.c.id]; return a ? (ad ? MsgDraft.adWrap(a, rep) : a) : local(x); });
@@ -734,7 +739,7 @@ const Sales = (() => {
     const show = () => {
       if (i >= items.length) { closeModal(); render(); return toast(sent ? `${sent}명에게 보냈어요 · 고객 카드에 기록했어요` : '보낸 메시지가 없어요'); }
       const x = items[i], why = x.reason ? (x.reason.kind === 'birthday' ? '생일' : x.reason.task || '') : '';
-      m = modal(`<div class="sp-sendhead"><b>${i + 1} / ${items.length}</b><span>${preset ? '준비된 글' : ai ? 'AI 초안' : '초안'}${ad ? ' · 광고' : ''}</span></div>
+      m = modal(`<div class="sp-sendhead"><b>${i + 1} / ${items.length}</b><span>${preset ? '준비된 글' : ai ? 'AI 초안' : !aiOk && feat('aiDraft') ? '기본 초안 · AI 초안은 AI 비서' : '초안'}${ad ? ' · 광고' : ''}</span></div>
         <h2>${esc(x.c.name)} <small class="sp-muted">${esc(x.c.stage)}${why ? ' · ' + esc(why) : ''}</small></h2>
         <textarea class="sp-msgbox" rows="9">${esc(texts[i])}</textarea>
         <p class="sp-muted small">고쳐서 보내도 돼요. 금액 · 조건 같은 숫자는 직접 확인해 넣어 주세요.</p>

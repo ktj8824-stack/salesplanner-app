@@ -234,7 +234,7 @@ const PackUI = (() => {
   /** 도구 고르기 창 맨 위 'AI 비서 · 유료' 줄 (2026-12-10: 유료는 AI 비서 하나). 켜고 끄는 게 아니라 요금제로 열려요 */
   function aiRow() {
     const PL = window.Plan;
-    let st = 'AI 비서 포함 요금제에서 쓸 수 있어요', cls = '';
+    let st = 'AI 비서 요금제에서 쓸 수 있어요', cls = '';
     try {
       if (PL && PL.state) {
         const s = PL.state();
@@ -243,9 +243,9 @@ const PackUI = (() => {
         else if (!(PL.payHidden && PL.payHidden()) && PL.payUrl) st += ` · <a href="${esc(PL.payUrl())}">요금제 보기</a>`;
       }
     } catch { /* 요금 정보를 못 읽으면 기본 안내 */ }
-    const price = (PL && PL.PRICES && PL.PRICES.aiAddon) || 9900;   // plan.js 가 없는 화면(customers.html)도 같은 값
+    const price = (PL && PL.PRICES && PL.PRICES.aiAddon) || 4900;   // plan.js 가 없는 화면(customers.html)도 같은 값
     return `<div class="pk-ai ${cls}"><b>AI 비서</b> <em class="pk-paid">유료</em> <span class="pk-price">월 ${won(price)}원 <small>부가세 포함</small></span>
-      <small>말 한마디로 일정 · 고객 기록 정리 · 명함 읽기 · 고객별 문자 초안 · 아침 브리핑</small>
+      <small>명함 읽기 한 달 300장 (무료는 10장) · 고객별 AI 문자 초안 · 말 한마디 · 아침 브리핑은 누구나 무료</small>
       <small class="pk-aist">${st.includes('<a ') ? st : esc(st)}</small></div>`;
   }
 

@@ -78,7 +78,7 @@ const Store = {
   /** 데모 전용: 회사 구독 정보 바꾸기 */
   demoSetCompany(patch) { this.data.company = { ...this.company(), ...patch }; this._saveDemo(); },
 
-  /** 결제 (AI 비서 1명당 월 9,900원): action 'pay_quote' | 'pay_prepare' | 'pay_confirm'. 데모에서는 서버 없이 바로 반영 (계산은 Plan.quote — 서버와 같은 규칙) */
+  /** 결제 (AI 비서 1명당 월 4,900원): action 'pay_quote' | 'pay_prepare' | 'pay_confirm'. 데모에서는 서버 없이 바로 반영 (계산은 Plan.quote — 서버와 같은 규칙) */
   async billing(action, payload = {}) {
     if (this.mode === 'supabase') {
       const r = await this._account({ action, ...payload });

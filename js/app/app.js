@@ -800,12 +800,7 @@ const App = {
   },
 
   openAI() {
-    if (!Plan.can('ai')) {
-      const m = this.modal(`<div class="ai"><div class="ai-head"><span class="ico">${Icon.svg('mic', 20)}</span><div><h3>AI 비서</h3><p>지금 요금제: ${U.esc(Plan.NAMES[Plan.state().plan])}</p></div><button class="sq" data-close aria-label="닫기">${Icon.svg('x', 18)}</button></div>
-        <p style="margin:4px 0 12px;font-size:1.05em">AI 비서는 <b>월 ${Plan.won(Plan.PRICES.aiAddon)}</b>(부가세 포함)이에요. 말로 일정을 넣고 바꾸고 미룰 수 있어요. 다른 기능은 그대로 무료예요.</p>
-        <a class="btn primary" style="width:100%" href="${U.esc(Plan.payUrl())}">AI 비서 결제하기</a></div>`);
-      return m;
-    }
+    // 말 한마디는 폰 안 규칙 해석기라 누구나 무료 (2026-12-10). 유료 AI 비서는 명함 읽기 · AI 문자 초안
     const SR0 = window.SpeechRecognition || window.webkitSpeechRecognition;
     // 고음질 서버 받아쓰기(js/shared/voice-stt.js): 로그인한 실제 계정에서만 · 안 되면 기기 받아쓰기
     const cfg = window.CEOP_CONFIG || {};
