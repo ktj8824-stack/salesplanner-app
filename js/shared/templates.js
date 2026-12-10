@@ -579,9 +579,25 @@
   // 그래서 이름을 바꿔도 저장된 고객은 그대로이고, 본사와 팀원이 같은 고객을 다른 이름으로 봐도 섞이지 않아요.
   const EDITS = {};
   const EDIT_MAX = { stage: 20, field: 20, word: 10 };
+  /** 뺀 단계에 저장된 고객은 가까운 단계로 보여 줌: 더한 단계를 뺐으면 gone 표 · 원래 단계를 뺐으면 원래 순서에서 바로 앞(없으면 뒤) 남은 단계 */
+  function goneTo(id, e, s) {
+    const order = e.order; if (!order) return s;
+    for (let n = 0; n < 5 && !order.includes(s); n++) {
+      if (e.gone && e.gone[s]) { s = e.gone[s]; continue; }
+      const st = (BASE[id] || {}).stages || [], i = st.indexOf(s); if (i < 0) return s;   // 모르는 이름은 그대로
+      let hit = null;
+      for (let k = i - 1; k >= 0 && !hit; k--) if (order.includes(st[k])) hit = st[k];
+      for (let k = i + 1; k < st.length && !hit; k++) if (order.includes(st[k])) hit = st[k];
+      s = hit || order[0];
+    }
+    return s;
+  }
   function applyEdit(c, e) {
     if (!e) return c;
-    if (Array.isArray(e.order) && e.order.length === c.stages.length) c.stages = e.order.slice();   // 순서 먼저 (원래 이름으로 · cleanEdit 가 검사함)
+    if (Array.isArray(e.order) && e.order.length) {   // 순서 · 더한 단계 · 뺀 단계 (원래 이름으로 · cleanEdit 가 검사함)
+      c.stages = e.order.slice();
+      c.rules = (c.rules || []).filter(r => !r.stage || c.stages.includes(r.stage));   // 뺀 단계의 자동 규칙은 버림
+    }
     if (e.stages) {
       const m = s => e.stages[s] || s;
       c.stages = c.stages.map(m);
@@ -661,20 +677,25 @@
     /** 원래 템플릿 (바꾼 이름 없이) — 고치는 화면에서 '기본: …' 보여 줄 때 */
     original(id) { const t = BASE[id]; if (!t) throw new Error('없는 업종 템플릿: ' + id); return clone(t); },
     /** 저장된 원래 단계 이름 → 화면 이름 */
-    fromCanon(id, stage) { const e = EDITS[id]; return (e && e.stages && e.stages[stage]) || stage; },
+    fromCanon(id, stage) { const e = EDITS[id]; if (!e) return stage; const s = goneTo(id, e, stage); return (e.stages && e.stages[s]) || s; },
     /** 화면 이름 → 저장할 원래 단계 이름 */
     toCanon(id, stage) {
       const e = EDITS[id]; if (!e || !e.stages) return stage;
       const hit = Object.keys(e.stages).find(k => e.stages[k] === stage);
       return hit || stage;
     },
-    /** 단계 순서가 바꿀 수 있는 모양인가: 원래 단계를 한 번씩 다 쓰고, 성과 단계는 제자리, 앞 · 뒤 단계는 제 쪽에 그대로 */
+    /** 단계 목록(원래 이름 · 더한 단계는 만든 때 이름)이 쓸 수 있는 모양인가:
+     *  성과 단계는 꼭 있고, 원래 단계는 성과 단계 앞/뒤 제 쪽에 그대로 (더한 단계는 어디든) · 겹침 없음 · 개수는 validate 가 봄 */
     orderOk(id, order) {
-      const st = this.original(id).stages, w = st.indexOf(this.winStage(this.original(id)));
-      if (!Array.isArray(order) || order.length !== st.length || new Set(order).size !== st.length || !order.every(s => st.includes(s))) return false;
-      const same = (a, b) => a.every(x => b.includes(x));
-      return order[w] === st[w] && same(order.slice(0, w), st.slice(0, w)) && same(order.slice(w + 1), st.slice(w + 1));
+      if (!BASE[id] || !Array.isArray(order) || !order.length || order.length > 20) return false;
+      const st = BASE[id].stages, win = this.winStage(BASE[id]), w = st.indexOf(win), wi = order.indexOf(win);
+      if (wi < 0 || new Set(order).size !== order.length || order.some(s => typeof s !== 'string' || !s.trim())) return false;
+      return order.every((s, i) => { const b = st.indexOf(s); return b < 0 || b === w || (b < w) === (i < wi); });
     },
+    /** 이 edit 에서 저장 이름 s 인 고객이 보일 단계 (뺀 단계면 가까운 단계 · 원래 이름) */
+    landOn(id, e, s) { return e ? goneTo(id, e, s) : s; },
+    /** 단계 이름 정리 (꺾쇠 · 따옴표 빼고 20자) — 새 단계 만들 때 */
+    cleanName(v) { return String(v == null || typeof v === 'object' ? '' : v).replace(/[<>"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, EDIT_MAX.stage); },
     /** 코드에 적힌 원래 단계 이름('계약' 등)이 이 템플릿에서 뭐라고 불리는지 */
     st(t, stage) { return this.fromCanon(t && (t.base || t.id), stage); },
     /**
@@ -684,8 +705,16 @@
     cleanEdit(id, e) {
       const base = this.original(id), out = {}, errors = [];
       const tidy = (v, n) => String(v == null || typeof v === 'object' ? '' : v).replace(/[<>"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+      // 단계 목록: 모양이 맞고 원래와 다를 때만 (화면이 막아 둬서 잘못된 건 서버에서 온 것뿐 → 버림)
+      const ord = e && Array.isArray(e.order) ? e.order.map(x => tidy(x, EDIT_MAX.stage)) : null;
+      if (ord && this.orderOk(id, ord) && (ord.length !== base.stages.length || ord.some((s, i) => s !== base.stages[i]))) out.order = ord;
+      const seq = out.order || base.stages;
+      // 뺀 '더한 단계'에 있던 고객이 갈 곳 { 뺀 단계: 남은 단계 }
+      const gone = {};
+      Object.entries((e && e.gone && typeof e.gone === 'object') ? e.gone : {}).slice(0, 30).forEach(([k, v]) => { k = tidy(k, EDIT_MAX.stage); v = tidy(v, EDIT_MAX.stage); if (k && v && seq.includes(v) && !seq.includes(k) && !base.stages.includes(k)) gone[k] = v; });
+      if (out.order && Object.keys(gone).length) out.gone = gone;
       const st = {};
-      base.stages.forEach(s => { const v = tidy(e && e.stages && e.stages[s], EDIT_MAX.stage); if (v && v !== s) st[s] = v; });
+      seq.forEach(s => { const v = tidy(e && e.stages && e.stages[s], EDIT_MAX.stage); if (v && v !== s) st[s] = v; });
       if (Object.keys(st).length) out.stages = st;
       const fl = {};
       (base.fields || []).forEach(f => { const v = tidy(e && e.fields && e.fields[f.key], EDIT_MAX.field); if (v && v !== f.label) fl[f.key] = v; });
@@ -694,10 +723,7 @@
       const defWord = k => (k === 'noun' ? this.type(id).noun : this.word(base, k));
       ['noun', 'customer', 'visit'].forEach(k => { const v = tidy(e && e.words && e.words[k], EDIT_MAX.word); if (v && v !== defWord(k)) w[k] = v; });
       if (Object.keys(w).length) out.words = w;
-      // 순서: 모양이 맞고 원래와 다를 때만 (화면이 막아 둬서 잘못된 순서는 서버에서 온 것뿐 → 버림)
-      const ord = e && Array.isArray(e.order) ? e.order.map(x => String(x)) : null;
-      if (ord && this.orderOk(id, ord) && ord.some((s, i) => s !== base.stages[i])) out.order = ord;
-      const names = base.stages.map(s => st[s] || s);
+      const names = seq.map(s => st[s] || s);
       const dup = names.filter((n, i) => names.indexOf(n) !== i);
       if (dup.length) errors.push(`같은 이름의 단계가 있어요: ${[...new Set(dup)].join(', ')}`);
       const v = this.validate(applyEdit(clone(base), out));

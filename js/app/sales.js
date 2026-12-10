@@ -244,9 +244,9 @@ const Sales = (() => {
   }
   function wordsSheet() {
     const id = S().templateId; if (!id) return;
-    const lock = DB.locked(id), o = { lock, row: 'sp-field sp-wordrow' };
+    const lock = DB.locked(id), o = { lock, row: 'sp-field sp-wordrow', noun: customerWord(tpl()), unit: unitOf(tpl()), count: k => S().customers.filter(c => c.templateId === id && T.toCanon(id, c.stage) === k).length };
     const m = modal(`<h2>우리 말로 바꾸기</h2>
-      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어 · 순서를 쓰고 있어요. 바꾸려면 본사에 말해 주세요.' : '내 영업에서 쓰는 말과 순서로 바꿔요. 비워 두면 기본 이름을 써요. 바꿔도 저장된 고객 · 기록은 그대로예요.'}</p>
+      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어 · 순서를 쓰고 있어요. 바꾸려면 본사에 말해 주세요.' : '내 영업에서 쓰는 말 · 순서 · 단계로 바꿔요. 비워 두면 기본 이름을 써요. 바꿔도 저장된 고객 · 기록은 그대로예요.'}</p>
       <form class="sp-words">
         ${WordsForm.html(id, o)}
         <div class="sp-err" aria-live="polite"></div>

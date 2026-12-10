@@ -368,3 +368,11 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .wf-said { font-size: 12.5px; color: #7a5a1c; min-height: 16px; margin: 2px 0 0; }
 .wf-stage input:disabled, .wf-line input:disabled { background: #f6f6f6; color: #888; }
 .sp-flownote { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: #f3efe6; color: #7a5a1c; font-size: 13px; font-weight: 600; }
+.wf-rm { color: #a33; }
+.wf-badge.wf-new { background: #2f6f5e; }
+.wf-add { display: flex; gap: 6px; margin: 4px 0 2px; }
+.wf-add input { flex: 1; min-width: 0; min-height: 44px; border: 1px dashed #c9b27c; border-radius: 10px; padding: 0 12px; font: inherit; }
+.wf-addbtn, .wf-backbtn { min-height: 44px; border: 1px solid #b8913a; border-radius: 10px; background: #fff; color: #7a5a1c; font: inherit; font-weight: 600; padding: 0 12px; cursor: pointer; white-space: nowrap; }
+.wf-addbtn:disabled { opacity: .4; cursor: default; }
+.wf-back { font-size: 13px; color: #666; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 0; }
+.wf-backbtn { min-height: 36px; font-size: 13px; }
