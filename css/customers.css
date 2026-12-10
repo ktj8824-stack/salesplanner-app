@@ -298,3 +298,18 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .li-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .li-add { display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--slate); border-style: dashed; }
 .li-big img { width: 100%; max-height: 70vh; object-fit: contain; border-radius: 12px; background: #000; }
+
+/* ── 업종 서랍 (js/app/pack-ui.js · 2026-12-10) ── */
+.pk-drawer { margin-top: 6px; border-top: 2px solid var(--brass); padding-top: 4px; }
+.pk-label { font-size: 11px; letter-spacing: .08em; color: var(--brass); font-weight: 700; margin: 6px 0 0; }
+.pk-grid { display: grid; grid-template-columns: minmax(64px, 1.4fr) repeat(var(--n), minmax(30px, 1fr)); gap: 4px; align-items: center; margin: 6px 0 8px; font-size: 12px; }
+.pk-grid > b { text-align: center; font-weight: 600; color: var(--slate); font-size: 11.5px; }
+.pk-who { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-cell { min-height: 34px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-weight: 700; color: #2e8b57; }
+.pk-cell.on { background: #e9f6ee; border-color: #9fd3b2; }
+.pk-cell.gap { background: #fff1f0; border-color: #f2b8b5; }
+.pk-opt { border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px 8px; margin: 0 0 10px; }
+.pk-opt legend { font-weight: 700; padding: 0 4px; }
+.sp-chk.late small { color: #c0392b; font-weight: 600; }
+.sp-chk.soon small { color: var(--brass); font-weight: 600; }
+.pk-home .sp-actions { margin-top: 8px; }

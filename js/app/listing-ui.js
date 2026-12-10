@@ -106,6 +106,7 @@ const ListingUI = (() => {
       <div class="li-status" role="group" aria-label="상태">${Object.entries(STATUS).map(([k, v]) => `<button type="button" class="sp-chip ${l.status === k ? 'on' : ''}" data-li="status" data-id="${esc(l.id)}" data-v="${k}">${v}</button>`).join('')}</div>
       ${l.status === 'sold' ? `<p class="sp-muted">${l.soldAt ? md(l.soldAt) + ' 판매' : ''}${buyer ? ` · <button class="sp-link" data-li="cust" data-id="${esc(buyer.id)}">${esc(buyer.name)}님</button>` : ''}</p>` : ''}
       ${seller ? `<p class="sp-muted">내놓은 분 · <button class="sp-link" data-li="cust" data-id="${esc(seller.id)}">${esc(seller.name)}님</button></p>` : ''}
+      ${window.PackUI && l.status !== 'sold' ? PackUI.listingBtns(l) : ''}
       <section class="sp-sec"><h3>찾던 고객 <span class="sp-muted">${buyers.length}명</span></h3>
         ${l.status === 'sold' ? '<p class="sp-muted small">판매 완료된 매물이에요</p>' : buyers.length ? buyers.map(b => `<div class="li-buyer"><button class="sp-link" data-li="cust" data-id="${esc(b.id)}"><b>${esc(b.name)}</b></button><small>${esc((b.fields || {}).want || '')}</small>${smsBtn(b, l)}</div>`).join('')
           : `<p class="sp-muted small">지금은 조건이 맞는 고객이 없어요. 고객 카드에 '찾는 조건'을 적어 두면 여기에 떠요</p>`}
@@ -116,8 +117,9 @@ const ListingUI = (() => {
     m.querySelector('details form').onsubmit = e => {
       e.preventDefault();
       const v = read(e.target, l); if (!v.title) return;
+      const old = l.price;
       Object.assign(l, v);
-      K().act(async () => { await SalesStore.updateListing(l); open(l.id); });
+      K().act(async () => { await SalesStore.updateListing(l); open(l.id); if (window.PackUI && old != null && l.price != null && l.price < old) setTimeout(() => PackUI.priceDropped(l, old), 50); });
     };
   }
 

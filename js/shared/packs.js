@@ -1,0 +1,420 @@
+/* =========================================
+   세일즈플래너 — 업종 서랍 (2026-12-10)
+   업종을 고르면 그 업종에만 필요한 도구가 열려요. 앱은 하나 그대로, 업종마다 '서랍'만 다르게.
+   · 공통 뼈대(일정 · 고객 카드 · 알림) → 묶음 도구(care.js) → 업종 서랍(이 파일)
+   · 데이터는 고객 카드 fields 안 '__' 칸에 저장 (서버 표 바꾸지 않음)
+   · 화면 · 네트워크와 상관없는 순수 계산 → tests/packs-test.cjs. 화면은 js/app/pack-ui.js
+   · 숫자(보장 금액 · 금리 · 가격)는 지어내지 않아요. 영업사원이 넣은 값만 씀
+   ========================================= */
+(function (root) {
+  const DAY = 864e5;
+  const toDay = s => { const [y, m, d] = String(s).split('-').map(Number); return Date.UTC(y, m - 1, d) / DAY; };
+  const fromDay = n => new Date(n * DAY).toISOString().slice(0, 10);
+  const add = (s, n) => fromDay(toDay(s) + n);
+  const isYmd = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && fromDay(toDay(s)) === s;
+  const diff = (a, b) => toDay(a) - toDay(b);
+  const addMonths = (s, n) => { const [y, m, d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
+  const F = c => (c && c.fields) || {};
+  const plain = n => String(n || '').replace(/\s*님$/, '').replace(/\s*\(.*\)$/, '').trim();
+  const md = d => `${Number(String(d).slice(5, 7))}월 ${Number(String(d).slice(8, 10))}일`;
+  const won = n => Number(n || 0).toLocaleString('ko-KR');
+  const baseOf = t => (t && (t.base || t.id)) || '';
+  const sig = me => (me ? `${me}입니다. ` : '');
+
+  // ───────── 서랍 목록 ─────────
+  const DEFS = {
+    cover: { name: '가족 보장 빈칸 표', where: 'card' },
+    claimmsg: { name: '보험금 청구 서류 안내', where: 'card' },
+    explain: { name: '상담 설명 체크표', where: 'card' },
+    docs: { name: '서류 진행판', where: 'card' },
+    attend: { name: '이탈 신호', where: 'card' },
+    testdrive: { name: '시승 예약', where: 'card' },
+    swap: { name: '교체 시기 레이더', where: 'view' },
+    quote: { name: '견적 한 장', where: 'card' },
+    carecycle: { name: '관리 방문 주기', where: 'card' },
+    progress: { name: '공정 진행 · 사진', where: 'card' },
+    pricedrop: { name: '가격 내림 알림', where: 'listing' },
+    sheet: { name: '매물 한 장', where: 'listing' },
+    presale: { name: '청약 달력', where: 'view' },
+    quotehist: { name: '제안 · 견적 버전', where: 'card' },
+    adreport: { name: '월 성과 보고', where: 'card' },
+    opencheck: { name: '오픈 준비 체크표', where: 'card' },
+    reorder: { name: '지난 주문 다시 넣기', where: 'order' },
+    soldout: { name: '품절 · 대체 안내', where: 'home' },
+    samples: { name: '샘플 전달 기록', where: 'view' },
+    detail: { name: '디테일링 기록', where: 'card' },
+    shelf: { name: '매대 사진 기록', where: 'card' },
+    promo: { name: '행사 기간', where: 'card' },
+  };
+  const FEATURES = {
+    insurance: ['cover', 'claimmsg', 'explain'],
+    finance: ['docs'], card: ['docs'],
+    edu: ['attend'], fitness: ['attend'],
+    auto: ['testdrive', 'swap', 'quote'],
+    phone: ['quote'],
+    rental: ['carecycle'],
+    interior: ['progress'],
+    usedcar: ['docs', 'swap', 'pricedrop', 'sheet'],
+    realty: ['docs', 'pricedrop', 'sheet'],
+    presale: ['presale', 'pricedrop', 'sheet'],
+    'gen-listing': ['pricedrop', 'sheet'],
+    b2b: ['quotehist'], equipment: ['quotehist'], staffing: ['quotehist'], 'gen-b2b': ['quotehist'],
+    ad: ['quotehist', 'adreport'],
+    franchise: ['quotehist', 'opencheck'],
+    food: ['reorder', 'soldout'], goods: ['reorder', 'soldout'], 'gen-route': ['reorder', 'soldout'],
+    pharma: ['samples', 'detail'],
+    liquor: ['reorder', 'shelf', 'promo'],
+  };
+  /** 이 업종에 열린 서랍 */
+  const features = t => (t && Array.isArray(t.features) ? t.features : FEATURES[baseOf(t)] || []).filter(k => DEFS[k]);
+  const has = (t, k) => features(t).includes(k);
+
+  // ───────── 보험: 가족 보장 빈칸 표 ─────────
+  const COVER_DEFAULT = ['종신', '정기', '실손', '암', '연금', '운전자'];
+  /** 보장 종류 (업종 템플릿의 '가입 상품' 보기 · '기타' 뺌) */
+  function coverKinds(t) {
+    const f = ((t && t.fields) || []).find(x => x.key === 'products' && Array.isArray(x.options));
+    return (f ? f.options : COVER_DEFAULT).filter(x => x !== '기타');
+  }
+  /** 사람 목록: 본인 + 가족 칸 */
+  function coverPeople(c) {
+    return ['본인'].concat((F(c).__family || []).map(x => x.rel + (x.name ? ' · ' + x.name : ''))).slice(0, 8);
+  }
+  /** 칸 상태 { who: { 실손: true } }. 처음에는 '가입 상품' 칸과 가족 칸의 has 글자에서 채움 */
+  function coverGrid(t, c) {
+    const kinds = coverKinds(t), saved = F(c).__cover;
+    const g = {};
+    for (const who of coverPeople(c)) g[who] = {};
+    if (saved && typeof saved === 'object') {
+      for (const who of Object.keys(g)) for (const k of kinds) g[who][k] = !!(saved[who] && saved[who][k]);
+      return g;
+    }
+    for (const k of kinds) if (String(F(c).products || '').includes(k) || String(F(c).coverage || '').includes(k)) g['본인'][k] = true;
+    (F(c).__family || []).forEach(x => { const who = x.rel + (x.name ? ' · ' + x.name : ''); for (const k of kinds) if (typeof x.has === 'string' && x.has.includes(k)) g[who][k] = true; });
+    return g;
+  }
+  /** 빈칸: 핵심 보장(실손 · 암) 중 빈 것 먼저 → [{ who, missing:[...], core:[...] }] */
+  const CORE = ['실손', '암'];
+  function coverGaps(t, c) {
+    const g = coverGrid(t, c), kinds = coverKinds(t);
+    return Object.entries(g).map(([who, row]) => {
+      const missing = kinds.filter(k => !row[k]);
+      return { who, missing, core: missing.filter(k => CORE.includes(k)) };
+    }).filter(x => x.core.length);
+  }
+  function coverText(c, gaps, me) {
+    const n = plain(c.name);
+    const lines = gaps.slice(0, 3).map(x => `· ${x.who === '본인' ? n + '님' : x.who.split(' · ')[0]} — ${x.core.join(' · ')}`);
+    return `${n}님, 안녕하세요. ${sig(me)}가족분들 보장을 한 번 정리해 보니 비어 있는 곳이 보였어요.\n${lines.join('\n')}\n지금 당장 가입을 권하려는 건 아니고, 10분만 같이 보시면 좋겠어요. 편하신 시간 알려 주세요.`;
+  }
+
+  // ───────── 보험: 청구 서류 안내 ─────────
+  const CLAIM_DOCS = {
+    통원: ['보험금 청구서 (보험사 앱으로도 가능)', '진료비 영수증', '진료비 세부내역서', '처방전 (약제비 청구 시)'],
+    입원: ['보험금 청구서', '진료비 영수증 · 세부내역서', '입·퇴원 확인서 (진단명 포함)', '진단서 (진단비 청구 시)'],
+    수술: ['보험금 청구서', '진료비 영수증 · 세부내역서', '수술 확인서 (수술명 · 수술 코드)', '진단서 (진단비 청구 시)'],
+    진단: ['보험금 청구서', '진단서 (병명 · 진단 코드)', '조직검사 결과지 (암 진단 시)'],
+  };
+  function claimText(c, kind, me) {
+    const docs = CLAIM_DOCS[kind] || CLAIM_DOCS.통원;
+    return `${plain(c.name)}님, ${sig(me)}${kind} 보험금 청구에 필요한 서류 정리해 드려요.\n${docs.map(d => '· ' + d).join('\n')}\n병원 원무과에서 한 번에 떼실 수 있어요. 사진 찍어 보내 주시면 접수는 제가 도와드릴게요.\n(서류는 보험사 · 상품마다 조금 다를 수 있어요)`;
+  }
+
+  // ───────── 보험: 상담 설명 체크표 ─────────
+  const EXPLAIN = ['보장 내용과 보험료', '보장하지 않는 경우 (면책 · 감액 기간)', '중도 해지 시 돌려받는 돈이 적을 수 있음', '알릴 의무 (병력 · 직업)', '청약 철회 가능 기간', '상품 설명서 · 약관 전달'];
+  function explainState(c) {
+    const e = F(c).__explain || {};
+    const items = EXPLAIN.map((label, i) => ({ i, label, date: e[i] || null }));
+    return { items, done: items.filter(x => x.date).length, total: items.length };
+  }
+
+  // ───────── 서류 진행판 (금융 · 카드 · 중고차 · 부동산) ─────────
+  const DOC_SETS = {
+    finance: {
+      신용: ['신분증', '재직증명서', '원천징수영수증 (또는 소득금액증명)', '건강보험 자격득실 확인서'],
+      담보: ['신분증', '등기부등본', '소득 증빙', '주민등록등본', '인감증명서'],
+      전세: ['신분증', '전세 계약서 사본', '계약금 영수증', '재직 · 소득 증빙', '주민등록등본'],
+      사업자: ['신분증', '사업자등록증', '부가세 과세표준증명', '소득금액증명', '재무제표 (법인)'],
+      카드: ['신분증', '소득 증빙'],
+      _: ['신분증', '소득 증빙', '주민등록등본'],
+    },
+    card: { _: ['신분증', '소득 증빙 (필요 시)', '결제 계좌'] },
+    usedcar: { _: ['성능 · 상태 점검 기록부', '자동차 등록증', '매매 계약서', '이전 등록 신청 (구청 · 대행)', '보험 가입 (출고 전)', '할부 · 리스 서류 (해당 시)'] },
+    realty: { _: ['등기부등본 확인', '건축물대장 확인', '신분증 · 도장', '계약금 입금', '확정일자 · 전입 안내'] },
+  };
+  function docList(t, c) {
+    const set = DOC_SETS[baseOf(t)] || DOC_SETS.finance;
+    const prod = F(c).product;
+    return (set[prod] || set._ || []).slice();
+  }
+  function docState(t, c) {
+    const got = F(c).__docs || {};
+    const items = docList(t, c).map(label => ({ label, date: got[label] || null }));
+    return { items, done: items.filter(x => x.date).length, missing: items.filter(x => !x.date).map(x => x.label) };
+  }
+  function docText(c, missing, me) {
+    return `${plain(c.name)}님, ${sig(me)}진행에 아직 필요한 서류만 정리해 드려요.\n${missing.map(d => '· ' + d).join('\n')}\n사진으로 보내 주셔도 돼요. 받는 대로 바로 진행할게요.`;
+  }
+
+  // ───────── 교육 · 헬스: 이탈 신호 ─────────
+  /** 출석 기록 (활동 body.attend) → { last, n, avgGap, days, risk, level } */
+  function attendStats(c, acts, today) {
+    const ds = [...new Set((acts || []).filter(a => a.customerId === c.id && a.body && a.body.attend).map(a => a.date))].filter(isYmd).sort();
+    if (!ds.length) return { last: null, n: 0, avgGap: null, days: null, risk: false, level: 'none' };
+    const last = ds[ds.length - 1], days = diff(today, last);
+    const gaps = ds.slice(1).map((d, i) => diff(d, ds[i]));
+    const avgGap = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length * 10) / 10 : null;
+    const limit = Math.max(10, avgGap ? Math.round(avgGap * 2.5) : 14);
+    const risk = days >= limit;
+    return { last, n: ds.length, avgGap, days, risk, level: risk ? 'risk' : days >= limit / 2 ? 'watch' : 'ok' };
+  }
+  function attendRisk(customers, acts, today) {
+    return customers.map(c => ({ c, s: attendStats(c, acts, today) })).filter(x => x.s.risk).sort((a, b) => b.s.days - a.s.days);
+  }
+
+  // ───────── 자동차: 시승 ─────────
+  function testDriveText(c, td, me) {
+    return `${plain(c.name)}님, ${sig(me)}시승 예약 확인드려요.\n· ${md(td.date)} ${td.time}${td.model ? '\n· 차종: ' + td.model : ''}${td.place ? '\n· 장소: ' + td.place : ''}\n운전면허증 꼭 챙겨 주세요. 시간 바뀌면 편하게 연락 주세요.`;
+  }
+
+  // ───────── 자동차 · 중고차: 교체 시기 레이더 ─────────
+  /** 산 날: __winAt → 출고 단계 기록 → 출고 예정일(지났으면) */
+  function boughtAt(t, c, today) {
+    const f = F(c);
+    if (isYmd(f.__boughtAt)) return f.__boughtAt;
+    if (isYmd(f.__winAt)) return f.__winAt;
+    if (isYmd(f.delivery) && f.delivery <= today) return f.delivery;
+    return null;
+  }
+  /** 앞으로 window일 안(지난 30일 포함)에 '차 바꿀 때' 신호가 있는 고객 → [{ c, date, why, kind }] */
+  function swapRadar(t, customers, today, window) {
+    const W = window || 60, out = [];
+    for (const c of customers) {
+      const f = F(c), hits = [];
+      const b = boughtAt(t, c, today);
+      if (b) for (const y of [3, 4, 5, 7]) { const d = addMonths(b, y * 12); const k = diff(d, today); if (k >= -30 && k <= W) hits.push({ date: d, why: `산 지 ${y}년`, kind: 'year' }); }
+      if (isYmd(f.__loanEnd)) { const k = diff(f.__loanEnd, today); if (k >= -30 && k <= W) hits.push({ date: f.__loanEnd, why: `${/리스|렌트/.test(f.payment || '') ? f.payment : '할부'} 끝`, kind: 'loan' }); }
+      else if (b && /할부|리스|렌트/.test(f.payment || '')) { const mo = Number(f.__loanMonths) || 36; const d = addMonths(b, mo); const k = diff(d, today); if (k >= -30 && k <= W) hits.push({ date: d, why: `${f.payment} ${mo}개월 끝`, kind: 'loan' }); }
+      const ins = f.insurance || f.__insEnd;
+      if (isYmd(ins)) { const k = diff(ins, today); if (k >= -7 && k <= Math.min(W, 45)) hits.push({ date: ins, why: '보험 만기', kind: 'ins' }); }
+      if (hits.length) { hits.sort((a, b2) => (a.date < b2.date ? -1 : 1)); out.push({ c, date: hits[0].date, why: hits.map(h => h.why).join(' · '), kinds: hits.map(h => h.kind) }); }
+    }
+    return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+  function swapText(c, why, me) {
+    return `${plain(c.name)}님, 안녕하세요. ${sig(me)}타시는 차가 벌써 ${why.split(' · ')[0]}이 됐네요. 요즘 차 상태는 괜찮으세요?\n바꾸실 생각이 조금이라도 있으시면 지금 차 시세와 새 차 조건을 한 장으로 정리해 드릴게요. 부담 없이 말씀 주세요.`;
+  }
+
+  // ───────── 견적 한 장 (자동차 · 휴대폰) ─────────
+  /** opts: [{ name, price, monthly, note }] — 금액은 영업사원이 넣은 그대로 */
+  function quoteText(c, opts, me) {
+    const L = opts.filter(o => o && o.name).slice(0, 3).map((o, i) => `${['①', '②', '③'][i]} ${o.name}${o.price ? ` · ${won(o.price)}만 원` : ''}${o.monthly ? ` · 월 ${won(o.monthly)}원` : ''}${o.note ? `\n   ${o.note}` : ''}`);
+    return `${plain(c.name)}님, ${sig(me)}말씀 나눈 조건으로 견적 정리해 드려요.\n${L.join('\n')}\n금액은 오늘 기준이고 프로모션 · 재고에 따라 바뀔 수 있어요. 궁금한 건 편하게 물어봐 주세요.`;
+  }
+
+  // ───────── 렌탈: 관리 방문 주기 ─────────
+  const CARE_CYCLE = [1, 2, 3, 4, 6, 12];
+  function careNext(c) {
+    const f = F(c), m = Number(f.__careCycle) || 0;
+    if (!m) return null;
+    const from = isYmd(f.__careLast) ? f.__careLast : isYmd(f.__winAt) ? f.__winAt : null;
+    return from ? addMonths(from, m) : null;
+  }
+  function careDue(customers, today, ahead) {
+    return customers.map(c => ({ c, date: careNext(c) })).filter(x => x.date && diff(x.date, today) <= (ahead == null ? 7 : ahead)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
+  // ───────── 인테리어: 공정 진행 ─────────
+  const PROGRESS = ['철거', '설비 · 전기', '목공', '타일 · 욕실', '도장 · 도배', '바닥', '가구 · 조명', '청소 · 마감'];
+  function progressState(c) {
+    const p = F(c).__progress || {};
+    const steps = PROGRESS.map((label, i) => ({ i, label, date: p[i] || null }));
+    const done = steps.filter(s => s.date).length;
+    return { steps, done, now: steps.find(s => !s.date) || null, pct: Math.round(done * 100 / steps.length) };
+  }
+  function progressText(c, st, me) {
+    const doneL = st.steps.filter(s => s.date).map(s => s.label);
+    return `${plain(c.name)}님, ${sig(me)}오늘 공사 진행 알려 드려요.\n· 끝남: ${doneL.length ? doneL.join(', ') : '아직 없음'}\n· 지금: ${st.now ? st.now.label : '마감까지 끝났어요'}\n전체 ${st.pct}% 진행됐어요. 현장 사진은 따로 보내 드릴게요.`;
+  }
+
+  // ───────── 매물: 가격 내림 · 한 장 ─────────
+  function dropText(c, l, oldPrice, noun, me) {
+    const n = plain(c.name);
+    return `${n}님, ${sig(me)}보셨던 조건에 맞는 ${noun || '매물'} 가격이 내려갔어요.\n${l.title}: ${won(oldPrice)}만 원 → ${won(l.price)}만 원 (${won(oldPrice - l.price)}만 원 ↓)\n다른 분 문의도 있어서 먼저 알려 드려요. 보러 오실래요?`;
+  }
+  function sheetText(l, line, me, photo) {
+    return `[${l.title}]\n${line}${photo ? '\n사진: ' + photo : ''}\n${me ? '문의: ' + me : ''}`.trim();
+  }
+
+  // ───────── 분양: 청약 달력 ─────────
+  const PRESALE = [['sub', '청약일'], ['win', '당첨 발표'], ['sign', '계약일'], ['mid', '중도금']];
+  /** 앞으로 days일 안의 날짜 → [{ c, key, label, date }] */
+  function presaleDates(customers, today, days) {
+    const out = [];
+    for (const c of customers) { const p = F(c).__presale || {}; for (const [k, label] of PRESALE) if (isYmd(p[k]) && diff(p[k], today) >= -1 && diff(p[k], today) <= (days || 60)) out.push({ c, key: k, label, date: p[k] }); }
+    return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+  function presaleText(c, label, date, me) {
+    return `${plain(c.name)}님, ${sig(me)}내일(${md(date)})이 ${label}이에요. 준비하실 것 있으면 미리 챙겨 드릴게요.`;
+  }
+
+  // ───────── 기업: 제안 · 견적 버전 ─────────
+  /** __quotes: [{ v, amount, date, note }] → { list, first, last, cut, cutPct } */
+  function quoteHist(c) {
+    const q = (F(c).__quotes || []).filter(x => x && Number(x.amount) > 0);
+    if (!q.length) return { list: [], first: null, last: null, cut: 0, cutPct: 0 };
+    const first = q[0], last = q[q.length - 1], cut = Number(first.amount) - Number(last.amount);
+    return { list: q, first, last, cut, cutPct: first.amount ? Math.round(cut * 1000 / first.amount) / 10 : 0 };
+  }
+
+  // ───────── 광고 대행: 월 성과 보고 ─────────
+  /** 보고일: 매달 __reportDay일 (없으면 1일). 이번 달 보고했으면 다음 달 */
+  function reportDue(c, today) {
+    const f = F(c), day = Math.min(28, Math.max(1, Number(f.__reportDay) || 1)), m = today.slice(0, 7);
+    const thisDue = `${m}-${String(day).padStart(2, '0')}`;
+    const sent = isYmd(f.__reportAt) && f.__reportAt.slice(0, 7) === m;
+    const date = sent ? addMonths(thisDue, 1) : thisDue;
+    return { date, sent, late: !sent && today > thisDue, soon: !sent && diff(thisDue, today) <= 3 };
+  }
+  function adReportText(c, n, month) {
+    const pct = (a, b) => (Number(a) && Number(b) ? Math.round(Number(b) * 1000 / Number(a)) / 10 : null);
+    const ctr = pct(n.imp, n.click), cvr = pct(n.click, n.conv), cpa = Number(n.cost) && Number(n.conv) ? Math.round(Number(n.cost) / Number(n.conv)) : null;
+    const L = [`[${plain(c.name)} · ${month} 성과 보고]`];
+    if (n.imp) L.push(`· 노출 ${won(n.imp)}회`);
+    if (n.click) L.push(`· 클릭 ${won(n.click)}회${ctr != null ? ` (클릭률 ${ctr}%)` : ''}`);
+    if (n.conv) L.push(`· 전환 ${won(n.conv)}건${cvr != null ? ` (전환율 ${cvr}%)` : ''}`);
+    if (n.cost) L.push(`· 광고비 ${won(n.cost)}원${cpa != null ? ` · 전환당 ${won(cpa)}원` : ''}`);
+    if (n.note) L.push(`· 다음 달: ${n.note}`);
+    return L.join('\n');
+  }
+
+  // ───────── 프랜차이즈: 오픈 준비 체크표 ─────────
+  const OPEN = [[-60, '상권 · 점포 계약'], [-45, '인테리어 착공'], [-30, '점주 교육'], [-21, '직원 채용'], [-14, '첫 발주 · 집기 입고'], [-7, '오픈 홍보 시작'], [-3, '시식 · 리허설'], [-1, '최종 점검']];
+  function openState(c, today) {
+    const f = F(c), at = isYmd(f.openAt) ? f.openAt : null, done = f.__open || {};
+    if (!at) return { at: null, steps: [], late: [], done: 0 };
+    const steps = OPEN.map(([d, label], i) => { const due = add(at, d), date = done[i] || null; return { i, label, due, date, state: date ? 'done' : today > due ? 'late' : diff(due, today) <= 3 ? 'soon' : 'later' }; });
+    return { at, steps, late: steps.filter(s => s.state === 'late'), done: steps.filter(s => s.date).length, dLeft: diff(at, today) };
+  }
+
+  // ───────── 순회: 지난 주문 · 품절 ─────────
+  function lastOrder(acts, c) {
+    const a = (acts || []).filter(x => x.customerId === c.id && x.kind === 'visit' && x.body && x.body.order && x.body.order.items).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
+    return a ? { date: a.date, items: String(a.body.order.items), total: a.body.order.total || null } : null;
+  }
+  /** "양파 2박스 · 대파 1단" → 주문 붙여넣기 글 */
+  const reorderText = o => String(o.items).split(/\s*·\s*/).filter(Boolean).join('\n');
+  const norm = s => String(s || '').replace(/\s+/g, '').replace(/\(.*?\)/g, '').toLowerCase();
+  /** 이 품목을 받는 거래처: 단가표 · 주요 품목 · 지난 주문에 이름이 있으면 */
+  function whoBuys(item, customers, acts) {
+    const k = norm(item); if (k.length < 1) return [];
+    return customers.filter(c => {
+      const f = F(c);
+      if (Object.keys(f.__prices || {}).some(p => norm(p).includes(k))) return true;
+      if (norm(f.items).includes(k)) return true;
+      return (acts || []).some(a => a.customerId === c.id && a.body && a.body.order && norm(a.body.order.items).includes(k));
+    });
+  }
+  function soldoutText(c, item, alt, until, me) {
+    const who = F(c).owner || '사장님';
+    return `${who}, ${sig(me)}${item} 물량이 ${until ? md(until) + '까지 ' : ''}부족해요. 미리 말씀드려요.\n${alt ? `대신 ${alt}로 맞춰 드릴 수 있어요. 괜찮으실지 답 주시면 바로 챙길게요.` : '들어오는 대로 바로 연락드릴게요.'}`;
+  }
+  /** 주문 마감까지 남은 분 (마감 'HH:MM', 지금 Date) */
+  function cutLeft(cut, now) {
+    if (!/^\d{1,2}:\d{2}$/.test(String(cut || ''))) return null;
+    const [h, m] = cut.split(':').map(Number);
+    return h * 60 + m - (now.getHours() * 60 + now.getMinutes());
+  }
+
+  // ───────── 제약: 샘플 · 디테일링 ─────────
+  /** 받은 샘플(재고 기록) - 전달 기록 → 품목별 남은 수 */
+  function sampleStock(stock, acts) {
+    const got = {}, given = {};
+    for (const s of stock || []) got[s.item] = (got[s.item] || 0) + (Number(s.qty) || 0);
+    for (const a of acts || []) if (a.body && a.body.sample) given[a.body.sample.item] = (given[a.body.sample.item] || 0) + (Number(a.body.sample.qty) || 0);
+    return [...new Set(Object.keys(got).concat(Object.keys(given)))].map(item => ({ item, got: got[item] || 0, given: given[item] || 0, left: (got[item] || 0) - (given[item] || 0), known: item in got }))
+      .sort((a, b) => a.item.localeCompare(b.item));
+  }
+  function sampleLog(acts, c) {
+    return (acts || []).filter(a => (!c || a.customerId === c.id) && a.body && a.body.sample).sort((a, b) => (a.date < b.date ? 1 : -1));
+  }
+  function detailLog(acts, c) {
+    return (acts || []).filter(a => a.customerId === c.id && a.body && a.body.detail).sort((a, b) => (a.date < b.date ? 1 : -1));
+  }
+
+  // ───────── 주류: 행사 기간 ─────────
+  function promoAlerts(customers, today, ahead) {
+    return customers.map(c => ({ c, p: F(c).__promo })).filter(x => x.p && isYmd(x.p.until) && diff(x.p.until, today) >= 0 && diff(x.p.until, today) <= (ahead == null ? 3 : ahead))
+      .sort((a, b) => (a.p.until < b.p.until ? -1 : 1));
+  }
+
+  // ───────── 예시 데이터 (Samples.build 가 부름) ─────────
+  /** 예시 고객에 서랍 데이터 넣기. customers: 예시 고객(key 순서), A(n): 오늘 ± n 일 */
+  function seed(t, customers, activities, A) {
+    const b = baseOf(t), C = i => customers[i] && customers[i].fields, act = (i, kind, ago, body) => customers[i] && activities.push({ key: customers[i].key, kind, date: A(ago), body });
+    if (!customers.length) return;
+    if (b === 'insurance') {
+      if (C(1)) C(1).__family = [{ rel: '아내', name: '', has: '실손 · 암' }, { rel: '아들', name: '중2', has: false }];
+      if (C(6)) C(6).__family = [{ rel: '남편', name: '', has: '종신' }, { rel: '딸', name: '초5', has: '실손' }];
+      if (C(4)) C(4).__explain = { 0: A(-10), 1: A(-10), 3: A(-10) };
+    }
+    if (b === 'finance' && C(2)) C(2).__docs = { 신분증: A(-3), 등기부등본: A(-2) };
+    if (b === 'edu' || b === 'fitness') {
+      [[4, [-30, -27, -23, -20, -16]], [5, [-12, -9, -5, -2]], [9, [-40, -33, -26, -19]]].forEach(([i, ds]) => ds.forEach(d => act(i, 'memo', d, { pk: 1, text: '출석', attend: 1 })));
+    }
+    if (b === 'auto') {
+      if (C(6)) Object.assign(C(6), { __boughtAt: A(-3 * 365 + 20), payment: '할부' });
+      if (C(9)) Object.assign(C(9), { __boughtAt: A(-4 * 365 - 10) });
+      if (C(5)) Object.assign(C(5), { __boughtAt: A(-34 * 30), payment: '리스', __loanMonths: 36 });
+      if (C(2)) C(2).__quoteOpts = [{ name: '세단 2.5 프리미엄', price: 3850, monthly: 620000, note: '36개월 할부 · 선수금 30%' }, { name: '세단 하이브리드', price: 4210, monthly: 680000, note: '보조 혜택 확인 필요' }];
+    }
+    if (b === 'usedcar') {
+      if (C(6)) Object.assign(C(6), { __boughtAt: A(-3 * 365 + 15) });
+      if (C(4)) C(4).__docs = { '성능 · 상태 점검 기록부': A(-2), '자동차 등록증': A(-2) };
+    }
+    if (b === 'rental') {
+      [[4, 2, -58], [6, 3, -85], [9, 4, -20]].forEach(([i, m, last]) => { if (C(i)) Object.assign(C(i), { __careCycle: m, __careLast: A(last) }); });
+    }
+    if (b === 'interior' && C(4)) C(4).__progress = { 0: A(-6), 1: A(-3) };
+    if (b === 'presale') {
+      if (C(4)) C(4).__presale = { sub: A(1), win: A(8), sign: A(20) };
+      if (C(9)) C(9).__presale = { sign: A(3), mid: A(45) };
+    }
+    if (t.type === 'b2b') {
+      if (C(3)) C(3).__quotes = [{ v: 1, amount: 4200, date: A(-20), note: '1차 제안' }, { v: 2, amount: 3900, date: A(-9), note: '구성 줄임' }, { v: 3, amount: 3750, date: A(-2), note: '최종 협의안' }];
+      if (C(2)) C(2).__quotes = [{ v: 1, amount: 2800, date: A(-6), note: '1차 제안' }];
+    }
+    if (b === 'ad') { [4, 5].forEach(i => { if (C(i)) C(i).__reportDay = Number(A(2).slice(8)); }); }
+    if (b === 'franchise' && C(4)) Object.assign(C(4), { openAt: A(12), __open: { 0: A(-50), 1: A(-30) } });
+    if (b === 'pharma') {
+      act(0, 'memo', -14, { pk: 1, text: '샘플 전달', sample: { item: '소염진통 패치', qty: 5, to: '원장님' } });
+      act(1, 'memo', -7, { pk: 1, text: '샘플 전달', sample: { item: '위장약 정', qty: 3, to: '원장님' } });
+      act(0, 'memo', -14, { pk: 1, text: '디테일링 · 소염진통 패치', detail: { product: '소염진통 패치', point: '1일 1회 · 기존 대비 피부 자극 적음', reaction: 'good' } });
+      act(2, 'memo', -9, { pk: 1, text: '디테일링 · 위장약', detail: { product: '위장약 정', point: '식후 복용 · 다른 약과 같이 써도 됨', reaction: 'hold' } });
+    }
+    if (b === 'liquor') {
+      if (C(0)) C(0).__promo = { name: '봄 신제품 1+1', until: A(2) };
+      if (C(2)) C(2).__promo = { name: '생맥주 서버 지원', until: A(20) };
+    }
+  }
+
+  const Packs = {
+    DEFS, FEATURES, features, has,
+    COVER_DEFAULT, coverKinds, coverPeople, coverGrid, coverGaps, coverText,
+    CLAIM_DOCS, claimText, EXPLAIN, explainState,
+    DOC_SETS, docList, docState, docText,
+    attendStats, attendRisk,
+    testDriveText, boughtAt, swapRadar, swapText, quoteText,
+    CARE_CYCLE, careNext, careDue,
+    PROGRESS, progressState, progressText,
+    dropText, sheetText,
+    PRESALE, presaleDates, presaleText,
+    quoteHist, reportDue, adReportText, OPEN, openState,
+    lastOrder, reorderText, whoBuys, soldoutText, cutLeft,
+    sampleStock, sampleLog, detailLog, promoAlerts,
+    seed,
+    _d: { add, addMonths, diff, isYmd, md },
+  };
+  if (typeof module !== 'undefined') module.exports = Packs;
+  else root.Packs = Packs;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -57,7 +57,7 @@
     const seen = new Set(), out = [];
     for (const a of actsOf(acts, c)) {
       const b = a.body || {};
-      if (b.message || b.todo) continue;
+      if (b.message || b.todo || b.pk) continue;   // pk: 업종 서랍이 남긴 기록 (출석 · 샘플 · 사진 …)
       let txt = a.kind === 'memo' ? b.text : a.kind === 'call' ? b.text : b.meeting ? b.meeting.text : '';
       txt = String(txt || '').replace(/\s+/g, ' ').trim();
       if (!txt || txt === '메시지 보냄' || seen.has(txt)) continue;

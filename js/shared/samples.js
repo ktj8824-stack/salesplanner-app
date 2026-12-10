@@ -315,6 +315,9 @@ const Samples = (() => {
     const c2 = customers[type === 'route' ? 5 : 4];
     schedules.push({ title: `${c2.name} ${word}`, category: 'external', date: A(1), start: '10:30', end: '11:30', location: c2.address || '', mode: 'car', travelMin: 25, bufferMin: 10,
       visibility: 'normal', status: 'scheduled', briefing: { customerKey: c2.key, who: c2.name, purpose: `${c2.stage} 단계 ${word}`, sample: 1 } });
+    // 업종 서랍 예시 (교체 시기 · 출석 · 견적 버전 …) — js/shared/packs.js (2026-12-10)
+    const P = typeof Packs !== 'undefined' ? Packs : (typeof require === 'function' ? (() => { try { return require('./packs.js'); } catch { return null; } })() : null);
+    if (P && P.seed) P.seed(t, customers, activities, A);
     // 이 업종에 없는 칸은 빼요 (직접 만든 업종이 다른 업종 예시를 빌려 쓸 때)
     const keys = new Set(t.fields.map(f => f.key));
     for (const c of customers) for (const k of Object.keys(c.fields)) if (!k.startsWith('__') && !keys.has(k)) delete c.fields[k];

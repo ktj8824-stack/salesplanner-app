@@ -47,10 +47,12 @@ const CareUI = (() => {
     // 매물 중개 (중고차 · 부동산 · 분양): '매물' 보기를 두 번째에 (2026-12-08)
     const lc = T.listing && T.listing(tpl());
     if (lc && window.ListingUI) v.splice(1, 0, ['listing', lc.noun === '차' ? '매물 (차)' : lc.noun === '매물' ? '매물' : '매물 (' + lc.noun + ')']);
+    if (window.PackUI) v.push(...PackUI.views());   // 업종 서랍 보기 (교체 시기 · 청약 달력 …)
     return v;
   }
   function view(name) {
     try {
+      if (String(name).startsWith('pk-') && window.PackUI) return PackUI.view(name);
       return { temp: tempView, ref: refView, ship: shipView, route: routeView, ar: arView, pipe: pipeView, listing: () => ListingUI.view() }[name]();
     } catch (e) { console.error(e); return `<p class="sp-muted">화면을 그리지 못했어요: ${esc(e.message)}</p>`; }
   }
@@ -222,6 +224,7 @@ const CareUI = (() => {
     if (ty === 'personal') parts.push(personalSecs(t, c, care));
     if (ty === 'route') parts.push(routeSecs(t, c));
     if (ty === 'b2b') parts.push(b2bSecs(t, c));
+    if (window.PackUI) parts.push(PackUI.cardSecs(c));   // 업종 서랍
     const recent = all.slice().sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6);
     parts.push(`<section class="sp-sec"><h3>지나온 기록 <span class="sp-muted">입력은 거의 자동</span></h3>
       ${recent.length ? recent.map(a => `<div class="sp-act"><b>${esc(md(a.date))}</b><span>${esc(K().actText(a))}</span><em class="${a.by}">${a.by === 'auto' ? '자동' : '직접'}</em></div>`).join('') : '<p class="sp-muted">아직 기록이 없어요</p>'}
@@ -325,6 +328,7 @@ const CareUI = (() => {
         ${pk.filter(p => p.c.phone).length > 1 ? `<button class="sp-btn sp-gold sp-wide" data-care="sendall">${pk.filter(p => p.c.phone).length}${toWhom()} 메시지 한 번에</button>` : ''}
       </section>
       ${typeCard}
+      ${window.PackUI ? PackUI.home() : ''}
       <button class="sp-weekline" data-care="week"><b>이번 주 지금까지</b><span>연락 ${wk.contacts}명 · 놓친 약속 ${wk.missed} · 기록 하루 ${wk.recordMin}분</span><i>›</i></button>`;
   }
   function personalHome(t) {
@@ -448,6 +452,7 @@ const CareUI = (() => {
     const m = K().modal(`<h2>${esc(c.name)} 주문</h2>
       <p class="sp-muted">카톡 · 문자로 온 주문을 그대로 붙여넣으세요. 품목 · 수량 · 날짜를 정리하고 확인 문자까지 만들어요.</p>
       ${F(c).__creditStop ? '<p class="sp-alert"><b>외상 멈춤 거래처</b> — 현금 · 카드로 받아 주세요</p>' : ''}
+      ${window.PackUI ? PackUI.orderBtn(c) : ''}
       <textarea class="sp-paste" rows="3" placeholder="내일 양파 2박스랑 대파 한단 삼겹 10키로 주세요 오전에요"></textarea>
       <div class="sp-actions"><button type="button" class="sp-btn sp-dark" data-parse>주문서 만들기</button></div>
       <div data-out></div>`);
@@ -488,6 +493,8 @@ const CareUI = (() => {
       });
     };
     m.querySelector('[data-parse]').onclick = draw;
+    const ro = m.querySelector('[data-reorder]');   // 지난 주문 그대로 (업종 서랍)
+    if (ro) ro.onclick = () => { ta.value = ro.dataset.reorder; draw(); };
     ta.focus();
   }
 
