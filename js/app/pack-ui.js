@@ -226,7 +226,7 @@ const PackUI = (() => {
     if (on('samples')) tools.push(btn('go', '', '내 샘플', '', ' data-v="pk-samples"'));
     const n = P().features(t).length;
     if (!rows.length && !tools.length) return `<p class="pk-homeline">내 도구 ${n ? `${n}개 · 지금 챙길 것은 없어요` : '없음'} ${link('tools', '', n ? '도구 고르기' : '+ 도구 켜기')}</p>`;
-    return `<section class="sp-card pk-home"><h2>내 도구 <span class="sp-muted">${n}개</span> ${link('tools', '', '고르기')}</h2>
+    return `<section class="sp-card pk-home"><h2><span>내 도구 <small class="sp-muted">${n}개</small></span>${link('tools', '', '고르기')}</h2>
       ${rows.join('') || '<p class="sp-muted small">지금 챙길 것은 없어요</p>'}
       ${tools.length ? `<div class="sp-actions">${tools.join('')}</div>` : ''}</section>`;
   }
