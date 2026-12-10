@@ -739,6 +739,66 @@ const App = {
   },
 
   // ───────── AI 비서 (데모: 정해진 말투만 · 서버 연결 후 실제 AI로 교체) ─────────
+  /** AI 비서 예시 — 고객 말 2개 + 일정 말 2개 (고객 이름은 내 고객에서) */
+  aiExamples() {
+    let nm = '';
+    try { const ps = window.CareUI && SalesStore.loaded ? CareUI.picks() : []; nm = ps[0] ? ps[0].c.name : (Sales._kit.mine()[0] || {}).name || ''; } catch { /* */ }
+    const cust = window.CustAI ? ['오늘 누구한테 연락해?', nm ? `${nm} 통화했고 다음 주 화요일 다시 연락` : ''] : [];
+    return cust.filter(Boolean).concat(Assistant.EXAMPLES.slice(0, 2), Assistant.EXAMPLES.slice(2, 3)).slice(0, 5);
+  },
+
+  /** AI 비서 — 고객 말 처리 (js/shared/cust-ai.js 가 알아들은 것) */
+  custAsk(ci, add, back) {
+    const K = Sales._kit, t = K.tpl(), td = K.today(), esc = U.esc, word = Templates.word(t, 'visit');
+    const close = () => back.remove();
+    const btn = (label, attr, cls) => `<button type="button" class="btn ${cls || ''}" ${attr}>${esc(label)}</button>`;
+    if (ci.kind === 'list') {
+      const ps = CareUI.picks();
+      if (!ps.length) return add('v-bot', '오늘은 꼭 연락할 사람이 없어요. 홈의 \'식는 고객\'을 한 번 보세요.');
+      const card = add('v-card', `<span class="k">오늘 연락할 사람 ${ps.length}${Templates.type(t).id === 'personal' ? '명' : '곳'}</span>
+        <ul class="ai-cust">${ps.slice(0, 8).map(p => `<li><button type="button" data-open="${esc(p.c.id)}"><b>${esc(p.c.name)}</b><small>${esc(p.why)}</small></button>
+          ${p.c.phone ? `<a class="btn" href="tel:${esc(String(p.c.phone).replace(/[^0-9+]/g, ''))}" data-call="${esc(p.c.id)}">전화</a>` : ''}</li>`).join('')}</ul>
+        ${ps.length > 8 ? `<p class="muted small">외 ${ps.length - 8}명 · 홈에서 모두 보기</p>` : ''}`);
+      card.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => { close(); Sales.openCustomer(b.dataset.open); }));
+      card.querySelectorAll('[data-call]').forEach(a => a.addEventListener('click', () => { const c = Sales.customer(a.dataset.call); if (c) K.markCall(c); close(); }));
+      return;
+    }
+    const c = ci.c, nm = esc(c.name);
+    if (ci.kind === 'open') { add('v-bot', `${nm}님 카드를 열게요`); setTimeout(() => { close(); Sales.openCustomer(c.id); }, 350); return; }
+    if (ci.kind === 'msg') {
+      add('v-bot', `${nm}님에게 보낼 문자를 열게요. 보내기 전에 한 번 확인해 주세요`);
+      setTimeout(() => { close(); K.reviewSend([{ c, reason: K.reasonOf(c) }], 'care', ''); }, 350); return;
+    }
+    if (ci.kind === 'log' || ci.kind === 'next') {
+      add('v-bot', ci.kind === 'log' ? `${nm}님 ${ci.how === 'meet' ? esc(word) : '통화'} 기록을 정리했어요. 맞는지 보고 저장해 주세요` : `${nm}님 다음 연락을 정리했어요`);
+      setTimeout(() => { close(); K.noteSheet(c.id, null, { call: ci.kind === 'log' && ci.how === 'call', visit: ci.kind === 'log' && ci.how === 'meet', text: ci.text || '', mood: ci.mood || null }); }, 350); return;
+    }
+    if (ci.kind === 'memo') {
+      if (!ci.text) return add('v-bot', `${nm}님에 대해 무엇을 남길까요? 예: "${nm} 메모: 점심시간 통화 편함"`);
+      const card = add('v-card', `<span class="k">확인해 주세요</span><b>${nm}님 기억할 것</b><ul><li>${esc(ci.text)}</li></ul><div class="ai-do">${btn('취소', 'data-no')}${btn('남기기', 'data-yes', 'primary')}</div>`);
+      card.querySelector('[data-no]').addEventListener('click', () => { card.querySelector('.ai-do').innerHTML = '<span class="muted small">취소했어요</span>'; });
+      card.querySelector('[data-yes]').addEventListener('click', async () => {
+        try { await SalesStore.addActivity(c, 'memo', { text: ci.text.slice(0, 300) }, 'user', td); card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} 남겼어요</span>`; this.render && this.render(); }
+        catch (e) { U.toast('남기지 못했어요: ' + (e.message || e)); }
+      });
+      return;
+    }
+    if (ci.kind === 'won') {
+      const win = Templates.winStage(t);
+      if (c.stage === win || t.stages.indexOf(c.stage) > t.stages.indexOf(win)) return add('v-bot', `${nm}님은 이미 '${esc(c.stage)}' 단계예요`);
+      const card = add('v-card', `<span class="k">확인해 주세요</span><b>${nm}님 ${esc(win)}</b><ul><li>단계: ${esc(c.stage)} → ${esc(win)}</li><li>뒤이은 관리 알림이 자동으로 잡혀요</li></ul><div class="ai-do">${btn('취소', 'data-no')}${btn('이대로 바꾸기', 'data-yes', 'primary')}</div>`);
+      card.querySelector('[data-no]').addEventListener('click', () => { card.querySelector('.ai-do').innerHTML = '<span class="muted small">취소했어요</span>'; });
+      card.querySelector('[data-yes]').addEventListener('click', async () => {
+        try {
+          const r = Templates.moveStage(t, c, win, td, 'user'); Object.assign(c, r.customer);
+          await SalesStore.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'user', td);
+          await K.stageHook(t, c, win, td); await SalesStore.updateCustomer(c);
+          card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} ${esc(win)}(으)로 바꿨어요</span>`; this.render && this.render();
+        } catch (e) { U.toast('바꾸지 못했어요: ' + (e.message || e)); }
+      });
+    }
+  },
+
   openAI() {
     if (!Plan.can('ai')) {
       const m = this.modal(`<div class="ai"><div class="ai-head"><span class="ico">${Icon.svg('mic', 20)}</span><div><h3>AI 비서</h3><p>지금 요금제: ${U.esc(Plan.NAMES[Plan.state().plan])}</p></div><button class="sq" data-close aria-label="닫기">${Icon.svg('x', 18)}</button></div>
@@ -761,8 +821,8 @@ const App = {
         <button class="v-close" data-close aria-label="닫기">${Icon.svg('x', 20)}</button></div>
       <div class="v-log" id="aiLog"><p class="v-bot">무엇을 도와드릴까요? 바꾸기 전에 꼭 한 번 여쭤볼게요.${Store.mode === 'demo' ? '<br><small>데모라 정해진 말투만 알아들어요</small>' : ''}</p></div>
       <div class="v-bottom">
-        <div class="v-ex">${Assistant.EXAMPLES.map(e => `<button type="button" data-ex="${U.esc(e)}">${U.esc(e)}</button>`).join('')}</div>
-        <form id="aiForm" class="v-type" ${SR ? 'hidden' : ''}><input name="q" placeholder="예: 점심 30분 미뤄 줘" autocomplete="off" aria-label="AI 비서에게 적기"><button aria-label="보내기">${Icon.svg('send', 18)}</button></form>
+        <div class="v-ex">${this.aiExamples().map(e => `<button type="button" data-ex="${U.esc(e)}">${U.esc(e)}</button>`).join('')}</div>
+        <form id="aiForm" class="v-type" ${SR ? 'hidden' : ''}><input name="q" placeholder="예: 남궁진 통화했고 다음 주 화요일 다시 연락" autocomplete="off" aria-label="AI 비서에게 적기"><button aria-label="보내기">${Icon.svg('send', 18)}</button></form>
         ${SR ? `<button type="button" class="v-mic" data-mic aria-label="말하기">${Icon.svg('mic', 34)}</button>
         <p class="v-hint">말이 끝나면 저절로 멈춰요 · <button type="button" data-typing>글로 쓰기</button></p>` : ''}
       </div></div>`;
@@ -775,6 +835,11 @@ const App = {
     const ask = text => {
       if (!text.trim()) return;
       add('v-said', `“${U.esc(text)}”`);
+      // 고객 말 먼저 (2026-12-10): "남궁진 통화했고 다음 주 화요일 다시 연락" · "오늘 누구한테 연락해?" · "표지원한테 안부 문자"
+      try {
+        const ci = window.CustAI && typeof Sales !== 'undefined' && typeof SalesStore !== 'undefined' && SalesStore.loaded && SalesStore.data.templateId ? CustAI.parse(text, Sales._kit.mine()) : null;
+        if (ci) return this.custAsk(ci, add, back);
+      } catch (e) { console.error(e); }
       const r = Assistant.interpret(text, { schedules: Store.list(), now: new Date(), profile: this.profile() });
       if (r.kind !== 'action') return add('v-bot', U.esc(r.say));
       const op = (r.changes[0] || {}).op;
@@ -788,7 +853,7 @@ const App = {
         if (on) {
           b.classList.add('on');
           const t = Learn.travel(Store.list(), Store.messages(), { origin: s.origin, location: c.location, at: U.addMin(U.at(s.date, s.start), -40) });
-          Object.assign(s, { location: c.location, mode: 'driver', travelMin: t ? t.avg : 30 });
+          Object.assign(s, { location: c.location, mode: 'car', travelMin: t ? t.avg : 30 });
         } else Object.assign(s, { location: '', mode: 'none', travelMin: 0 });
       }));
       card.querySelector('[data-no]').addEventListener('click', () => { card.querySelector('.ai-do').innerHTML = '<span class="muted small">취소했어요</span>'; });

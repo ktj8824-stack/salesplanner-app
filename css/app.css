@@ -573,3 +573,8 @@ body.guide-open .ai-fab{display:none}
 .an-remember { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; font-size: 14px; color: var(--slate, #64748b); }
 /* 버튼 4개(출발했어요 · 길안내 · 브리핑 · 늦어요)면 2줄 — 글자가 잘리지 않게 */
 .nc-acts.n4 { grid-template-columns: 1fr 1fr !important; display: grid; }
+/* AI 비서 · 오늘 연락할 사람 (2026-12-10) */
+.ai-cust { list-style: none; padding: 0; margin: 8px 0 0; }
+.ai-cust li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line, #e3e7ee); }
+.ai-cust li > button { flex: 1; text-align: left; background: none; border: none; font: inherit; color: inherit; padding: 4px 0; }
+.ai-cust small { display: block; color: var(--slate, #64748b); font-size: 12.5px; }

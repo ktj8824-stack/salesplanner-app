@@ -321,7 +321,7 @@ const Samples = (() => {
     // 매물 (매물 중개 영업 — 중고차 · 부동산 · 분양): 들어온 날이 다르게 · 하나는 이번 달 판매 완료
     const listings = (sp.listings || []).map(([title, year, km, price, ago], i) => ({ title, price, inAt: A(ago), status: i === 1 && (t.base || t.id) === 'usedcar' ? 'hold' : 'open',
       fields: Object.assign({ __sample: 1 }, year ? { year } : {}, km ? { km } : {}) }));
-    if (listings.length) listings.push({ title: (sp.listings[0][0] || '매물') + ' (판매 완료)', price: sp.listings[0][3], inAt: A(-30), status: 'sold', soldAt: A(-3), fields: { __sample: 1 } });
+    if (listings.length) listings.push({ title: sp.listings[0][0] || '매물', price: sp.listings[0][3], inAt: A(-30), status: 'sold', soldAt: A(-3), fields: { __sample: 1 } });
     return { customers, activities, schedules, listings };
   }
 

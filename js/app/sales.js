@@ -419,17 +419,17 @@ const Sales = (() => {
   }
   function noteSheet(id, callMin, opts) {
     const t = tpl(), c = S().customers.find(x => x.id === id); if (!c) return;
-    const visit = !!(opts && opts.visit), moods = visit ? MOODS.filter(([k]) => k !== 'noans') : MOODS, word = T.word(t, 'visit');
+    const visit = !!(opts && opts.visit), called = !!(opts && opts.call), moods = visit ? MOODS.filter(([k]) => k !== 'noans') : MOODS, word = T.word(t, 'visit');
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let choice = null, parsed = null, plan = { items: [] }, fixedDate = null;
     const m = modal(`
-      <h2>${visit ? `${esc(c.name)}님 ${esc(word)} 어땠어요?` : callMin ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
+      <h2>${visit ? `${esc(c.name)}님 ${esc(word)} 어땠어요?` : callMin || called ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
       <p class="sp-muted">${visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
-      ${callMin || visit ? `<div class="sp-moods" role="radiogroup" aria-label="${visit ? '만난 결과' : '통화 결과'}">${moods.map(([k, l]) => `<button type="button" role="radio" aria-checked="false" class="sp-mood" data-mood="${k}">${l}</button>`).join('')}</div>` : ''}
+      ${callMin || visit || called ? `<div class="sp-moods" role="radiogroup" aria-label="${visit ? '만난 결과' : '통화 결과'}">${moods.map(([k, l]) => `<button type="button" role="radio" aria-checked="false" class="sp-mood" data-mood="${k}">${l}</button>`).join('')}</div>` : ''}
       <label class="sp-field"><span>한마디 (선택)</span><textarea name="note" rows="3" placeholder="예: 샘플 반응 좋대. 다음 주 화요일에 다시 보재. 자료 메일로 보내 달래"></textarea></label>
       <div class="sp-actions">${SR ? '<button type="button" class="sp-btn" data-mic>말하기</button>' : ''}<button type="button" class="sp-btn" data-parse>정리하기</button></div>
       <div class="sp-plan" aria-live="polite"></div>
-      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${callMin || visit ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>`);
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${callMin || visit || called ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>`);
     const ta = m.querySelector('textarea'), box2 = m.querySelector('.sp-plan');
     const draw = () => {
       plan = planFull(t, c, choice, parsed, word);
@@ -448,6 +448,10 @@ const Sales = (() => {
       draw();
     });
     m.querySelector('[data-parse]').onclick = () => { parsed = ta.value.trim() ? NoteParse.parse(ta.value, today()) : null; draw(); };
+    // AI 비서에서 넘어온 한마디 · 결과 (2026-12-10: "남궁진 통화했고 다음 주 화요일 다시 연락")
+    if (opts && opts.text) { ta.value = opts.text; parsed = NoteParse.parse(opts.text, today()); }
+    if (opts && opts.mood) { const mb = m.querySelector(`[data-mood="${opts.mood}"]`); if (mb) { choice = opts.mood; mb.classList.add('on'); mb.setAttribute('aria-checked', 'true'); } }
+    if (opts && (opts.text || opts.mood)) draw();
     const mic = m.querySelector('[data-mic]');
     if (mic) mic.onclick = () => {
       const r = new SR(); r.lang = 'ko-KR'; r.interimResults = false;
