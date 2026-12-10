@@ -243,7 +243,8 @@ const PackUI = (() => {
         else if (!(PL.payHidden && PL.payHidden()) && PL.payUrl) st += ` · <a href="${esc(PL.payUrl())}">요금제 보기</a>`;
       }
     } catch { /* 요금 정보를 못 읽으면 기본 안내 */ }
-    return `<div class="pk-ai ${cls}"><b>AI 비서</b> <em class="pk-paid">유료</em>
+    const price = (PL && PL.PRICES && PL.PRICES.aiAddon) || 9900;   // plan.js 가 없는 화면(customers.html)도 같은 값
+    return `<div class="pk-ai ${cls}"><b>AI 비서</b> <em class="pk-paid">유료</em> <span class="pk-price">월 ${won(price)}원 <small>VAT 별도</small></span>
       <small>말 한마디로 일정 · 고객 기록 정리 · 명함 읽기 · 고객별 문자 초안 · 아침 브리핑</small>
       <small class="pk-aist">${st.includes('<a ') ? st : esc(st)}</small></div>`;
   }

@@ -344,3 +344,5 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .pk-ai small { flex-basis: 100%; color: #666; font-size: 12.5px; }
 .pk-ai .pk-aist { color: #7a5a1c; font-weight: 600; }
 .pk-paid { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 6px; background: #b8913a; color: #fff; font-weight: 700; }
+.pk-ai .pk-price { margin-left: auto; font-weight: 700; font-size: 14px; }
+.pk-ai .pk-price small { flex-basis: auto; display: inline; font-weight: 400; font-size: 11px; color: #888; }
