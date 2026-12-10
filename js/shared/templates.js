@@ -742,6 +742,15 @@
 
     /** 성과로 세는 단계 (없으면 마지막 단계) */
     winStage(t) { return t.win && t.stages.includes(t.win) ? t.win : t.stages[t.stages.length - 1]; },
+    /** 고객을 다른 업종으로 옮길 때 단계 맞추기 (2026-12-10)
+     *  같은 이름 → 그대로 · 성사 뒤 → 새 업종 성사 뒤 같은 칸 · 성사 전 → 비율대로 (성사 전 칸 안에서) */
+    mapStage(from, to, stage) {
+      if (to.stages.includes(stage)) return stage;
+      const fi = from.stages.indexOf(stage), fw = from.stages.indexOf(this.winStage(from)), tw = to.stages.indexOf(this.winStage(to));
+      if (fi < 0) return to.stages[0];
+      if (fi >= fw) return to.stages[Math.min(to.stages.length - 1, tw + (fi - fw))];
+      return to.stages[Math.max(0, Math.min(tw - 1, Math.round(fi * tw / Math.max(1, fw))))];
+    },
 
     /** 부르는 말 — 화면·AI 브리핑 문장에 씀 */
     word(t, key) { return (t.words && t.words[key]) || ({ customer: '고객님', visit: '방문', honor: '님' })[key] || ''; },

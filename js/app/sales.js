@@ -98,7 +98,7 @@ const Sales = (() => {
       <div class="sp-search"><input type="search" data-search value="${esc(q)}" placeholder="이름 · 전화번호 · ${T.type(t).id === 'personal' ? '메모' : '회사 · 담당자'}로 찾기" aria-label="${esc(customerWord(t))} 찾기" enterkeyhint="search" autocomplete="off"></div>
       <div data-found>${found(t, list)}</div>
       <div data-main ${q ? 'hidden' : ''}>
-        ${sampleBar(t, list)}
+        ${sampleBar(t, list)}${hiddenBar()}
       <div class="sp-chips sp-views" role="tablist" aria-label="보기">${CareUI.views(T.type(t).id).map(([k, l]) => `<button type="button" role="tab" class="sp-chip ${k === view ? 'on' : ''}" aria-selected="${k === view}" data-sp="view" data-v="${k}">${esc(l)}</button>`).join('')}</div>
       ${view !== 'stage' ? `<div data-careview>${CareUI.view(view)}</div>` : `<section class="sp-card">
         <h2>다시 연락할 일 <span class="sp-muted">${due.length}건 · 7일 안</span></h2>
@@ -195,6 +195,37 @@ const Sales = (() => {
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const f = box.querySelector('[data-pickhits] [data-sp]'); if (f) f.click(); } });
   }
   const picked = () => setTimeout(() => window.dispatchEvent(new Event('sp:industry')), 0);   // 앱: 홈으로 · 메뉴 이름 바꾸기
+  const unitOf = t => (T.type(t).id === 'personal' ? '명' : '곳');
+  /** 이 업종에 넣은 실제 고객 (예시 빼고) */
+  const realOf = id => S().customers.filter(c => c.templateId === id && !Samples.isSample(c));
+  /** 업종 바꾸기 — 고객 목록은 업종마다 따로라, 지금 고객이 숨기 전에 같이 옮길지 물어요 (2026-12-10) */
+  function switchTo(id, label, done) {
+    const cur = S().templateId, list = cur && cur !== id ? realOf(cur) : [];
+    const go = move => act(async () => {
+      const n = move ? await DB.moveCustomers(list, id) : 0;
+      await DB.setTemplate(id, label); await seedDemo(id);
+      tab = 0; pickQ = ''; picking = false; closeModal(); done(n); picked();
+    });
+    if (!list.length) return go(false);
+    const from = tpl(), to = label || T.get(id).name, u = unitOf(from);
+    const m = modal(`<h2>'${esc(from.name)}' ${esc(customerWord(from))} ${list.length}${u}은 어떻게 할까요?</h2>
+      <p class="sp-muted">고객 목록은 업종마다 따로예요. 그대로 두면 '${esc(to)}'에서는 안 보이고, '${esc(from.name)}'(으)로 돌아오면 다시 보여요. 지우지는 않아요.</p>
+      <div class="sp-actions sp-stack">
+        <button type="button" class="sp-btn sp-dark sp-wide" data-mv="move">${list.length}${u}도 같이 옮기기 · 단계는 새 업종에 맞춰요</button>
+        <button type="button" class="sp-btn sp-wide" data-mv="keep">고객은 두고 업종만 바꾸기</button>
+        <button type="button" class="sp-btn sp-wide" data-sp="close">취소</button>
+      </div>`);
+    m.querySelector('[data-mv="move"]').onclick = () => go(true);
+    m.querySelector('[data-mv="keep"]').onclick = () => go(false);
+  }
+  /** 다른 업종에 들어 있어 안 보이는 고객 (예전 업종 · 본사가 다른 업종으로 배정한 고객) */
+  function hiddenBar() {
+    const other = S().customers.filter(c => c.templateId !== S().templateId && !Samples.isSample(c));
+    if (!other.length) return '';
+    const by = {}; other.forEach(c => { by[c.templateId] = (by[c.templateId] || 0) + 1; });
+    const names = Object.entries(by).map(([id, n]) => `${T.has(id) ? T.get(id).name : '다른 업종'} ${n}`).join(' · ');
+    return `<p class="sp-samplebar"><span>다른 업종에 들어 있는 고객 ${other.length}명은 여기 안 보여요 (${esc(names)})</span><button class="sp-link" data-sp="move-hidden">이 업종으로 옮기기</button></p>`;
+  }
   /** 직접 만들기: 업종 이름 + 질문 2개 → 영업 방식 */
   function customSheet() {
     const m = modal(`<h2>직접 만들기</h2>
@@ -227,7 +258,7 @@ const Sales = (() => {
       if (!label) return void (m.querySelector('.sp-err').textContent = '업종 이름을 적어 주세요.');
       if (!who || (who === 'company' && !hw)) return void (m.querySelector('.sp-err').textContent = '질문에 답해 주세요.');
       const p = T.pickType(who, hw);
-      act(async () => { await DB.setTemplate(p.base, label); await seedDemo(p.base); tab = 0; pickQ = ''; picking = false; closeModal(); toast(`'${label}' 업종으로 시작해요`); picked(); });
+      switchTo(p.base, label, n => toast(`'${label}' 업종으로 시작해요${n ? ` · 고객 ${n}명도 옮겼어요` : ''}`));
     };
   }
 
@@ -846,7 +877,11 @@ const Sales = (() => {
   function onClick(e) {
     const el = e.target.closest('[data-sp]'); if (!el || !box.contains(el)) return;
     const k = el.dataset.sp;
-    if (k === 'ind') act(async () => { await DB.setTemplate(el.dataset.id, null); await seedDemo(el.dataset.id); tab = 0; picking = false; pickQ = ''; picked(); toast(`'${T.get(el.dataset.id).name}'(으)로 시작해요 · 도구는 '내 도구'에서 바꿔요`); });
+    if (k === 'ind') switchTo(el.dataset.id, null, n => toast(`'${T.get(el.dataset.id).name}'(으)로 시작해요${n ? ` · 고객 ${n}명도 옮겼어요` : " · 도구는 '내 도구'에서 바꿔요"}`));
+    else if (k === 'move-hidden') {
+      const other = S().customers.filter(c => c.templateId !== S().templateId && !Samples.isSample(c));
+      if (other.length && confirm(`다른 업종 고객 ${other.length}명을 '${tpl().name}'(으)로 옮길까요? 단계는 이 업종에 맞춰 바뀌어요.`)) act(async () => { const n = await DB.moveCustomers(other, S().templateId); toast(`${n}명을 옮겼어요`); });
+    }
     else if (k === 'custom') customSheet();
     else if (k === 'change') { picking = true; render(); }
     else if (k === 'cancelpick') { picking = false; render(); }

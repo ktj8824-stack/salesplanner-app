@@ -72,6 +72,21 @@ const SalesStore = {
     if (this.live()) await Store.saveProfile({ templateId: id, industryName: this.data.industryName, tools: null });
     else this._saveLocal();
   },
+  /** 고객을 다른 업종으로 옮김 — 업종을 바꿀 때 · 숨은 고객 옮기기 (2026-12-10). 단계는 새 업종에 맞춤 (Templates.mapStage) */
+  async moveCustomers(list, toId) {
+    const to = Templates.get(toId), now = new Date().toISOString();
+    const plan = list.map(c => ({ c, stage: Templates.mapStage(Templates.has(c.templateId) ? Templates.get(c.templateId) : to, to, c.stage) }));
+    if (this.live()) {
+      const by = {}; plan.forEach(x => { (by[x.stage] = by[x.stage] || []).push(x.c.id); });
+      for (const [stage, ids] of Object.entries(by)) {
+        const { error } = await Store.client.from('sp_customers').update({ template_id: toId, stage }).in('id', ids);
+        if (error) throw new Error('고객을 옮기지 못했어요: ' + error.message);
+      }
+    }
+    plan.forEach(({ c, stage }) => { c.templateId = toId; if (c.stage !== stage) { c.stage = stage; c.stageAt = now; } });
+    this._saveLocal();
+    return plan.length;
+  },
   /** 내 도구 (업종 서랍) 켜고 끄기. null = 업종 추천 그대로 */
   async setTools(list) {
     this.data.tools = Array.isArray(list) ? list.slice(0, 30) : null;
