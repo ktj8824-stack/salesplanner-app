@@ -232,7 +232,7 @@ const Sales = (() => {
     const t = tpl(), lock = DB.locked(id), fields = (t.fields || []).filter(f => !String(f.key).startsWith('__')).slice(0, 6);
     const note = [...document.querySelectorAll('.sp-toast')].map(x => { const s = x.textContent; x.remove(); return s; }).join(' · ');   // 알림이 '네' 버튼을 가려서 창 안으로
     const m = modal(`${note ? `<p class="sp-flownote">${esc(note)}</p>` : ''}<h2>'${esc(t.name)}'은 이렇게 진행돼요</h2>
-      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어예요.' : '우리 영업에서 다르게 부르는 말이 있으면 지금 바꿔 두세요. 나중에 고객 화면 위 \'우리 말로\'에서도 바꿀 수 있어요.'}</p>
+      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어 · 순서예요.' : '부르는 말이나 순서가 우리 영업과 다르면 지금 바꿔 두세요. 나중에 고객 화면 위 \'우리 말로\'에서도 바꿀 수 있어요.'}</p>
       <div class="sp-flow">${t.stages.map(s => `<span class="sp-flowstep">${esc(s)}</span>`).join('<span class="sp-flowarrow" aria-hidden="true">→</span>')}</div>
       <p class="sp-flowmeta">목록 <b>${esc(customerWord(t))}</b> · 부를 때 <b>${esc(T.word(t, 'customer'))}</b> · 만나는 일 <b>${esc(T.word(t, 'visit'))}</b>${fields.length ? `<br><span class="sp-muted">기록 칸: ${fields.map(f => esc(f.label)).join(' · ')}</span>` : ''}</p>
       <div class="sp-actions sp-stack">
@@ -244,21 +244,11 @@ const Sales = (() => {
   }
   function wordsSheet() {
     const id = S().templateId; if (!id) return;
-    const o = T.original(id), cur = T.edit(id) || {}, lock = DB.locked(id), dis = lock ? ' disabled' : '';
-    const ow = o.words || {}, cw = cur.words || {}, cs = cur.stages || {}, cf = cur.fields || {};
-    const fields = (o.fields || []).filter(f => !String(f.key).startsWith('__'));
-    const inp = (name, v, ph, max, extra = '') => `<input ${name} maxlength="${max}" value="${esc(v || '')}" placeholder="${esc(ph)}"${dis}${extra}>`;
-    const row = (label, def, input) => `<label class="sp-field sp-wordrow"><span>${esc(label)} <small>기본: ${esc(def)}</small></span>${input}</label>`;
+    const lock = DB.locked(id), o = { lock, row: 'sp-field sp-wordrow' };
     const m = modal(`<h2>우리 말로 바꾸기</h2>
-      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어를 쓰고 있어요. 바꾸려면 본사에 말해 주세요.' : '내 영업에서 쓰는 말로 바꿔요. 비워 두면 기본 이름을 써요. 바꿔도 저장된 고객 · 기록은 그대로예요.'}</p>
+      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어 · 순서를 쓰고 있어요. 바꾸려면 본사에 말해 주세요.' : '내 영업에서 쓰는 말과 순서로 바꿔요. 비워 두면 기본 이름을 써요. 바꿔도 저장된 고객 · 기록은 그대로예요.'}</p>
       <form class="sp-words">
-        <h3>부르는 말</h3>
-        ${row('목록 이름', T.type(id).noun, inp('data-w="noun"', cw.noun, T.type(id).noun, 10))}
-        ${row('부를 때', ow.customer || '고객님', inp('data-w="customer"', cw.customer, ow.customer || '고객님', 10))}
-        ${row('만나는 일', ow.visit || '방문', inp('data-w="visit"', cw.visit, ow.visit || '방문', 10))}
-        <h3>진행 단계 <small class="sp-muted">순서는 그대로</small></h3>
-        ${o.stages.map((st, i) => row(`${i + 1}단계`, st, inp(`data-si="${i}"`, cs[st], st, 20))).join('')}
-        ${fields.length ? `<h3>기록 칸</h3>${fields.map(f => row(f.label, f.label, inp(`data-fk="${esc(f.key)}"`, cf[f.key], f.label, 20))).join('')}` : ''}
+        ${WordsForm.html(id, o)}
         <div class="sp-err" aria-live="polite"></div>
         <div class="sp-actions">
           ${!lock && T.edit(id) ? '<button type="button" class="sp-btn" data-wd="reset">처음 이름으로</button>' : ''}
@@ -266,16 +256,12 @@ const Sales = (() => {
           ${lock ? '' : '<button class="sp-btn sp-dark">저장</button>'}
         </div>
       </form>`);
-    const f = m.querySelector('form'), err = m.querySelector('.sp-err');
-    const save = edit => act(async () => { await DB.setEdit(id, edit); closeModal(); refreshAll(); toast(edit ? '우리 말로 바꿨어요' : '처음 이름으로 돌렸어요'); });
-    const rs = m.querySelector('[data-wd="reset"]'); if (rs) rs.onclick = () => { if (confirm('바꾼 이름을 모두 지우고 처음 이름으로 돌릴까요?')) save(null); };
+    const f = m.querySelector('form'), err = m.querySelector('.sp-err'), wf = WordsForm.bind(f, id, o);
+    const save = edit => act(async () => { await DB.setEdit(id, edit); closeModal(); refreshAll(); toast(edit ? '우리 말로 바꿨어요' : '처음 이름 · 순서로 돌렸어요'); });
+    const rs = m.querySelector('[data-wd="reset"]'); if (rs) rs.onclick = () => { if (confirm('바꾼 이름 · 순서를 모두 지우고 처음대로 돌릴까요?')) save(null); };
     f.onsubmit = e => {
       e.preventDefault(); if (lock) return;
-      const raw = { stages: {}, fields: {}, words: {} };
-      f.querySelectorAll('[data-si]').forEach(x => { raw.stages[o.stages[+x.dataset.si]] = x.value; });
-      f.querySelectorAll('[data-fk]').forEach(x => { raw.fields[x.dataset.fk] = x.value; });
-      f.querySelectorAll('[data-w]').forEach(x => { raw.words[x.dataset.w] = x.value; });
-      let edit; try { edit = T.cleanEdit(id, raw); } catch (e2) { err.textContent = e2.message; return; }
+      let edit; try { edit = T.cleanEdit(id, wf.collect()); } catch (e2) { err.textContent = e2.message; return; }
       save(edit);
     };
   }

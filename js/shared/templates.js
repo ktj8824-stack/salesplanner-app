@@ -573,13 +573,15 @@
 
   // ---- 우리 말로 바꾸기 (2026-12-10) ----
   // 업종마다 단계 · 칸 · 부르는 말을 사용자(또는 본사)가 자기 말로 바꿀 수 있어요.
-  //   EDITS[업종 id] = { stages: { 원래 단계: 바꾼 이름 }, fields: { 칸 key: 바꾼 이름 }, words: { customer, visit } }
+  //   EDITS[업종 id] = { stages: { 원래 단계: 바꾼 이름 }, fields: { 칸 key: 바꾼 이름 }, words: { noun, customer, visit }, order: [원래 단계 이름을 새 순서로] }
+  // 순서: 성과 단계(계약 · 수주 …)는 자리 그대로, 그 앞 단계끼리 · 뒤 단계끼리만 바꿈 (관리 일정 · 이번 달 성과 · 업종 옮기기가 '성과 단계 앞/뒤'로 계산해서)
   // 서버에는 늘 '원래 단계 이름'으로 저장하고(toCanon), 화면 · 계산은 바꾼 이름으로 해요(fromCanon).
   // 그래서 이름을 바꿔도 저장된 고객은 그대로이고, 본사와 팀원이 같은 고객을 다른 이름으로 봐도 섞이지 않아요.
   const EDITS = {};
   const EDIT_MAX = { stage: 20, field: 20, word: 10 };
   function applyEdit(c, e) {
     if (!e) return c;
+    if (Array.isArray(e.order) && e.order.length === c.stages.length) c.stages = e.order.slice();   // 순서 먼저 (원래 이름으로 · cleanEdit 가 검사함)
     if (e.stages) {
       const m = s => e.stages[s] || s;
       c.stages = c.stages.map(m);
@@ -633,7 +635,7 @@
       return out.sort((a, b) => b.score - a.score || (b.t.rep ? 1 : 0) - (a.t.rep ? 1 : 0)).map(x => x.t);
     },
     /** 업종 목록 (첫 화면용 · '직접 만들기' 바탕은 뺌). type 을 주면 그 방식만 */
-    list(type) { return Object.values(BASE).filter(t => !t.hidden && (!type || t.type === type)).map(t => ({ id: t.id, name: t.name, type: t.type, rep: !!t.rep, stages: t.stages.map(s => this.fromCanon(t.id, s)) })); },
+    list(type) { return Object.values(BASE).filter(t => !t.hidden && (!type || t.type === type)).map(t => ({ id: t.id, name: t.name, type: t.type, rep: !!t.rep, stages: ((EDITS[t.id] && EDITS[t.id].order) || t.stages).map(s => this.fromCanon(t.id, s)) })); },
 
     /** 기본 템플릿 하나 (복사본 — 고쳐도 원본은 그대로). label: 직접 적은 업종 이름 */
     get(id, label) {
@@ -666,6 +668,13 @@
       const hit = Object.keys(e.stages).find(k => e.stages[k] === stage);
       return hit || stage;
     },
+    /** 단계 순서가 바꿀 수 있는 모양인가: 원래 단계를 한 번씩 다 쓰고, 성과 단계는 제자리, 앞 · 뒤 단계는 제 쪽에 그대로 */
+    orderOk(id, order) {
+      const st = this.original(id).stages, w = st.indexOf(this.winStage(this.original(id)));
+      if (!Array.isArray(order) || order.length !== st.length || new Set(order).size !== st.length || !order.every(s => st.includes(s))) return false;
+      const same = (a, b) => a.every(x => b.includes(x));
+      return order[w] === st[w] && same(order.slice(0, w), st.slice(0, w)) && same(order.slice(w + 1), st.slice(w + 1));
+    },
     /** 코드에 적힌 원래 단계 이름('계약' 등)이 이 템플릿에서 뭐라고 불리는지 */
     st(t, stage) { return this.fromCanon(t && (t.base || t.id), stage); },
     /**
@@ -685,6 +694,9 @@
       const defWord = k => (k === 'noun' ? this.type(id).noun : this.word(base, k));
       ['noun', 'customer', 'visit'].forEach(k => { const v = tidy(e && e.words && e.words[k], EDIT_MAX.word); if (v && v !== defWord(k)) w[k] = v; });
       if (Object.keys(w).length) out.words = w;
+      // 순서: 모양이 맞고 원래와 다를 때만 (화면이 막아 둬서 잘못된 순서는 서버에서 온 것뿐 → 버림)
+      const ord = e && Array.isArray(e.order) ? e.order.map(x => String(x)) : null;
+      if (ord && this.orderOk(id, ord) && ord.some((s, i) => s !== base.stages[i])) out.order = ord;
       const names = base.stages.map(s => st[s] || s);
       const dup = names.filter((n, i) => names.indexOf(n) !== i);
       if (dup.length) errors.push(`같은 이름의 단계가 있어요: ${[...new Set(dup)].join(', ')}`);
