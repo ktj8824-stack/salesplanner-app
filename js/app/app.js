@@ -623,7 +623,7 @@ const App = {
           ${row('data-edit="name"', '이름', p.name || '')}
           ${sizes}</div></section>
         <section class="group"><h2>구독</h2><div class="box">
-          ${Plan.isFree() ? `<div class="set-row"><span class="l">${U.esc(Plan.NAMES.free)}<small>${U.esc(Plan.summary())}</small></span></div>` : `<a class="set-row" href="${U.esc(Plan.payUrl())}"><span class="l">${U.esc(Plan.NAMES[ps.plan])}<small>${U.esc(Plan.summary())}${Plan.payNote() ? '<br>' + U.esc(Plan.payNote()) : ''}</small></span><span class="v strong">${ps.plan === 'trial' || ps.plan === 'expired' ? '결제' : '연장'}${Icon.svg('chevron', 16)}</span></a>`}</div></section>
+          ${Plan.isFree() ? `<div class="set-row"><span class="l">${U.esc(Plan.NAMES.free)}<small>${U.esc(Plan.summary())}</small></span></div>` : `<a class="set-row" href="${U.esc(Plan.payUrl())}"><span class="l">${U.esc(Plan.NAMES[ps.plan])}<small>${U.esc(Plan.summary())}${Plan.payNote() ? '<br>' + U.esc(Plan.payNote()) : ''}</small></span><span class="v strong">${ps.plan === 'ai' ? '연장' : 'AI 비서 결제'}${Icon.svg('chevron', 16)}</span></a>`}</div></section>
         ${Store.mode === 'demo' ? '' : `<section class="group"><div class="box"><button type="button" class="set-row logout-row" data-logout>로그아웃</button></div></section>`}
         <p class="me-foot">${Store.mode === 'demo' ? `<button data-reset>데모 데이터 처음으로</button>${Store.forcedDemo ? ' · <button data-exitdemo>데모 끝내기</button>' : ''} · ` : ''}<a href="privacy.html" target="_blank">개인정보 처리방침</a> · <button data-withdraw>회원 탈퇴</button> · 버전 1.0</p>
       </div>`;
@@ -802,8 +802,8 @@ const App = {
   openAI() {
     if (!Plan.can('ai')) {
       const m = this.modal(`<div class="ai"><div class="ai-head"><span class="ico">${Icon.svg('mic', 20)}</span><div><h3>AI 비서</h3><p>지금 요금제: ${U.esc(Plan.NAMES[Plan.state().plan])}</p></div><button class="sq" data-close aria-label="닫기">${Icon.svg('x', 18)}</button></div>
-        <p style="margin:4px 0 12px;font-size:1.05em">AI 비서는 <b>'AI 비서 포함'</b> 요금제(월 ${Plan.won(Plan.PRICES.premium)}, VAT 별도)에서 쓸 수 있어요. 말로 일정을 넣고 바꾸고 미룰 수 있어요.</p>
-        <a class="btn primary" style="width:100%" href="${U.esc(Plan.payUrl())}">요금제 바꾸기</a></div>`);
+        <p style="margin:4px 0 12px;font-size:1.05em">AI 비서는 <b>월 ${Plan.won(Plan.PRICES.aiAddon)}</b>(부가세 포함)이에요. 말로 일정을 넣고 바꾸고 미룰 수 있어요. 다른 기능은 그대로 무료예요.</p>
+        <a class="btn primary" style="width:100%" href="${U.esc(Plan.payUrl())}">AI 비서 결제하기</a></div>`);
       return m;
     }
     const SR0 = window.SpeechRecognition || window.webkitSpeechRecognition;

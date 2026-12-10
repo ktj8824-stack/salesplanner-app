@@ -67,6 +67,8 @@ const Store = {
     return this.data.company;
   },
   payments() { return this.data.payments || []; },
+  /** 내 AI 비서 기간 { paidUntil } (2026-12-10: AI 비서는 사람마다 결제) */
+  aiSub() { return this.data.aiSub || {}; },
   /** 공지사항 (새 글 먼저, 고정 글은 맨 위) */
   notices() {
     if (!this.data.notices && this.mode === 'demo') { this.data.notices = Demo.notices(); this._persistDemo(); }
@@ -76,42 +78,27 @@ const Store = {
   /** 데모 전용: 회사 구독 정보 바꾸기 */
   demoSetCompany(patch) { this.data.company = { ...this.company(), ...patch }; this._saveDemo(); },
 
-  /** 결제: action 'pay_quote' | 'pay_prepare' | 'pay_confirm' | 'pay_schedule'. 데모에서는 서버 없이 바로 반영 (계산은 Plan.quote — 서버와 같은 규칙) */
+  /** 결제 (AI 비서 1명당 월 9,900원): action 'pay_quote' | 'pay_prepare' | 'pay_confirm'. 데모에서는 서버 없이 바로 반영 (계산은 Plan.quote — 서버와 같은 규칙) */
   async billing(action, payload = {}) {
     if (this.mode === 'supabase') {
       const r = await this._account({ action, ...payload });
-      if (action === 'pay_confirm' || action === 'pay_schedule') { await this._reload(); this._emit(); }
+      if (action === 'pay_confirm') { await this._reload(); this._emit(); }
       return r;
     }
-    const execs = Number(payload.extraExecs || 0);
-    const c = this.company(), now = new Date();
+    const now = new Date();
+    if (payload.plan && payload.plan !== 'ai') throw new Error('팀 요금은 아직 정하지 않았어요. 정해지면 열려요.');
     if (action === 'pay_quote' || action === 'pay_prepare') {
-      if (!['basic', 'premium'].includes(payload.plan)) throw new Error('요금제를 다시 골라 주세요.');
-      const q = Plan.quote(c, payload.plan, execs, now);
+      const q = Plan.quote(this.aiSub(), now);
       if (action === 'pay_quote') return q;
-      if (q.kind === 'reduce') throw new Error('줄일 때는 결제하지 않아요. "다음 결제일부터 바꾸기"를 눌러 주세요.');
       const k = new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
-      const orderId = `CEO-${k}-DEMO${String(Date.now()).slice(-2)}`;
-      this._demoOrders = { ...(this._demoOrders || {}), [orderId]: q };
-      return { orderId, ...q, mode: 'demo' };
-    }
-    if (action === 'pay_schedule') {
-      const q = Plan.quote(c, payload.plan, execs, now);
-      const same = c.plan === payload.plan && (c.extraExecs || 0) === execs;
-      if (q.kind !== 'reduce' && !same) throw new Error('늘릴 때는 결제가 필요해요.');
-      this.data.company = { ...c, nextPlan: same ? null : payload.plan, nextExtraExecs: same ? null : execs };
-      this._saveDemo(); this._emit();
-      return { nextPlan: this.data.company.nextPlan, nextExtraExecs: this.data.company.nextExtraExecs, nextBillAt: c.paidUntil, monthly: q.monthly };
+      return { orderId: `SP-${k}-DEMO${String(Date.now()).slice(-2)}`, ...q, mode: 'demo' };
     }
     if (action === 'pay_confirm') {
-      const q = (this._demoOrders || {})[payload.orderId] || Plan.quote(c, payload.plan, execs, now);
-      let end;
-      if (q.kind === 'prorate') end = new Date(c.paidUntil);
-      else { const start = c.paidUntil && new Date(c.paidUntil) > now ? new Date(c.paidUntil) : now; end = new Date(start); end.setMonth(end.getMonth() + 1); }
-      this.data.company = { ...c, plan: q.plan, extraExecs: q.extraExecs, paidUntil: end.toISOString(), nextPlan: null, nextExtraExecs: null };
-      this.data.payments = [{ orderId: payload.orderId, kind: q.kind, plan: q.plan, extraExecs: q.extraExecs, amount: q.amount, vat: q.vat, status: 'DONE', method: '데모 결제', approvedAt: now.toISOString(), periodEnd: end.toISOString(), mode: 'demo' }, ...this.payments()].slice(0, 12);
-      this._saveDemo();
-      return { status: 'DONE', orderId: payload.orderId, kind: q.kind, plan: q.plan, extraExecs: q.extraExecs, amount: q.amount, vat: q.vat, method: '데모 결제', periodEnd: end.toISOString(), mode: 'demo' };
+      const q = Plan.quote(this.aiSub(), now);
+      this.data.aiSub = { paidUntil: q.periodEnd };
+      this.data.payments = [{ orderId: payload.orderId, kind: 'month', plan: 'ai', amount: q.amount, vat: q.vat, status: 'DONE', method: '데모 결제', approvedAt: now.toISOString(), periodEnd: q.periodEnd, mode: 'demo' }, ...this.payments()].slice(0, 12);
+      this._saveDemo(); this._emit();
+      return { status: 'DONE', orderId: payload.orderId, kind: 'month', plan: 'ai', amount: q.amount, vat: q.vat, method: '데모 결제', periodEnd: q.periodEnd, mode: 'demo' };
     }
     throw new Error('알 수 없는 결제 요청이에요.');
   },
@@ -395,7 +382,7 @@ const Store = {
     if (!this.ceoId) { this.data = this._empty(); return; }
     if (this.role === 'driver') return this._reloadDriver();
     // schedule_feed 뷰: 비서에게는 개인 일정을 서버에서 '바쁨'으로 가려서 내려줌
-    const [sch, msg, prof, mem, co, ntc, pay] = await Promise.all([
+    const [sch, msg, prof, mem, co, ntc, pay, ai] = await Promise.all([
       this.client.from('sp_schedule_feed').select('*').eq('ceo_id', this.ceoId),
       // 최신 300개 (오래된 300개가 아니라) — 아래에서 다시 시간 순으로 뒤집어요
       this.client.from('sp_messages').select('*').eq('ceo_id', this.ceoId).order('created_at', { ascending: false }).limit(300),
@@ -403,7 +390,9 @@ const Store = {
       this.companyId ? this.client.from('sp_profiles').select('login_id, name, role, phone').eq('company_id', this.companyId) : Promise.resolve({ data: [] }),
       this.companyId ? this.client.from('sp_companies').select('plan, trial_until, paid_until, extra_execs, next_plan, next_extra_execs').eq('id', this.companyId).maybeSingle() : Promise.resolve({ data: null }),
       this.client.from('sp_notices').select('id, title, body, pinned, created_at').order('created_at', { ascending: false }).limit(30).then(r => r, () => ({ data: [] })),
-      this.companyId ? this.client.from('sp_payments').select('order_id, plan, kind, extra_execs, amount, vat_amount, status, method, approved_at, period_end, mode, created_at').eq('company_id', this.companyId).neq('status', 'READY').order('created_at', { ascending: false }).limit(12) : Promise.resolve({ data: [] }),
+      // 결제 내역: 내 AI 비서 결제 (회사 없는 개인도). 표가 아직 없는 서버면 빈 목록
+      this.client.from('sp_payments').select('order_id, plan, kind, extra_execs, amount, vat_amount, status, method, approved_at, period_end, mode, created_at').eq('user_id', this.user.id).neq('status', 'READY').order('created_at', { ascending: false }).limit(12).then(r => r, () => ({ data: [] })),
+      this.client.from('sp_ai_subs').select('paid_until').eq('user_id', this.user.id).maybeSingle().then(r => r, () => ({ data: null })),
     ]);
     if (sch.error) throw sch.error;
     if (msg.error) throw msg.error;
@@ -411,7 +400,8 @@ const Store = {
       profile: { name: prof.data?.name, ...(prof.data?.settings || {}) },
       schedules: (sch.data || []).map(r => this._fromRow(r)),
       company: co && co.data ? { plan: co.data.plan, trialUntil: co.data.trial_until, paidUntil: co.data.paid_until, extraExecs: co.data.extra_execs || 0, nextPlan: co.data.next_plan || null, nextExtraExecs: co.data.next_extra_execs ?? null } : null,
-      payments: ((pay && pay.data) || []).map(r => ({ orderId: r.order_id, kind: r.kind || 'month', plan: r.plan, extraExecs: r.extra_execs, amount: r.amount, vat: r.vat_amount, status: r.status, method: r.method, approvedAt: r.approved_at, periodEnd: r.period_end, mode: r.mode })),
+      aiSub: ai && !ai.error && ai.data ? { paidUntil: ai.data.paid_until } : {},
+      payments: ((pay && !pay.error && pay.data) || []).map(r => ({ orderId: r.order_id, kind: r.kind || 'month', plan: r.plan, extraExecs: r.extra_execs, amount: r.amount, vat: r.vat_amount, status: r.status, method: r.method, approvedAt: r.approved_at, periodEnd: r.period_end, mode: r.mode })),
       notices: ((ntc && ntc.data) || []).map(r => ({ id: r.id, title: r.title, body: r.body || '', pinned: !!r.pinned, at: r.created_at })),
       members: (mem.data || []).map(r => ({ loginId: r.login_id, name: r.name, role: r.role, phone: r.phone || '' })),
       messages: (msg.data || []).slice().reverse().map(r => ({ id: r.id, from: r.sender_role, body: r.body, urgent: r.urgent, ref: r.ref_id, at: r.created_at })),

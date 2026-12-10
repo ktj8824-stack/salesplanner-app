@@ -1,15 +1,14 @@
-/* 세일즈플래너 — 구독 요금제 (화면용). 로드플래너 plan.js 와 같은 역할.
-   - 가격 · 상태 규칙은 서버(supabase/functions/sp-account/billing.js)와 같아요. 실제 금액은 서버가 정해요.
-   - 무료 체험(가입 후 14일, AI 포함) → 기본(AI 없음) / AI 비서 포함 중 골라 월 결제
-   - 매달 자동결제 기준 (자동결제 연결 전에는 결제 1번 = 1개월). 같은 요금제로 또 결제하면 끝나는 날 뒤로 1개월
-   - 이용 중 늘리기는 일할 결제(결제일 그대로), 줄이기는 다음 결제일부터 (예약)
-   - 막는 곳: AI 비서(기본 요금제 · 기간 끝) · 기간이 끝나면 앱 · 웹 전체에 결제 안내 (데이터는 그대로 보관) */
+/* 세일즈플래너 — 요금 (화면용). 규칙은 서버(supabase/functions/sp-account/billing.js)와 같아요. 실제 금액은 서버가 정해요.
+   2026-12-10 사장님 결정:
+   - 기본 기능 · 도구 22개 · 본사 기능은 무료 → 기간이 끝나도 잠그지 않아요 (state().active 는 늘 true)
+   - 유료는 AI 비서 하나: 1명당 월 9,900원 (부가세 포함) · 영업사원 각자 결제 (회사 없는 개인도)
+     결제 1번 = 1개월, 남은 기간이 있으면 그 뒤로 이어 붙임 (자동 결제는 토스 빌링 승인 후)
+   - 가입 후 14일은 AI 비서까지 무료 체험 (회사 trial_until)
+   - 팀(본사) 요금: 금액 미정 → 팀 결제는 서버에서 막아 둠 */
 const Plan = {
-  // 가격은 모두 부가세 별도(VAT 별도)예요. 결제 금액 = 가격 + 부가세 10% (B2B 관행, 세금계산서 기준)
   VAT_RATE: 0.1,
-  PRICES: { basic: 59000, premium: 100000, perExec: 50000, maxExec: 20, trialDays: 14,
-    aiAddon: 9900 },   // 2026-12-10 사장님 결정: 유료는 AI 비서 하나 · 1명당 월 9,900원 (부가세 포함 — 다른 가격과 달리 이 값이 결제 금액 그대로). 지금은 화면 표시만 — 결제 계산(charge · 서버 billing.js)은 결제 열 때 바꿈
-  NAMES: { free: '무료 기간', trial: '무료 체험', basic: '기본', premium: 'AI 비서 포함', expired: '이용 기간 끝남' },
+  PRICES: { aiAddon: 9900, trialDays: 14 },   // aiAddon = 결제 금액 그대로 (부가세 포함)
+  NAMES: { free: '무료 기간', trial: '무료 체험', ai: 'AI 비서', team: 'AI 비서 (팀 요금제)', basic: '무료 · AI 비서 없음' },
   // 출시 무료 기간: 이 날까지 결제를 닫고 모든 기능(AI 비서 포함)을 무료로 (버디 · 마이 · 로드 플래너와 같은 날)
   // 결제를 열 때: PAY_OPEN 을 true 로 (서버 billing.js 의 FREE_UNTIL 도 같이)
   PAY_OPEN: false,
@@ -19,57 +18,33 @@ const Plan = {
   payHidden() { const f = window.CEOP_CONFIG && CEOP_CONFIG.FEATURES; return !!(f && f.payment === false); },
   isFree(now = new Date()) { return this.payHidden() || (!this.PAY_OPEN && now < new Date(this.FREE_UNTIL)); },
   FEATURES: {
-    basic: ['비서 웹 · 대표 앱 · 기사 계정', '역산 알림 (기상 · 기사 호출 · 출발)', '일정 겹침 · 동선 확인, 비서톡'],
-    premium: ['기본의 모든 기능', 'AI 비서 — 말로 일정 등록 · 변경 · 미루기', '아침 브리핑 자동 정리'],
+    ai: ['말 한마디로 일정 · 고객 기록 정리', '명함 읽기 · 고객별 문자 초안', '아침 브리핑'],
   },
 
-  /** 지금 상태 { plan, active, ai, until, daysLeft } — 서버 planState 와 같은 규칙 */
+  /** 지금 상태 { plan, active, ai, until, daysLeft } — 서버 planState 와 같은 규칙
+   *  plan: free(출시 무료) · ai(AI 비서 결제) · trial(가입 14일 체험) · team(예전 팀 AI 요금제) · basic(무료 · AI 없음) */
   state(now = new Date()) {
-    const c = Store.company() || {};
-    if (this.isFree(now)) {
-      const daysLeft = Math.ceil((new Date(this.FREE_UNTIL) - now) / 86400000);
-      return { plan: 'free', active: true, ai: true, until: this.FREE_UNTIL, daysLeft, extraExecs: c.extraExecs || 0 };
-    }
-    const paid = c.paidUntil && new Date(c.paidUntil) > now;
-    const trial = !paid && c.trialUntil && new Date(c.trialUntil) > now;
-    const plan = paid ? c.plan : trial ? 'trial' : 'expired';
-    const until = paid ? c.paidUntil : trial ? c.trialUntil : null;
-    const daysLeft = until ? Math.max(0, Math.ceil((new Date(until) - now) / 86400000)) : 0;
-    return { plan, active: !!(paid || trial), ai: plan === 'premium' || plan === 'trial', until, daysLeft, extraExecs: c.extraExecs || 0 };
+    const c = Store.company() || {}, sub = (Store.aiSub && Store.aiSub()) || {};
+    const days = u => Math.max(0, Math.ceil((new Date(u) - now) / 86400000));
+    const after = d => d && new Date(d) > now;
+    if (this.isFree(now)) return { plan: 'free', active: true, ai: true, until: this.FREE_UNTIL, daysLeft: days(this.FREE_UNTIL) };
+    if (after(sub.paidUntil)) return { plan: 'ai', active: true, ai: true, until: sub.paidUntil, daysLeft: days(sub.paidUntil) };
+    if (c.plan === 'premium' && after(c.paidUntil)) return { plan: 'team', active: true, ai: true, until: c.paidUntil, daysLeft: days(c.paidUntil) };
+    if (after(c.trialUntil)) return { plan: 'trial', active: true, ai: true, until: c.trialUntil, daysLeft: days(c.trialUntil) };
+    return { plan: 'basic', active: true, ai: false, until: null, daysLeft: 0 };
   },
   can(feature) { const s = this.state(); return feature === 'ai' ? s.ai : s.active; },
 
   won(n) { return Number(n).toLocaleString('ko-KR') + '원'; },
-  /** 요금표 가격(공급가) → { supply, vat, total } — 서버 quote 와 같은 계산 */
-  charge(plan, execs = 0) {
-    const supply = this.PRICES[plan] + this.PRICES.perExec * execs;
-    const vat = Math.round(supply * this.VAT_RATE);
-    return { supply, vat, total: supply + vat };
-  },
-  /** 견적 — 서버 billing.js companyQuote 와 같은 규칙 (화면 미리보기 · 데모용, 실제 금액은 서버가 정함)
-   *  kind 'month'(한 달) · 'prorate'(이용 중 늘리기: 오늘 일할, 결제일 그대로) · 'reduce'(이용 중 줄이기: 다음 결제일부터) */
-  quote(c, plan, execs = 0, now = new Date()) {
-    const RANK = { basic: 0, premium: 1 };
-    const m = this.charge(plan, execs), monthly = { supply: m.supply, vat: m.vat, amount: m.total };
-    const base = { plan, extraExecs: execs, supply: m.supply, vat: m.vat, amount: m.total, monthly,
-      orderName: `세일즈플래너 ${this.NAMES[plan]}${execs ? ` + 임원 ${execs}명` : ''} (월 정기)` };
-    const paid = c && c.paidUntil && new Date(c.paidUntil) > now && RANK[c.plan] !== undefined;
-    const addM = (d) => { const x = new Date(d); const day = x.getUTCDate(); x.setUTCMonth(x.getUTCMonth() + 1); if (x.getUTCDate() < day) x.setUTCDate(0); return x.toISOString(); };
-    if (!paid) return { kind: 'month', ...base, nextBillAt: addM(now) };
-    const cur = c.extraExecs || 0;
-    const up = RANK[plan] > RANK[c.plan] || execs > cur, down = RANK[plan] < RANK[c.plan] || execs < cur;
-    if (up && down) return { kind: 'mixed', ...base, amount: 0 };
-    if (down) return { kind: 'reduce', ...base, supply: 0, vat: 0, amount: 0, nextBillAt: c.paidUntil };
-    if (up) {
-      const end = new Date(c.paidUntil), start = new Date(c.paidUntil);
-      const day = start.getUTCDate(); start.setUTCMonth(start.getUTCMonth() - 1); if (start.getUTCDate() < day) start.setUTCDate(0);
-      const cycleDays = Math.round((end - start) / 86400000);
-      const daysLeft = Math.min(cycleDays, Math.max(1, Math.ceil((end - now) / 86400000)));
-      const diff = m.supply - this.charge(c.plan, cur).supply;
-      const supply = Math.floor(diff * daysLeft / cycleDays / 10) * 10, vat = Math.round(supply * this.VAT_RATE);
-      return { kind: 'prorate', ...base, supply, vat, amount: supply + vat, daysLeft, cycleDays, nextBillAt: c.paidUntil };
-    }
-    return { kind: 'month', ...base, nextBillAt: addM(c.paidUntil) };
+  /** 부가세 포함 금액 → 공급가 · 부가세 — 서버 splitVat 와 같은 계산 */
+  splitVat(amount) { const supply = Math.round(amount / (1 + this.VAT_RATE)); return { supply, vat: amount - supply, amount }; },
+  /** AI 비서 견적 — 서버 aiQuote 와 같은 규칙 (화면 미리보기 · 데모용, 실제 금액은 서버가 정함)
+   *  sub: { paidUntil } → 오늘부터 또는 남은 기간 뒤로 1개월 */
+  quote(sub, now = new Date()) {
+    const left = sub && sub.paidUntil && new Date(sub.paidUntil) > now;
+    const start = left ? new Date(sub.paidUntil) : now;
+    const end = new Date(start); const day = end.getUTCDate(); end.setUTCMonth(end.getUTCMonth() + 1); if (end.getUTCDate() < day) end.setUTCDate(0);
+    return { kind: 'month', plan: 'ai', ...this.splitVat(this.PRICES.aiAddon), renew: !!left, periodStart: start.toISOString(), periodEnd: end.toISOString(), orderName: '세일즈플래너 AI 비서 (1개월)' };
   },
   md(iso) { const d = new Date(iso); return `${d.getMonth() + 1}월 ${d.getDate()}일`; },
   untilText(iso) {
@@ -81,8 +56,8 @@ const Plan = {
   summary() {
     const s = this.state();
     if (s.plan === 'free') return this.FREE_TEXT + ' (AI 비서 포함)';
-    if (s.plan === 'expired') return '이용 기간이 끝났어요';
-    if (s.plan === 'trial') return `무료 체험 · ${s.daysLeft}일 남음`;
+    if (s.plan === 'basic') return '기본 기능 무료 · AI 비서는 월 ' + this.won(this.PRICES.aiAddon);
+    if (s.plan === 'trial') return `무료 체험 (AI 비서 포함) · ${s.daysLeft}일 남음`;
     return `${this.NAMES[s.plan]} · ${this.untilText(s.until)}까지`;
   },
 
@@ -95,24 +70,8 @@ const Plan = {
     return `payment.html?from=${from}`;
   },
 
-  /** 기간이 끝났을 때 화면 전체를 덮는 안내 (데이터는 그대로) */
-  lockHtml() {
-    const can = ['ceo', 'secretary'].includes(Store.role);
-    return `<div class="plan-lock card" role="alertdialog" aria-labelledby="lockT">
-      <h2 id="lockT">이용 기간이 끝났어요</h2>
-      <p>일정 · 비서톡 기록은 그대로 보관돼 있어요. 결제하면 바로 다시 쓸 수 있어요.</p>
-      <ul class="plan-mini">
-        <li><b>기본</b> 월 ${this.won(this.PRICES.basic)}</li>
-        <li><b>AI 비서 포함</b> 월 ${this.won(this.PRICES.premium)}</li>
-      </ul>
-      <p class="muted small">VAT 별도 가격이에요 (결제 시 부가세 10% 추가)</p>
-      ${can ? `<a class="btn primary" href="${U.esc(this.payUrl())}">결제하고 계속 쓰기</a>` : '<p class="muted small">회사 대표님이나 비서님께 결제를 요청해 주세요.</p>'}
-      ${Store.mode === 'supabase' ? '<button class="btn quiet" data-logout>로그아웃</button>' : '<button class="btn quiet" data-plan-reset>데모: 체험 기간 다시 시작</button>'}
-    </div>`;
-  },
-  bindLock(root) {
-    root.querySelector('[data-logout]')?.addEventListener('click', () => Store.signOut());
-    root.querySelector('[data-plan-reset]')?.addEventListener('click', () => Store.demoSetCompany({ plan: 'trial', trialUntil: new Date(Date.now() + this.PRICES.trialDays * 86400000).toISOString(), paidUntil: null }));
-  },
+  /** 예전 '기간 끝남' 잠금 화면 — 기본 기능이 무료가 되어 쓰지 않음 (state().active 가 늘 true). 부르는 곳이 남아 있어 빈 화면만 돌려줌 */
+  lockHtml() { return ''; },
+  bindLock() {},
 };
 if (typeof window !== 'undefined') window.Plan = Plan;
