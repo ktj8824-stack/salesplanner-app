@@ -571,6 +571,26 @@
   const isYmd = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && fromDay(toDay(s)) === String(s);   // 2월 30일 같은 날짜는 거절
   const clone = o => JSON.parse(JSON.stringify(o));
 
+  // ---- 우리 말로 바꾸기 (2026-12-10) ----
+  // 업종마다 단계 · 칸 · 부르는 말을 사용자(또는 본사)가 자기 말로 바꿀 수 있어요.
+  //   EDITS[업종 id] = { stages: { 원래 단계: 바꾼 이름 }, fields: { 칸 key: 바꾼 이름 }, words: { customer, visit } }
+  // 서버에는 늘 '원래 단계 이름'으로 저장하고(toCanon), 화면 · 계산은 바꾼 이름으로 해요(fromCanon).
+  // 그래서 이름을 바꿔도 저장된 고객은 그대로이고, 본사와 팀원이 같은 고객을 다른 이름으로 봐도 섞이지 않아요.
+  const EDITS = {};
+  const EDIT_MAX = { stage: 20, field: 20, word: 10 };
+  function applyEdit(c, e) {
+    if (!e) return c;
+    if (e.stages) {
+      const m = s => e.stages[s] || s;
+      c.stages = c.stages.map(m);
+      if (c.win) c.win = m(c.win);
+      c.rules = (c.rules || []).map(r => (r.stage ? Object.assign({}, r, { stage: m(r.stage) }) : r));
+    }
+    if (e.fields) c.fields = (c.fields || []).map(f => (e.fields[f.key] ? Object.assign({}, f, { label: e.fields[f.key] }) : f));
+    if (e.words) c.words = Object.assign({}, c.words || {}, e.words);
+    return c;
+  }
+
   const Templates = {
     FIELD_TYPES, RULE_ON, LIMITS, TYPES, CYCLE, GROUPS,
     /** 묶음 (업종 id 또는 템플릿) — 고르는 화면 · 머리 글자용. 계산은 type() */
@@ -613,18 +633,73 @@
       return out.sort((a, b) => b.score - a.score || (b.t.rep ? 1 : 0) - (a.t.rep ? 1 : 0)).map(x => x.t);
     },
     /** 업종 목록 (첫 화면용 · '직접 만들기' 바탕은 뺌). type 을 주면 그 방식만 */
-    list(type) { return Object.values(BASE).filter(t => !t.hidden && (!type || t.type === type)).map(t => ({ id: t.id, name: t.name, type: t.type, rep: !!t.rep, stages: t.stages.slice() })); },
+    list(type) { return Object.values(BASE).filter(t => !t.hidden && (!type || t.type === type)).map(t => ({ id: t.id, name: t.name, type: t.type, rep: !!t.rep, stages: t.stages.map(s => this.fromCanon(t.id, s)) })); },
 
     /** 기본 템플릿 하나 (복사본 — 고쳐도 원본은 그대로). label: 직접 적은 업종 이름 */
     get(id, label) {
       const t = BASE[id]; if (!t) throw new Error('없는 업종 템플릿: ' + id);
-      const c = clone(t); if (label && String(label).trim()) c.name = String(label).trim().slice(0, 20);
+      const c = applyEdit(clone(t), EDITS[id]); if (label && String(label).trim()) c.name = String(label).trim().slice(0, 20);
       return c;
     },
     has(id) { return !!BASE[id]; },
 
+    // ---- 우리 말로 바꾸기 ----
+    /** 지금 쓰는 바꾼 이름들 전부 바꿔 끼우기 { 업종 id: edit } (앱을 열 때 · 저장한 뒤) */
+    // 서버에서 온 이름도 다시 정리 (앱을 거치지 않고 넣은 꺾쇠 · 따옴표 · 긴 글 · 모르는 칸은 버림 · 잘못된 건 통째로 무시)
+    setEdits(map) {
+      Object.keys(EDITS).forEach(k => delete EDITS[k]);
+      Object.entries(map && typeof map === 'object' ? map : {}).forEach(([k, e]) => {
+        if (!BASE[k] || !e || typeof e !== 'object') return;
+        let c = null; try { c = this.cleanEdit(k, e); } catch { /* 겹치는 이름 등 */ }
+        if (c) EDITS[k] = c;
+      });
+    },
+    /** 이 업종에 바꾼 이름 (없으면 null) */
+    edit(id) { return EDITS[id] ? clone(EDITS[id]) : null; },
+    /** 원래 템플릿 (바꾼 이름 없이) — 고치는 화면에서 '기본: …' 보여 줄 때 */
+    original(id) { const t = BASE[id]; if (!t) throw new Error('없는 업종 템플릿: ' + id); return clone(t); },
+    /** 저장된 원래 단계 이름 → 화면 이름 */
+    fromCanon(id, stage) { const e = EDITS[id]; return (e && e.stages && e.stages[stage]) || stage; },
+    /** 화면 이름 → 저장할 원래 단계 이름 */
+    toCanon(id, stage) {
+      const e = EDITS[id]; if (!e || !e.stages) return stage;
+      const hit = Object.keys(e.stages).find(k => e.stages[k] === stage);
+      return hit || stage;
+    },
+    /** 코드에 적힌 원래 단계 이름('계약' 등)이 이 템플릿에서 뭐라고 불리는지 */
+    st(t, stage) { return this.fromCanon(t && (t.base || t.id), stage); },
+    /**
+     * 바꾼 이름 정리 + 검사. 비었거나 원래와 같은 이름은 빼고, 겹치는 단계 이름은 오류.
+     * → 깨끗한 edit (바꾼 게 없으면 null). 잘못되면 Error(errors)
+     */
+    cleanEdit(id, e) {
+      const base = this.original(id), out = {}, errors = [];
+      const tidy = (v, n) => String(v == null || typeof v === 'object' ? '' : v).replace(/[<>"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+      const st = {};
+      base.stages.forEach(s => { const v = tidy(e && e.stages && e.stages[s], EDIT_MAX.stage); if (v && v !== s) st[s] = v; });
+      if (Object.keys(st).length) out.stages = st;
+      const fl = {};
+      (base.fields || []).forEach(f => { const v = tidy(e && e.fields && e.fields[f.key], EDIT_MAX.field); if (v && v !== f.label) fl[f.key] = v; });
+      if (Object.keys(fl).length) out.fields = fl;
+      const w = {};
+      const defWord = k => (k === 'noun' ? this.type(id).noun : this.word(base, k));
+      ['noun', 'customer', 'visit'].forEach(k => { const v = tidy(e && e.words && e.words[k], EDIT_MAX.word); if (v && v !== defWord(k)) w[k] = v; });
+      if (Object.keys(w).length) out.words = w;
+      const names = base.stages.map(s => st[s] || s);
+      const dup = names.filter((n, i) => names.indexOf(n) !== i);
+      if (dup.length) errors.push(`같은 이름의 단계가 있어요: ${[...new Set(dup)].join(', ')}`);
+      const v = this.validate(applyEdit(clone(base), out));
+      v.errors.forEach(x => { if (!errors.includes(x) && !/^같은 이름의 단계/.test(x)) errors.push(x); });
+      if (errors.length) { const err = new Error(errors.join(' · ')); err.errors = errors; throw err; }
+      return Object.keys(out).length ? out : null;
+    },
+
     /** 영업 방식 정보 (업종 id 또는 템플릿) */
-    type(t) { const id = typeof t === 'string' ? (BASE[t] || {}).type : t && t.type; return TYPES[id] || TYPES.personal; },
+    type(t) {
+      const id = typeof t === 'string' ? (BASE[t] || {}).type : t && t.type, ty = TYPES[id] || TYPES.personal;
+      // '우리 말로'에서 목록 이름(고객 · 거래처 · 회원 …)을 바꿨으면 그 이름
+      return t && typeof t === 'object' && t.words && t.words.noun ? Object.assign({}, ty, { noun: t.words.noun }) : ty;
+    },
 
     /** '직접 만들기' 질문 두 개 → 영업 방식 · 바탕 템플릿
      *  who: 'person'(개인) | 'company'(사업자) · how: 'once'(한 번 크게) | 'repeat'(계속 거래) */

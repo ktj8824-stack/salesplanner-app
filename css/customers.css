@@ -347,3 +347,15 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .pk-paid { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 6px; background: #b8913a; color: #fff; font-weight: 700; }
 .pk-ai .pk-price { margin-left: auto; font-weight: 700; font-size: 14px; }
 .pk-ai .pk-price small { flex-basis: auto; display: inline; font-weight: 400; font-size: 11px; color: #888; }
+
+/* 우리 말로 바꾸기 · 이 흐름이 맞나요? (2026-12-10) */
+.sp-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 8px; }
+.sp-flowstep { padding: 6px 12px; border-radius: 999px; background: #f3efe6; color: var(--ink); font-weight: 600; font-size: 14px; }
+.sp-flowarrow { color: #b8913a; font-weight: 700; }
+.sp-flowmeta { font-size: 13.5px; line-height: 1.6; margin: 4px 0 10px; }
+.sp-words h3 { font-size: 14px; margin: 16px 0 8px; color: var(--ink); }
+.sp-words h3 small { font-weight: 400; font-size: 12px; }
+.sp-wordrow > span { display: flex; justify-content: space-between; gap: 8px; }
+.sp-wordrow small { color: #999; font-size: 12px; }
+.sp-wordrow input:disabled { background: #f6f6f6; color: #888; }
+.sp-flownote { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: #f3efe6; color: #7a5a1c; font-size: 13px; font-weight: 600; }

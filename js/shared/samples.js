@@ -280,7 +280,7 @@ const Samples = (() => {
         const fields = Object.assign({ __sample: 1 }, sp.f(i, A));
         if (i === 7 || i === 8) fields.referrer = pool[4];
         if (i === 9) fields.referrer = pool[5];
-        if (si >= wi) { fields.__care = { [stages[wi]]: A(i === 6 ? -400 : ago) }; fields.__winAt = A(ago); }
+        if (si >= wi) { fields.__care = { [typeof Templates !== 'undefined' && Templates.toCanon ? Templates.toCanon(t.base || t.id, stages[wi]) : stages[wi]]: A(i === 6 ? -400 : ago) }; fields.__winAt = A(ago); }
         customers.push({ key: 'k' + i, name: pool[i], phone: phone(i), stage: st(si), stageAt: A(ago), lastActivityAt: A(lt), fields,
           birthday: i === 0 ? bd(0) : i === 3 ? bd(3) : i === 6 ? bd(12) : null, address: PERSONAL_ADDR[i],
           nextContact: i === 3 ? { date: A(-2), task: '결정했는지 확인' } : i === 1 ? { date: A(0), task: '상담 날짜 잡기' } : i === 10 ? { date: A(1), task: '다시 전화' } : null });

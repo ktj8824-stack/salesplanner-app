@@ -106,7 +106,7 @@ const CareUI = (() => {
 
   // ───────── 출고 진행 (자동차) ─────────
   function shipView() {
-    const t = tpl(), i = t.stages.indexOf('계약');
+    const t = tpl(), i = t.stages.indexOf(T.st(t, '계약'));
     const rows = list().filter(c => t.stages.indexOf(c.stage) >= i && Care.ship(c).at < Care.SHIP.length);
     if (!rows.length) return '<section class="sp-card"><h2>출고 진행판</h2><p class="sp-muted">계약 단계로 넘어간 고객이 생기면 출고까지의 진행이 여기에 모여요.</p></section>';
     return rows.map(c => shipCard(c)).join('');
@@ -239,7 +239,7 @@ const CareUI = (() => {
 
   function personalSecs(t, c, care) {
     const out = [], base = t.base || t.id, wi = t.stages.indexOf(T.winStage(t));
-    if ((base === 'auto') && t.stages.indexOf(c.stage) >= t.stages.indexOf('계약') && Care.ship(c).at < Care.SHIP.length) out.push(`<section class="sp-sec">${shipCard(c).replace('<section class="sp-card">', '<div>').replace(/<\/section>$/, '</div>').replace('<h2>', '<h3>출고 진행판 · ').replace('</h2>', '</h3>')}</section>`);
+    if ((base === 'auto') && t.stages.indexOf(c.stage) >= t.stages.indexOf(T.st(t, '계약')) && Care.ship(c).at < Care.SHIP.length) out.push(`<section class="sp-sec">${shipCard(c).replace('<section class="sp-card">', '<div>').replace(/<\/section>$/, '</div>').replace('<h2>', '<h3>출고 진행판 · ').replace('</h2>', '</h3>')}</section>`);
     if (care.length) out.push(`<section class="sp-sec"><h3>계약 후 관리 일정 <span class="sp-muted">자동으로 깔려요</span></h3>
       <ol class="sp-care">${care.map(s => `<li class="${s.state}"><b>${s.days >= 365 ? Math.round(s.days / 365) + '년' : s.days >= 30 ? Math.round(s.days / 30) + '개월' : s.days + '일'}</b><span>${esc(s.label)}<small>${s.state === 'done' ? '연락함' : s.state === 'due' ? (s.date === today() ? '오늘' : md(s.date) + ' · 연락할 때') : md(s.date)}</small></span>
         ${s.state === 'due' && c.phone ? `<button class="sp-btn" data-sp="msg" data-id="${esc(c.id)}">문자</button>` : ''}</li>`).join('')}</ol>

@@ -92,7 +92,7 @@ const Sales = (() => {
     // 2026-12-08 점검: 고객 화면을 열어도 고객이 안 보임(6줄 뒤) · 검색이 없음 → 머리를 줄이고 검색 칸을 맨 위에
     box.innerHTML = `
       <header class="sp-head">
-        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button>${window.PackUI ? ' <button class="sp-link" data-pk="tools">내 도구</button>' : ''} <button class="sp-link" data-sp="export">엑셀로 내보내기</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
+        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button>${window.PackUI ? ' <button class="sp-link" data-pk="tools">내 도구</button>' : ''} <button class="sp-link" data-sp="words">우리 말로</button> <button class="sp-link" data-sp="export">엑셀로 내보내기</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
         <div class="sp-headbtns"><button class="sp-btn sp-gold" data-sp="send">메시지 보내기</button><button class="sp-btn" data-sp="import">엑셀 가져오기</button><button class="sp-btn sp-dark" data-sp="add">+ ${esc(customerWord(t))} 등록</button></div>
       </header>
       <div class="sp-search"><input type="search" data-search value="${esc(q)}" placeholder="이름 · 전화번호 · ${T.type(t).id === 'personal' ? '메모' : '회사 · 담당자'}로 찾기" aria-label="${esc(customerWord(t))} 찾기" enterkeyhint="search" autocomplete="off"></div>
@@ -205,6 +205,7 @@ const Sales = (() => {
       const n = move ? await DB.moveCustomers(list, id) : 0;
       await DB.setTemplate(id, label); await seedDemo(id);
       tab = 0; pickQ = ''; picking = false; closeModal(); done(n); picked();
+      setTimeout(() => flowCheck(id), 120);   // '이 흐름이 맞나요?' (업종마다 처음 한 번)
     });
     if (!list.length) return go(false);
     const from = tpl(), to = label || T.get(id).name, u = unitOf(from);
@@ -218,6 +219,67 @@ const Sales = (() => {
     m.querySelector('[data-mv="move"]').onclick = () => go(true);
     m.querySelector('[data-mv="keep"]').onclick = () => go(false);
   }
+  // ───────── 우리 말로 바꾸기 (2026-12-10) ─────────
+  // 업종마다 부르는 말이 달라서 '우리는 이렇게 안 불러요' 하는 순간 앱을 떠나요.
+  // 그래서 단계 · 칸 · 부르는 말을 내 말로 바꿀 수 있게 하고, 업종을 고르면 흐름을 먼저 보여 줘요.
+  // 저장은 원래 이름으로 해서(SalesStore · Templates) 이름을 바꿔도 고객 기록은 그대로예요. 본사가 정한 업종이면 본사 이름 그대로.
+  const FLOW_SEEN = 'sp_flow_seen';
+  const refreshAll = () => { if (typeof App !== 'undefined' && App.render) App.render(); else render(); };
+  function flowCheck(id) {
+    let seen = {}; try { seen = JSON.parse(localStorage.getItem(FLOW_SEEN)) || {}; } catch { /* */ }
+    if (seen[id] || S().templateId !== id) return;
+    seen[id] = 1; try { localStorage.setItem(FLOW_SEEN, JSON.stringify(seen)); } catch { /* */ }
+    const t = tpl(), lock = DB.locked(id), fields = (t.fields || []).filter(f => !String(f.key).startsWith('__')).slice(0, 6);
+    const note = [...document.querySelectorAll('.sp-toast')].map(x => { const s = x.textContent; x.remove(); return s; }).join(' · ');   // 알림이 '네' 버튼을 가려서 창 안으로
+    const m = modal(`${note ? `<p class="sp-flownote">${esc(note)}</p>` : ''}<h2>'${esc(t.name)}'은 이렇게 진행돼요</h2>
+      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어예요.' : '우리 영업에서 다르게 부르는 말이 있으면 지금 바꿔 두세요. 나중에 고객 화면 위 \'우리 말로\'에서도 바꿀 수 있어요.'}</p>
+      <div class="sp-flow">${t.stages.map(s => `<span class="sp-flowstep">${esc(s)}</span>`).join('<span class="sp-flowarrow" aria-hidden="true">→</span>')}</div>
+      <p class="sp-flowmeta">목록 <b>${esc(customerWord(t))}</b> · 부를 때 <b>${esc(T.word(t, 'customer'))}</b> · 만나는 일 <b>${esc(T.word(t, 'visit'))}</b>${fields.length ? `<br><span class="sp-muted">기록 칸: ${fields.map(f => esc(f.label)).join(' · ')}</span>` : ''}</p>
+      <div class="sp-actions sp-stack">
+        <button type="button" class="sp-btn sp-dark sp-wide" data-fc="ok">네, 이대로 시작</button>
+        ${lock ? '' : '<button type="button" class="sp-btn sp-wide" data-fc="edit">우리 말로 바꾸기</button>'}
+      </div>`);
+    m.querySelector('[data-fc="ok"]').onclick = closeModal;
+    const ed = m.querySelector('[data-fc="edit"]'); if (ed) ed.onclick = () => wordsSheet();
+  }
+  function wordsSheet() {
+    const id = S().templateId; if (!id) return;
+    const o = T.original(id), cur = T.edit(id) || {}, lock = DB.locked(id), dis = lock ? ' disabled' : '';
+    const ow = o.words || {}, cw = cur.words || {}, cs = cur.stages || {}, cf = cur.fields || {};
+    const fields = (o.fields || []).filter(f => !String(f.key).startsWith('__'));
+    const inp = (name, v, ph, max, extra = '') => `<input ${name} maxlength="${max}" value="${esc(v || '')}" placeholder="${esc(ph)}"${dis}${extra}>`;
+    const row = (label, def, input) => `<label class="sp-field sp-wordrow"><span>${esc(label)} <small>기본: ${esc(def)}</small></span>${input}</label>`;
+    const m = modal(`<h2>우리 말로 바꾸기</h2>
+      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어를 쓰고 있어요. 바꾸려면 본사에 말해 주세요.' : '내 영업에서 쓰는 말로 바꿔요. 비워 두면 기본 이름을 써요. 바꿔도 저장된 고객 · 기록은 그대로예요.'}</p>
+      <form class="sp-words">
+        <h3>부르는 말</h3>
+        ${row('목록 이름', T.type(id).noun, inp('data-w="noun"', cw.noun, T.type(id).noun, 10))}
+        ${row('부를 때', ow.customer || '고객님', inp('data-w="customer"', cw.customer, ow.customer || '고객님', 10))}
+        ${row('만나는 일', ow.visit || '방문', inp('data-w="visit"', cw.visit, ow.visit || '방문', 10))}
+        <h3>진행 단계 <small class="sp-muted">순서는 그대로</small></h3>
+        ${o.stages.map((st, i) => row(`${i + 1}단계`, st, inp(`data-si="${i}"`, cs[st], st, 20))).join('')}
+        ${fields.length ? `<h3>기록 칸</h3>${fields.map(f => row(f.label, f.label, inp(`data-fk="${esc(f.key)}"`, cf[f.key], f.label, 20))).join('')}` : ''}
+        <div class="sp-err" aria-live="polite"></div>
+        <div class="sp-actions">
+          ${!lock && T.edit(id) ? '<button type="button" class="sp-btn" data-wd="reset">처음 이름으로</button>' : ''}
+          <button type="button" class="sp-btn" data-sp="close">닫기</button>
+          ${lock ? '' : '<button class="sp-btn sp-dark">저장</button>'}
+        </div>
+      </form>`);
+    const f = m.querySelector('form'), err = m.querySelector('.sp-err');
+    const save = edit => act(async () => { await DB.setEdit(id, edit); closeModal(); refreshAll(); toast(edit ? '우리 말로 바꿨어요' : '처음 이름으로 돌렸어요'); });
+    const rs = m.querySelector('[data-wd="reset"]'); if (rs) rs.onclick = () => { if (confirm('바꾼 이름을 모두 지우고 처음 이름으로 돌릴까요?')) save(null); };
+    f.onsubmit = e => {
+      e.preventDefault(); if (lock) return;
+      const raw = { stages: {}, fields: {}, words: {} };
+      f.querySelectorAll('[data-si]').forEach(x => { raw.stages[o.stages[+x.dataset.si]] = x.value; });
+      f.querySelectorAll('[data-fk]').forEach(x => { raw.fields[x.dataset.fk] = x.value; });
+      f.querySelectorAll('[data-w]').forEach(x => { raw.words[x.dataset.w] = x.value; });
+      let edit; try { edit = T.cleanEdit(id, raw); } catch (e2) { err.textContent = e2.message; return; }
+      save(edit);
+    };
+  }
+
   /** 다른 업종에 들어 있어 안 보이는 고객 (예전 업종 · 본사가 다른 업종으로 배정한 고객) */
   function hiddenBar() {
     const other = S().customers.filter(c => c.templateId !== S().templateId && !Samples.isSample(c));
@@ -382,7 +444,7 @@ const Sales = (() => {
 
   /** 단계가 바뀔 때: 들어간 날 기록(계약 후 관리 일정의 시작) · 계약하면 소개해 준 분께 감사 연락 알림 */
   async function stageHook(t, c, to, d) {
-    c.fields = Object.assign({}, c.fields, { __care: Object.assign({}, (c.fields || {}).__care, { [to]: d }) });
+    c.fields = Object.assign({}, c.fields, { __care: Object.assign({}, (c.fields || {}).__care, { [T.toCanon(c.templateId, to)]: d }) });   // 원래 단계 이름으로 (이름을 바꿔도 그대로)
     if (to !== T.winStage(t)) return;
     const r = Care.plain((c.fields || {}).referrer); if (!r) return;
     const p = mine().find(x => x.id !== c.id && Care.plain(x.name) === r);
@@ -900,6 +962,7 @@ const Sales = (() => {
     else if (k === 'add') addCustomer();
     else if (k === 'import') importSheet();
     else if (k === 'export') exportList();
+    else if (k === 'words') wordsSheet();
     else if (k === 'send') sendSheet();
     else if (k === 'sample-add') act(async () => { const n = await insertSamples(S().templateId); tab = 0; view = 'temp'; toast(`예시 ${n}${typeOf().id === 'personal' ? '명' : '곳'}을 넣었어요 · 홈에서 오늘 할 일도 보여요`); });
     else if (k === 'sample-del') { if (confirm('예시 고객과 그 기록 · 예시 일정을 모두 지울까요? 직접 넣은 고객은 그대로예요.')) act(async () => { const n = await removeSamples(); toast(`예시 ${n}개를 지웠어요`); }); }

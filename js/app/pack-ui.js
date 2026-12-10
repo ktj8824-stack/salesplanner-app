@@ -67,7 +67,7 @@ const PackUI = (() => {
       if (on('explain') && st >= Math.max(0, wi - 1)) {
         const e = P().explainState(c, t);
         out.push(sec('상담 설명 체크표', `${e.done}/${e.total}`, `${e.items.map(x => `<label class="sp-chk"><input type="checkbox" data-pk="exp" data-id="${esc(c.id)}" data-i="${x.i}" ${x.date ? 'checked' : ''}><span>${esc(x.label)}${x.date ? ` <small>${md(x.date)}</small>` : ''}</span></label>`).join('')}
-          ${e.done < e.total ? `<p class="sp-tipline">${/청약/.test(t.stages.join()) ? '청약' : '계약'} 전에 다 설명했는지 확인하고 날짜를 남겨 둬요. 나중에 "그런 말 못 들었다"는 다툼에 근거가 돼요</p>` : ''}`));
+          ${e.done < e.total ? `<p class="sp-tipline">${esc(t.stages.includes(T.st(t, '청약')) ? T.st(t, '청약') : T.st(t, '계약'))} 전에 다 설명했는지 확인하고 날짜를 남겨 둬요. 나중에 "그런 말 못 들었다"는 다툼에 근거가 돼요</p>` : ''}`));
       }
       if (on('docs')) {
         const d = P().docState(t, c);
@@ -104,7 +104,7 @@ const PackUI = (() => {
           ${n ? `<p class="${n <= td ? 'sp-alert' : 'sp-muted small'}">다음 관리 ${md(n)}${n <= td ? ' · 지금 들를 때예요' : ''}${f.__careLast ? ` · 지난 관리 ${md(f.__careLast)}` : ''}</p>` : `<p class="sp-muted small">${t.base === 'door' || t.id === 'door' ? '화장품을 다 쓸 때쯤(리필) 주기를 고르면 들를 날을 알려 드려요. 리필 날이 새 제품 이야기를 꺼내기 가장 좋은 날이에요' : '필터 교체 · 점검 주기를 고르면 들를 날을 알려 드려요. 관리 방문 날이 재계약 · 추가 상품 이야기를 꺼내기 가장 좋은 날이에요'}</p>`}
           ${f.__careCycle ? btn('cc-done', c.id, '관리 다녀옴', 'sp-dark') : ''}`));
       }
-      if (on('progress') && st >= t.stages.indexOf('계약')) {
+      if (on('progress') && st >= t.stages.indexOf(T.st(t, '계약'))) {
         const p = P().progressState(c);
         out.push(sec('공정 진행', `${p.pct}%`, `<ol class="sp-ship">${p.steps.map(s => `<li class="${s.date ? 'done' : p.now && p.now.i === s.i ? 'now' : 'later'}"><button type="button" data-pk="pg" data-id="${esc(c.id)}" data-i="${s.i}"><b>${esc(s.label)}</b><small>${s.date ? md(s.date) : p.now && p.now.i === s.i ? '진행 중 · 끝나면 누르기' : ''}</small></button></li>`).join('')}</ol>
           <p class="sp-memlabel">현장 사진 <span class="sp-muted">최근 4장</span></p>${photoRow(c, '__sitePh', 4)}
@@ -383,8 +383,9 @@ const PackUI = (() => {
           briefing: { customerId: c.id, who: c.name, purpose: `시승${td.model ? ' · ' + td.model : ''}` } });
         setF(c, { __testDrive: td });
         c.nextContact = { date: U.addDays(td.date, 1), task: '시승 다음 날 · 타 보신 느낌 확인' };
-        if (t.stages.includes('시승') && t.stages.indexOf(c.stage) < t.stages.indexOf('시승')) {
-          const r = T.moveStage(t, c, '시승', today(), 'auto'); Object.assign(c, r.customer);
+        const td2 = T.st(t, '시승');   // 이름을 바꿨으면 바꾼 이름
+        if (t.stages.includes(td2) && t.stages.indexOf(c.stage) < t.stages.indexOf(td2)) {
+          const r = T.moveStage(t, c, td2, today(), 'auto'); Object.assign(c, r.customer);
           await SalesStore.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', today());
         }
         await SalesStore.updateCustomer(c); K().closeModal();
