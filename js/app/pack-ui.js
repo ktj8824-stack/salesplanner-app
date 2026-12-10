@@ -231,12 +231,30 @@ const PackUI = (() => {
       ${tools.length ? `<div class="sp-actions">${tools.join('')}</div>` : ''}</section>`;
   }
 
+  /** 도구 고르기 창 맨 위 'AI 비서 · 유료' 줄 (2026-12-10: 유료는 AI 비서 하나). 켜고 끄는 게 아니라 요금제로 열려요 */
+  function aiRow() {
+    const PL = window.Plan;
+    let st = 'AI 비서 포함 요금제에서 쓸 수 있어요', cls = '';
+    try {
+      if (PL && PL.state) {
+        const s = PL.state();
+        if (s.plan === 'free') { st = `출시 기념으로 ${PL.FREE_TEXT}예요`; cls = 'on'; }
+        else if (s.ai) { st = `사용 중 · ${PL.summary()}`; cls = 'on'; }
+        else if (!(PL.payHidden && PL.payHidden()) && PL.payUrl) st += ` · <a href="${esc(PL.payUrl())}">요금제 보기</a>`;
+      }
+    } catch { /* 요금 정보를 못 읽으면 기본 안내 */ }
+    return `<div class="pk-ai ${cls}"><b>AI 비서</b> <em class="pk-paid">유료</em>
+      <small>말 한마디로 일정 · 고객 기록 정리 · 명함 읽기 · 고객별 문자 초안 · 아침 브리핑</small>
+      <small class="pk-aist">${st.includes('<a ') ? st : esc(st)}</small></div>`;
+  }
+
   /** 도구 고르기 (2026-12-10) — 업종이 정해 주던 도구를 하는 일별로 보고 켜고 끔. 업종 추천은 '추천' 표시 */
   function toolsSheet() {
     const base = T.get(S().templateId, S().industryName), cur = Array.isArray(S().tools) ? S().tools : null;
     const cat = P().catalog(base, cur);
     const m = K().modal(`<h2>내 도구 고르기</h2>
-      <p class="sp-muted">업종과 상관없이, 필요한 도구만 켜세요. <b>추천</b>은 '${esc(base.name)}'에 처음 켜 둔 것이에요.</p>
+      <p class="sp-muted">도구는 모두 <b>무료</b>예요. 업종과 상관없이 필요한 것만 켜세요. <b>추천</b>은 '${esc(base.name)}'에 처음 켜 둔 것이에요.</p>
+      ${aiRow()}
       <form class="pk-tools">
         ${cat.map(g => `<fieldset class="pk-cat"><legend>${esc(g.name)} <small>${esc(g.desc)}</small></legend>
           ${g.tools.filter(x => x.ok).map(x => `<label class="sp-chk"><input type="checkbox" name="tool" value="${x.k}" ${x.on ? 'checked' : ''}>

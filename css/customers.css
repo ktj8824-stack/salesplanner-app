@@ -339,3 +339,8 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .pk-rec, .pk-for { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 6px; }
 .pk-rec { background: #fff1d6; color: #7a5a1c; }
 .pk-for { background: #eef0f3; color: #666; }
+.pk-ai { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 10px 0 4px; padding: 12px 14px; border: 1.5px solid #b8913a; border-radius: 12px; background: #fffaf0; }
+.pk-ai b { font-size: 15px; }
+.pk-ai small { flex-basis: 100%; color: #666; font-size: 12.5px; }
+.pk-ai .pk-aist { color: #7a5a1c; font-weight: 600; }
+.pk-paid { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 6px; background: #b8913a; color: #fff; font-weight: 700; }
