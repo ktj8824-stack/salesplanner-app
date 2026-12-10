@@ -239,7 +239,7 @@ const Samples = (() => {
         if (i === 2) { fields.__ar = [{ d: A(-40), a: 45 }]; fields.unpaid = 45; }
         if (i === 3) fields.nextDelivery = A(1);
         if (i === 8) fields.unpaid = 60;
-        if (t.base === 'pharma' || t.id === 'pharma') { fields.dept = (shopName(i).match(/\((.+)\)/) || [])[1] || ''; if (i < 3) fields.bestTime = '점심 직후'; }
+        if (t.base === 'pharma' || t.id === 'pharma') { fields.dept = (shopName(i).match(/\((.+)\)/) || [])[1] || ''; if (i < 3) fields.bestTime = '점심 직후'; if (i === 6) fields.rival = '다른 회사 해열제 시럽'; }
         else fields.owner = ['김 사장님', '박 사장님', '이 점장님', '최 사장님', '영양사님', '정 사장님', '한 점장님', '오 사장님', '윤 사장님', '서 사장님', '조 사장님', '문 사장님'][i];
         customers.push({ key, name: shopName(i), phone: phone(i), stage: st(si), stageAt: A(ago), lastActivityAt: A(lastTouch[i]), fields, birthday: null,
           address: ROUTE_ADDR[i], nextContact: i === 6 ? { date: A(-1), task: '샘플 반응 확인' } : null });

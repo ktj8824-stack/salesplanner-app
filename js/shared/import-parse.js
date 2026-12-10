@@ -112,7 +112,56 @@
     return { items, map, hasHead, total: body.length, cut: body.length > MAX };
   }
 
-  const api = { parse, table, phone, birthday, MAX };
+  // ───────── 내보내기 (2026-12-10) ─────────
+  // 엑셀에서 바로 열리는 CSV. 제목 줄은 가져오기가 알아보는 이름이라, 내보낸 파일을 그대로 다시 가져올 수 있어요
+  /** 칸 하나: 쉼표 · 따옴표 · 줄바꿈은 따옴표로 감싸고, =+-@ 로 시작하면 엑셀이 수식으로 읽지 않게 ' 를 붙임 */
+  function cell(v) {
+    let x = Array.isArray(v) ? v.join(', ') : v == null ? '' : typeof v === 'object' ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(x)) x = "'" + x;
+    return /[",\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
+  }
+  /**
+   * @param t          업종 템플릿 (단계 · 업종 칸 제목)
+   * @param customers  내보낼 고객
+   * @param opts       { acts: 활동 기록(메모를 붙임), extra: [{ label, get(c) }] 맨 앞에 더할 칸 (본사: 담당) }
+   * @returns CSV 글자 (첫 글자 BOM — 엑셀이 한글을 깨뜨리지 않게)
+   */
+  function toCsv(t, customers, opts) {
+    opts = opts || {};
+    const acts = opts.acts || [], extra = opts.extra || [];
+    const memos = {};
+    for (const a of acts) if (a.kind === 'memo' && a.body && a.body.text) (memos[a.customerId] = memos[a.customerId] || []).push(a);
+    const fields = ((t && t.fields) || []).filter(f => f.key && !String(f.key).startsWith('__'));
+    const day = v => (v ? String(v).slice(0, 10) : '');
+    const head = [...extra.map(x => x.label), '이름', '전화번호', '회사', '직함', '이메일', '주소', '단계', '생일', '다음 연락', '다음 연락 할 일', '마지막 활동', ...fields.map(f => f.label), '메모'];
+    const rows = customers.map(c => {
+      const f = c.fields || {}, m = (memos[c.id] || []).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 3).map(a => `${day(a.date)} ${a.body.text}`);
+      return [...extra.map(x => x.get(c)), c.name, c.phone, c.org, c.title, c.email, c.address, c.stage, c.birthday,
+        day(c.nextContact && c.nextContact.date), c.nextContact && c.nextContact.task, day(c.lastActivityAt),
+        ...fields.map(x => f[x.key]), m.join(' / ')];
+    });
+    return '\uFEFF' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  }
+  /** 파일 이름: 세일즈플래너_고객_보험_2026-12-10.csv */
+  const fileName = (label, today) => `세일즈플래너_고객_${String(label || '').replace(/[\\/:*?"<>|·\s]+/g, '_').replace(/^_+|_+$/g, '')}_${today}.csv`;
+  /** 폰은 공유 창(카톡 · 메일 · 드라이브), 컴퓨터는 바로 내려받기 */
+  function download(name, text) {
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    try {
+      const file = new File([blob], name, { type: 'text/csv' });
+      if (root.matchMedia && root.matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+        return navigator.share({ files: [file], title: name }).then(() => 'share', e => (e && e.name === 'AbortError' ? 'cancel' : save()));
+      }
+    } catch { /* 공유가 안 되면 내려받기 */ }
+    return Promise.resolve(save());
+    function save() {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      return 'download';
+    }
+  }
+
+  const api = { parse, table, phone, birthday, MAX, toCsv, fileName, download };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ImportParse = api;
 })(typeof window !== 'undefined' ? window : globalThis);

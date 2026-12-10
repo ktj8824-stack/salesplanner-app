@@ -245,7 +245,7 @@ const PackUI = (() => {
     } catch { /* 요금 정보를 못 읽으면 기본 안내 */ }
     const price = (PL && PL.PRICES && PL.PRICES.aiAddon) || 4900;   // plan.js 가 없는 화면(customers.html)도 같은 값
     return `<div class="pk-ai ${cls}"><b>AI 비서</b> <em class="pk-paid">유료</em> <span class="pk-price">월 ${won(price)}원 <small>부가세 포함</small></span>
-      <small>명함 읽기 한 달 300장 (무료는 10장) · 고객별 AI 문자 초안 · 말 한마디 · 아침 브리핑은 누구나 무료</small>
+      <small>명함 읽기 한 달 100장 (무료는 10장) · 고객별 AI 문자 초안 · 말 한마디 · 아침 브리핑은 누구나 무료</small>
       <small class="pk-aist">${st.includes('<a ') ? st : esc(st)}</small></div>`;
   }
 

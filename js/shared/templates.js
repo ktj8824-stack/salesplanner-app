@@ -435,9 +435,11 @@
       id: 'pharma', type: 'route', name: '제약·의료기기',
       win: '처방·도입',
       stages: ['방문', '디테일링', '샘플', '처방·도입'],
-      fields: ROUTE_FIELDS.concat([
+      // 납품 · 미수금 칸은 그대로 둠 — 의료기기 · 직거래(직납) 품목은 영업사원이 납품 · 수금까지 챙김
+      fields: ROUTE_FIELDS.map(f => (f.key === 'items' ? Object.assign({}, f, { label: '처방 · 납품 품목' }) : f)).concat([
         { key: 'dept', label: '진료과', type: 'text' },
         { key: 'bestTime', label: '선호 방문 시간', type: 'text' },
+        { key: 'rival', label: '쓰는 경쟁 제품', type: 'text' },
       ]),
       rules: [
         { id: 'cycle', on: 'cycle', field: 'cycle', days: 0, task: '방문 주기 — 들를 때예요' },

@@ -92,7 +92,7 @@ const Sales = (() => {
     // 2026-12-08 점검: 고객 화면을 열어도 고객이 안 보임(6줄 뒤) · 검색이 없음 → 머리를 줄이고 검색 칸을 맨 위에
     box.innerHTML = `
       <header class="sp-head">
-        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button>${window.PackUI ? ' <button class="sp-link" data-pk="tools">내 도구</button>' : ''}</div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
+        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button>${window.PackUI ? ' <button class="sp-link" data-pk="tools">내 도구</button>' : ''} <button class="sp-link" data-sp="export">엑셀로 내보내기</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
         <div class="sp-headbtns"><button class="sp-btn sp-gold" data-sp="send">메시지 보내기</button><button class="sp-btn" data-sp="import">엑셀 가져오기</button><button class="sp-btn sp-dark" data-sp="add">+ ${esc(customerWord(t))} 등록</button></div>
       </header>
       <div class="sp-search"><input type="search" data-search value="${esc(q)}" placeholder="이름 · 전화번호 · ${T.type(t).id === 'personal' ? '메모' : '회사 · 담당자'}로 찾기" aria-label="${esc(customerWord(t))} 찾기" enterkeyhint="search" autocomplete="off"></div>
@@ -807,6 +807,15 @@ const Sales = (() => {
     show();
   }
 
+  /** 엑셀로 내보내기 (2026-12-10) — 지금 업종 고객 전부(예시 빼고). 내보낸 파일은 '엑셀 가져오기'로 다시 넣을 수 있어요 */
+  function exportList() {
+    const t = tpl(), all = mine(), list = all.filter(c => !Samples.isSample(c)), u = unitOf(t);
+    if (!list.length) return toast(`내보낼 ${customerWord(t)}이 없어요${all.length ? ' · 예시는 빼고 내보내요' : ''}`);
+    const name = ImportParse.fileName(S().industryName || t.name, today());
+    ImportParse.download(name, ImportParse.toCsv(t, list, { acts: S().activities }))
+      .then(r => { if (r === 'download') toast(`${list.length}${u}을 엑셀 파일(CSV)로 내려받았어요`); })
+      .catch(e => toast('내보내지 못했어요: ' + (e && e.message || e)));
+  }
   /** 엑셀 · CSV 가져오기: 붙여넣기 또는 파일 → 칸 자동 맞춤 → 미리보기 → 등록 */
   function importSheet() {
     const t = tpl();
@@ -890,6 +899,7 @@ const Sales = (() => {
     else if (k === 'open') openCard(el.dataset.id);
     else if (k === 'add') addCustomer();
     else if (k === 'import') importSheet();
+    else if (k === 'export') exportList();
     else if (k === 'send') sendSheet();
     else if (k === 'sample-add') act(async () => { const n = await insertSamples(S().templateId); tab = 0; view = 'temp'; toast(`예시 ${n}${typeOf().id === 'personal' ? '명' : '곳'}을 넣었어요 · 홈에서 오늘 할 일도 보여요`); });
     else if (k === 'sample-del') { if (confirm('예시 고객과 그 기록 · 예시 일정을 모두 지울까요? 직접 넣은 고객은 그대로예요.')) act(async () => { const n = await removeSamples(); toast(`예시 ${n}개를 지웠어요`); }); }
