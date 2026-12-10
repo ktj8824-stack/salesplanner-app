@@ -15,13 +15,13 @@ const SalesStore = {
 
   // ---- 서버 행 ↔ 앱 모양 ----
   fromRow(r) {
-    return { id: r.id, templateId: r.template_id, name: r.name, phone: r.phone || '', stage: r.stage, stageAt: r.stage_at,
+    return { id: r.id, templateId: r.template_id, name: r.name, phone: r.phone || '', stage: Templates.fromCanon(r.template_id, r.stage), stageAt: r.stage_at,
       lastActivityAt: r.last_activity_at, fields: r.fields || {}, birthday: r.birthday, owner: r.owner, source: r.source,
       nextContact: r.next_contact_at ? { date: r.next_contact_at, task: r.next_contact_task || '' } : null,
       org: r.org || '', title: r.title || '', email: r.email || '', address: r.address || '' };
   },
   toRow(c) {
-    return { id: c.id, rep_id: this.me(), template_id: c.templateId, name: c.name, phone: c.phone || null, stage: c.stage,
+    return { id: c.id, rep_id: this.me(), template_id: c.templateId, name: c.name, phone: c.phone || null, stage: Templates.toCanon(c.templateId, c.stage),
       stage_at: c.stageAt, last_activity_at: c.lastActivityAt, fields: c.fields || {}, birthday: c.birthday || null,
       owner: c.owner || 'personal', source: c.source || 'manual',
       next_contact_at: (c.nextContact && c.nextContact.date) || null, next_contact_task: (c.nextContact && c.nextContact.task ? String(c.nextContact.task).slice(0, 80) : null),
@@ -36,6 +36,45 @@ const SalesStore = {
       ...(l.companyId ? { company_id: l.companyId } : {}) };
   },
   actFromRow(a) { return { id: a.id, customerId: a.customer_id, kind: a.kind, date: a.date, by: a.by, body: a.body || {} }; },
+  /** 단계 기록(body.from · to)의 단계 이름 바꾸기. dir 'show' = 저장 이름 → 화면 이름, 'save' = 반대 */
+  stageBody(templateId, body, dir) {
+    if (!body || !(body.from || body.to)) return body;
+    const f = dir === 'save' ? s => Templates.toCanon(templateId, s) : s => Templates.fromCanon(templateId, s);
+    return Object.assign({}, body, body.from ? { from: f(body.from) } : {}, body.to ? { to: f(body.to) } : {});
+  },
+  /** 활동 목록의 단계 이름을 고객 업종에 맞춰 바꿈 (불러올 때 · 이름 바꾼 뒤) */
+  mapActs(acts, customers, dir) {
+    const tpl = new Map(customers.map(c => [c.id, c.templateId]));
+    return acts.map(a => (a.kind === 'stage' && tpl.has(a.customerId) ? Object.assign({}, a, { body: this.stageBody(tpl.get(a.customerId), a.body, dir) }) : a));
+  },
+
+  // ---- 우리 말로 바꾸기 (2026-12-10) ----
+  // 내가 바꾼 이름(data.tplEdit · 프로필 설정에 저장) + 본사가 정한 이름(data.coEdit · sp_templates). 같은 업종이면 본사 것이 먼저
+  CO_KEY: 'sp_hq_tplEdit',   // 데모: 본사 데모 화면과 같은 기기 저장소를 같이 씀
+  edits() { return Object.assign({}, this.data.tplEdit || {}, this.data.coEdit || {}); },
+  _useEdits() { Templates.setEdits(this.edits()); },
+  /** 본사가 이름을 정한 업종인가 (그러면 단계 이름은 본사 것만) */
+  locked(id) { return !!(this.data.coEdit && this.data.coEdit[id]); },
+  /** 화면에 있는 고객 · 활동을 저장 이름(원래 단계)으로 · 다시 화면 이름으로 */
+  _toCanonAll() {
+    this.data.customers.forEach(c => { c.stage = Templates.toCanon(c.templateId, c.stage); });
+    this.data.activities = this.mapActs(this.data.activities, this.data.customers, 'save');
+  },
+  _toShowAll() {
+    this.data.customers.forEach(c => { c.stage = Templates.fromCanon(c.templateId, c.stage); });
+    this.data.activities = this.mapActs(this.data.activities, this.data.customers, 'show');
+  },
+  /** 내 업종 이름 바꾸기 저장. edit 는 Templates.cleanEdit 결과 (null = 처음 이름으로) */
+  async setEdit(id, edit) {
+    const next = Object.assign({}, this.data.tplEdit || {});
+    if (edit) next[id] = edit; else delete next[id];
+    if (this.live()) await Store.saveProfile({ tplEdit: next });
+    this._toCanonAll();
+    this.data.tplEdit = next;
+    this._useEdits();
+    this._toShowAll();
+    this._saveLocal();
+  },
 
   /** 불러오기 (동시에 여러 번 불러도 한 번만) */
   load() {
@@ -47,29 +86,77 @@ const SalesStore = {
     if (!this.live()) {
       try { this.data = Object.assign({ templateId: null, customers: [], activities: [], listings: [], seeded: {} }, JSON.parse(localStorage.getItem(this.KEY)) || {}); } catch { /* 처음 */ }
       if (!Array.isArray(this.data.listings)) this.data.listings = [];
+      try { this.data.coEdit = JSON.parse(localStorage.getItem(this.CO_KEY)) || {}; } catch { this.data.coEdit = {}; }
+      this._useEdits(); this._toShowAll();
       this.loaded = true; return;
     }
     const c = Store.client;
-    const [cu, ac, li] = await Promise.all([
+    const [cu, ac, li, co] = await Promise.all([
       c.from('sp_customers').select('*').eq('rep_id', this.me()).order('created_at'),
       c.from('sp_activities').select('*').eq('rep_id', this.me()).order('created_at', { ascending: false }).limit(300),
       // 매물 (중고차 · 부동산 · 분양) — 표가 아직 없는 서버면 빈 목록
       c.from('sp_listings').select('*').eq('rep_id', this.me()).order('in_at', { ascending: false }).limit(500).then(r => r, () => ({ data: [] })),
+      // 본사가 정한 우리 회사 용어 (업종마다 한 줄)
+      Store.companyId ? c.from('sp_templates').select('base, body').eq('company_id', Store.companyId).is('owner_id', null).then(r => r, () => ({ data: [] })) : Promise.resolve({ data: [] }),
     ]);
     if (cu.error || ac.error) { this.error = (cu.error || ac.error).message; this.loaded = true; return; }
-    this.data = { templateId: (Store.profile() || {}).templateId || null, industryName: (Store.profile() || {}).industryName || null, customers: cu.data.map(r => this.fromRow(r)),
-      activities: ac.data.map(a => this.actFromRow(a)), listings: ((li && !li.error && li.data) || []).map(r => this.listFromRow(r)), seeded: {} };
+    const prof = Store.profile() || {}, coEdit = {};
+    ((co && !co.error && co.data) || []).forEach(r => { if (r.body && Templates.has(r.base)) coEdit[r.base] = r.body; });
+    this.data = { tplEdit: prof.tplEdit && typeof prof.tplEdit === 'object' ? prof.tplEdit : {}, coEdit };
+    this._useEdits();
+    const customers = cu.data.map(r => this.fromRow(r));
+    this.data = { tplEdit: this.data.tplEdit, coEdit, templateId: (Store.profile() || {}).templateId || null, industryName: (Store.profile() || {}).industryName || null, tools: Array.isArray((Store.profile() || {}).tools) ? Store.profile().tools : null, customers,
+      activities: this.mapActs(ac.data.map(a => this.actFromRow(a)), customers, 'show'), listings: ((li && !li.error && li.data) || []).map(r => this.listFromRow(r)), seeded: {} };
     this.loaded = true;
   },
 
-  _saveLocal() { if (!this.live()) { try { localStorage.setItem(this.KEY, JSON.stringify(this.data)); } catch { /* 저장소 막힘 */ } } },
+  _saveLocal() {
+    if (this.live()) return;
+    try {
+      // 이 기기에도 원래 단계 이름으로 저장 (이름을 또 바꿔도 안 꼬이게) · 본사 용어는 본사 데모 것이라 빼고
+      const d = Object.assign({}, this.data, { coEdit: undefined });
+      d.customers = this.data.customers.map(c => Object.assign({}, c, { stage: Templates.toCanon(c.templateId, c.stage) }));
+      d.activities = this.mapActs(this.data.activities, this.data.customers, 'save');
+      localStorage.setItem(this.KEY, JSON.stringify(d));
+    } catch { /* 저장소 막힘 */ }
+  },
 
   /** 업종 정하기. label: '직접 만들기'로 적은 업종 이름 (기본 업종이면 null) */
   async setTemplate(id, label) {
     this.data.templateId = id;
     this.data.industryName = label ? String(label).trim().slice(0, 20) : null;
-    if (this.live()) await Store.saveProfile({ templateId: id, industryName: this.data.industryName });
+    this.data.tools = null;   // 업종을 바꾸면 도구는 그 업종 추천으로
+    if (this.live()) await Store.saveProfile({ templateId: id, industryName: this.data.industryName, tools: null });
     else this._saveLocal();
+  },
+  /** 고객을 다른 업종으로 옮김 — 업종을 바꿀 때 · 숨은 고객 옮기기 (2026-12-10). 단계는 새 업종에 맞춤 (Templates.mapStage) */
+  async moveCustomers(list, toId) {
+    const to = Templates.get(toId), now = new Date().toISOString();
+    const plan = list.map(c => ({ c, stage: Templates.mapStage(Templates.has(c.templateId) ? Templates.get(c.templateId) : to, to, c.stage) }));
+    if (this.live()) {
+      // 단계가 바뀐 고객은 단계 시작일도 오늘로 (안 그러면 다시 열 때 예전 날짜로 알림이 엉뚱하게 떠요)
+      const by = {}; plan.forEach(x => { const k = (x.stage !== x.c.stage ? '1' : '0') + x.stage; (by[k] = by[k] || []).push(x.c.id); });
+      for (const [k, ids] of Object.entries(by)) {
+        const stage = Templates.toCanon(toId, k.slice(1)), row = k[0] === '1' ? { template_id: toId, stage, stage_at: now } : { template_id: toId, stage };
+        const { error } = await Store.client.from('sp_customers').update(row).in('id', ids);
+        if (error) throw new Error('고객을 옮기지 못했어요: ' + error.message);
+      }
+    }
+    plan.forEach(({ c, stage }) => { c.templateId = toId; if (c.stage !== stage) { c.stage = stage; c.stageAt = now; } });
+    this._saveLocal();
+    return plan.length;
+  },
+  /** 내 도구 (업종 서랍) 켜고 끄기. null = 업종 추천 그대로 */
+  async setTools(list) {
+    this.data.tools = Array.isArray(list) ? list.slice(0, 30) : null;
+    if (this.live()) await Store.saveProfile({ tools: this.data.tools });
+    else this._saveLocal();
+  },
+  /** 지금 업종 템플릿 + 내가 고른 도구 (화면은 이걸로) */
+  template() {
+    const t = Templates.get(this.data.templateId, this.data.industryName);
+    if (Array.isArray(this.data.tools)) t.features = this.data.tools.slice();
+    return t;
   },
 
   /** 고객 추가 (실패하면 화면에서 빼고 오류를 던짐) */
@@ -99,7 +186,8 @@ const SalesStore = {
       const r1 = await Store.client.from('sp_customers').insert(customers.map(c => this.toRow(c)));
       if (r1.error) throw new Error('예시를 넣지 못했어요: ' + r1.error.message);
       if (rows.length) {
-        const r2 = await Store.client.from('sp_activities').insert(rows.map(a => ({ id: a.id, customer_id: a.customerId, rep_id: this.me(), kind: a.kind, date: a.date, by: a.by, body: a.body })));
+        const tplOf = new Map(customers.map(c => [c.id, c.templateId]));
+        const r2 = await Store.client.from('sp_activities').insert(rows.map(a => ({ id: a.id, customer_id: a.customerId, rep_id: this.me(), kind: a.kind, date: a.date, by: a.by, body: a.kind === 'stage' ? this.stageBody(tplOf.get(a.customerId), a.body, 'save') : a.body })));
         if (r2.error) { await Store.client.from('sp_customers').delete().in('id', customers.map(c => c.id)); throw new Error('예시 기록을 넣지 못했어요: ' + r2.error.message); }
       }
     }
@@ -217,7 +305,7 @@ const SalesStore = {
     this.data.activities.unshift(a);
     c.lastActivityAt = date;
     if (this.live()) {
-      const { error } = await Store.client.from('sp_activities').insert({ id: a.id, customer_id: c.id, rep_id: this.me(), kind, date, by: a.by, body: a.body });
+      const { error } = await Store.client.from('sp_activities').insert({ id: a.id, customer_id: c.id, rep_id: this.me(), kind, date, by: a.by, body: kind === 'stage' ? this.stageBody(c.templateId, a.body, 'save') : a.body });
       if (error) { this.data.activities = this.data.activities.filter(x => x.id !== a.id); throw new Error('기록을 저장하지 못했어요: ' + error.message); }
     } else this._saveLocal();
     return a;

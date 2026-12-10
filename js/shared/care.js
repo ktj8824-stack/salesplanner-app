@@ -84,6 +84,9 @@
 
   // ───────── 계약 후 관리 (개인형) ─────────
   // base: 이 단계에 들어간 날부터 셈 (보험 청약 · 자동차 출고 · 그 밖에는 성과 단계)
+  // 사용자가 바꾼 단계 이름 ↔ 원래 이름 (Templates 가 없으면 그대로)
+  const stOf = (t, st) => (typeof Templates !== 'undefined' && Templates.st ? Templates.st(t, st) : st);
+  const canonOf = (t, st) => (typeof Templates !== 'undefined' && Templates.toCanon ? Templates.toCanon(t.base || t.id, st) : st);
   const CARE = {
     insurance: { base: '청약', steps: [[7, '증권 잘 받았는지'], [30, '안부 + 보장 다시 설명'], [180, '병원 다녀오신 일 있는지 · 청구 도움 제안'], [365, '보장 점검 + 가족 보험']] },
     auto: { base: '출고', steps: [[3, '사용해 보니 불편한 점 없는지'], [30, '만족도 평가 전 마지막 확인'], [180, '첫 정기점검 안내'], [1095, '재구매 · 보험 갱신 시기']] },
@@ -93,9 +96,11 @@
   function careSteps(t, c, acts, today) {
     if (typeId(t) !== 'personal') return [];
     const plan = CARE[t.base || t.id] || CARE._;
-    const base = plan.base && t.stages.includes(plan.base) ? plan.base : winOf(t);
+    const pb = plan.base && stOf(t, plan.base);   // 사용자가 단계 이름을 바꿨어도 같은 단계
+    const base = pb && t.stages.includes(pb) ? pb : winOf(t);
     if (t.stages.indexOf(c.stage) < t.stages.indexOf(base)) return [];
-    const start = (F(c).__care && F(c).__care[base]) || (c.stage === base ? c.stageAt : null) || F(c).__winAt;
+    const cb = canonOf(t, base), ca = F(c).__care;   // 들어간 날은 원래 단계 이름으로 적어 둠 (예전 기록은 화면 이름일 수 있어 둘 다 봄)
+    const start = (ca && (ca[cb] || ca[base])) || (c.stage === base ? c.stageAt : null) || F(c).__winAt;
     if (!isYmd(start)) return [];
     const touched = actsOf(acts, c).filter(a => a.by === 'user' || (a.body && a.body.message));
     return plan.steps.map(([days, label]) => {
@@ -328,7 +333,7 @@
     if (p.competitor) items.push({ k: 'competitor', label: `경쟁 · ${p.competitor}`, value: p.competitor });
     if (p.next) items.push({ k: 'next', label: `다음 단계 · ${p.next.task} · ${p.next.date.slice(5).replace('-', '.')}까지`, date: p.next.date, task: p.next.task });
     const want = { propose: ['제안', '견적'], negotiate: ['협상'], close: ['계약', '수주'] }[p.step] || [];
-    const to = t.stages.find(s => want.some(w => s.includes(w)));
+    const to = t.stages.find(s => want.some(w => canonOf(t, s).includes(w) || s.includes(w)));   // 원래 단계 이름으로 찾음 (이름 바꿨어도)
     const ci = t.stages.indexOf(c.stage), ti = t.stages.indexOf(to);
     const ch = pct(c), up = p.step && ti > ci ? Math.min(90, ch + 10) : ch;
     if (to && ti > ci) items.push({ k: 'stage', label: `단계 ${c.stage} → ${to} · 가능성 ${ch}→${up}%`, to, chance: up });

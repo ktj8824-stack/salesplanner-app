@@ -435,9 +435,11 @@
       id: 'pharma', type: 'route', name: '제약·의료기기',
       win: '처방·도입',
       stages: ['방문', '디테일링', '샘플', '처방·도입'],
-      fields: ROUTE_FIELDS.concat([
+      // 납품 · 미수금 칸은 그대로 둠 — 의료기기 · 직거래(직납) 품목은 영업사원이 납품 · 수금까지 챙김
+      fields: ROUTE_FIELDS.map(f => (f.key === 'items' ? Object.assign({}, f, { label: '처방 · 납품 품목' }) : f)).concat([
         { key: 'dept', label: '진료과', type: 'text' },
         { key: 'bestTime', label: '선호 방문 시간', type: 'text' },
+        { key: 'rival', label: '쓰는 경쟁 제품', type: 'text' },
       ]),
       rules: [
         { id: 'cycle', on: 'cycle', field: 'cycle', days: 0, task: '방문 주기 — 들를 때예요' },
@@ -533,12 +535,79 @@
     },
   };
 
+  /** 업종 찾기 낱말 (2026-12-10) — 고르는 화면 검색칸. 업종 이름에 없는 말로 찾아도 나오게 */
+  const KEYWORDS = {
+    insurance: '보험 설계사 FC 재무 종신 실손 암보험 연금 GA 생명 손해',
+    auto: '자동차 신차 수입차 딜러 카마스터 영업소 전시장 차 벤츠 BMW 현대 기아',
+    finance: '금융 대출 은행 담보 전세자금 신용 대출상담 캐피탈 저축은행',
+    rental: '렌탈 정수기 공기청정기 비데 안마의자 코웨이 매트리스 구독',
+    edu: '교육 학원 과외 학습지 어학 입시 상담실장 유치원',
+    interior: '인테리어 리모델링 시공 욕실 도배 바닥 집수리 창호 샷시',
+    realty: '부동산 공인중개 중개사 아파트 전세 월세 매매 원룸 상가 오피스텔 집',
+    door: '방문판매 화장품 뷰티 건강식품 다단계 네트워크 카운셀러 방판',
+    card: '카드 신용카드 카드모집 모집인 금융상품 통장',
+    sangjo: '상조 장례 선수금 라이프',
+    fitness: '헬스 PT 필라테스 요가 피트니스 짐 트레이너 회원권 골프',
+    phone: '휴대폰 핸드폰 폰 통신 대리점 판매점 인터넷 TV 개통',
+    furniture: '가구 가전 매장 침대 소파 냉장고 에어컨 혼수 주방',
+    usedcar: '중고차 매매상사 딜러 차 매입 판매 수출',
+    presale: '분양 모델하우스 청약 아파트 오피스텔 상가 지식산업센터',
+    b2b: 'IT 솔루션 소프트웨어 SaaS 시스템 보안 클라우드 전산 기업 영업',
+    equipment: '장비 기계 자재 설비 공구 산업 건설 부품 산업용',
+    ad: '광고 마케팅 대행 홍보 SNS 온라인 검색광고 디자인',
+    staffing: '인력 파견 용역 아웃소싱 경비 청소 도급 채용',
+    franchise: '프랜차이즈 가맹 창업 가맹점 개발 본사',
+    food: '식자재 유통 납품 식당 급식 농산물 정육 수산 도매',
+    pharma: '제약 의료기기 MR 병원 약국 영업 의약품 의원 치과',
+    liquor: '주류 음료 맥주 소주 와인 생수 업소 술',
+    goods: '생활용품 사무용품 문구 소모품 위생 포장재 납품 도매',
+  };
+  const norm = s => String(s || '').toLowerCase().replace(/[\s·.,/()\-]+/g, '');
+
   // ---- 날짜 (기기 시간대와 상관없이 'YYYY-MM-DD' 문자열로만 계산) ----
   const toDay = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
   const fromDay = n => new Date(n * 864e5).toISOString().slice(0, 10);
   const addDays = (s, n) => fromDay(toDay(s) + n);
   const isYmd = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && fromDay(toDay(s)) === String(s);   // 2월 30일 같은 날짜는 거절
   const clone = o => JSON.parse(JSON.stringify(o));
+
+  // ---- 우리 말로 바꾸기 (2026-12-10) ----
+  // 업종마다 단계 · 칸 · 부르는 말을 사용자(또는 본사)가 자기 말로 바꿀 수 있어요.
+  //   EDITS[업종 id] = { stages: { 원래 단계: 바꾼 이름 }, fields: { 칸 key: 바꾼 이름 }, words: { noun, customer, visit }, order: [원래 단계 이름을 새 순서로] }
+  // 순서: 성과 단계(계약 · 수주 …)는 자리 그대로, 그 앞 단계끼리 · 뒤 단계끼리만 바꿈 (관리 일정 · 이번 달 성과 · 업종 옮기기가 '성과 단계 앞/뒤'로 계산해서)
+  // 서버에는 늘 '원래 단계 이름'으로 저장하고(toCanon), 화면 · 계산은 바꾼 이름으로 해요(fromCanon).
+  // 그래서 이름을 바꿔도 저장된 고객은 그대로이고, 본사와 팀원이 같은 고객을 다른 이름으로 봐도 섞이지 않아요.
+  const EDITS = {};
+  const EDIT_MAX = { stage: 20, field: 20, word: 10 };
+  /** 뺀 단계에 저장된 고객은 가까운 단계로 보여 줌: 더한 단계를 뺐으면 gone 표 · 원래 단계를 뺐으면 원래 순서에서 바로 앞(없으면 뒤) 남은 단계 */
+  function goneTo(id, e, s) {
+    const order = e.order; if (!order) return s;
+    for (let n = 0; n < 5 && !order.includes(s); n++) {
+      if (e.gone && e.gone[s]) { s = e.gone[s]; continue; }
+      const st = (BASE[id] || {}).stages || [], i = st.indexOf(s); if (i < 0) return s;   // 모르는 이름은 그대로
+      let hit = null;
+      for (let k = i - 1; k >= 0 && !hit; k--) if (order.includes(st[k])) hit = st[k];
+      for (let k = i + 1; k < st.length && !hit; k++) if (order.includes(st[k])) hit = st[k];
+      s = hit || order[0];
+    }
+    return s;
+  }
+  function applyEdit(c, e) {
+    if (!e) return c;
+    if (Array.isArray(e.order) && e.order.length) {   // 순서 · 더한 단계 · 뺀 단계 (원래 이름으로 · cleanEdit 가 검사함)
+      c.stages = e.order.slice();
+      c.rules = (c.rules || []).filter(r => !r.stage || c.stages.includes(r.stage));   // 뺀 단계의 자동 규칙은 버림
+    }
+    if (e.stages) {
+      const m = s => e.stages[s] || s;
+      c.stages = c.stages.map(m);
+      if (c.win) c.win = m(c.win);
+      c.rules = (c.rules || []).map(r => (r.stage ? Object.assign({}, r, { stage: m(r.stage) }) : r));
+    }
+    if (e.fields) c.fields = (c.fields || []).map(f => (e.fields[f.key] ? Object.assign({}, f, { label: e.fields[f.key] }) : f));
+    if (e.words) c.words = Object.assign({}, c.words || {}, e.words);
+    return c;
+  }
 
   const Templates = {
     FIELD_TYPES, RULE_ON, LIMITS, TYPES, CYCLE, GROUPS,
@@ -553,19 +622,122 @@
     /** 매물 관리가 있는 업종이면 그 설정 (중고차 · 부동산 · 분양) */
     listing(t) { const b = typeof t === 'string' ? BASE[t] : t; return (b && (b.listing || (BASE[b.id] && BASE[b.id].listing))) || null; },
 
+    KEYWORDS,
+    /** 업종 찾기 — 이름 · 찾기 낱말 · 묶음 이름에서. 이름이 앞에서 맞으면 먼저. 빈 말이면 [] */
+    search(q) {
+      const k = norm(q); if (!k) return [];
+      // 띄어 쓴 말은 낱말마다도 찾아 합침 ('세차 용품' → '용품'으로 생활용품)
+      const parts = String(q).trim().split(/\s+/).filter(x => norm(x));
+      if (parts.length > 1) {
+        const whole = this._search(k), seen = new Set(whole.map(t => t.id)), more = [];
+        for (const w of parts) for (const t of this._search(norm(w))) if (!seen.has(t.id)) { seen.add(t.id); more.push(t); }
+        return whole.concat(more);
+      }
+      return this._search(k);
+    },
+    _search(k) {
+      const out = [];
+      for (const t of this.list()) {
+        const name = norm(t.name), words = String(KEYWORDS[t.id] || '').split(/\s+/).map(norm).filter(Boolean);
+        let score = 0;
+        const one = k.length < 2;   // 한 글자('차' · '약')는 낱말 앞에서만 — '프랜차이즈'에 '차'가 걸리지 않게
+        if (name.startsWith(k)) score = 4;
+        else if (!one && name.includes(k)) score = 3;
+        else if (words.some(w => w === k)) score = 2.5;
+        else if (words.some(w => w.startsWith(k) || (!one && (w.includes(k) || (w.length >= 2 && k.includes(w)))))) score = 2;
+        else if (!one && norm(this.group(t.id).name).includes(k)) score = 1;
+        if (score) out.push({ t, score: score + words.filter(w => w.length >= 2 && k.includes(w)).length / 10 });   // 여러 낱말이 맞으면 조금 위로
+      }
+      return out.sort((a, b) => b.score - a.score || (b.t.rep ? 1 : 0) - (a.t.rep ? 1 : 0)).map(x => x.t);
+    },
     /** 업종 목록 (첫 화면용 · '직접 만들기' 바탕은 뺌). type 을 주면 그 방식만 */
-    list(type) { return Object.values(BASE).filter(t => !t.hidden && (!type || t.type === type)).map(t => ({ id: t.id, name: t.name, type: t.type, rep: !!t.rep, stages: t.stages.slice() })); },
+    list(type) { return Object.values(BASE).filter(t => !t.hidden && (!type || t.type === type)).map(t => ({ id: t.id, name: t.name, type: t.type, rep: !!t.rep, stages: ((EDITS[t.id] && EDITS[t.id].order) || t.stages).map(s => this.fromCanon(t.id, s)) })); },
 
     /** 기본 템플릿 하나 (복사본 — 고쳐도 원본은 그대로). label: 직접 적은 업종 이름 */
     get(id, label) {
       const t = BASE[id]; if (!t) throw new Error('없는 업종 템플릿: ' + id);
-      const c = clone(t); if (label && String(label).trim()) c.name = String(label).trim().slice(0, 20);
+      const c = applyEdit(clone(t), EDITS[id]); if (label && String(label).trim()) c.name = String(label).trim().slice(0, 20);
       return c;
     },
     has(id) { return !!BASE[id]; },
 
+    // ---- 우리 말로 바꾸기 ----
+    /** 지금 쓰는 바꾼 이름들 전부 바꿔 끼우기 { 업종 id: edit } (앱을 열 때 · 저장한 뒤) */
+    // 서버에서 온 이름도 다시 정리 (앱을 거치지 않고 넣은 꺾쇠 · 따옴표 · 긴 글 · 모르는 칸은 버림 · 잘못된 건 통째로 무시)
+    setEdits(map) {
+      Object.keys(EDITS).forEach(k => delete EDITS[k]);
+      Object.entries(map && typeof map === 'object' ? map : {}).forEach(([k, e]) => {
+        if (!BASE[k] || !e || typeof e !== 'object') return;
+        let c = null; try { c = this.cleanEdit(k, e); } catch { /* 겹치는 이름 등 */ }
+        if (c) EDITS[k] = c;
+      });
+    },
+    /** 이 업종에 바꾼 이름 (없으면 null) */
+    edit(id) { return EDITS[id] ? clone(EDITS[id]) : null; },
+    /** 원래 템플릿 (바꾼 이름 없이) — 고치는 화면에서 '기본: …' 보여 줄 때 */
+    original(id) { const t = BASE[id]; if (!t) throw new Error('없는 업종 템플릿: ' + id); return clone(t); },
+    /** 저장된 원래 단계 이름 → 화면 이름 */
+    fromCanon(id, stage) { const e = EDITS[id]; if (!e) return stage; const s = goneTo(id, e, stage); return (e.stages && e.stages[s]) || s; },
+    /** 화면 이름 → 저장할 원래 단계 이름 */
+    toCanon(id, stage) {
+      const e = EDITS[id]; if (!e || !e.stages) return stage;
+      const hit = Object.keys(e.stages).find(k => e.stages[k] === stage);
+      return hit || stage;
+    },
+    /** 단계 목록(원래 이름 · 더한 단계는 만든 때 이름)이 쓸 수 있는 모양인가:
+     *  성과 단계는 꼭 있고, 원래 단계는 성과 단계 앞/뒤 제 쪽에 그대로 (더한 단계는 어디든) · 겹침 없음 · 개수는 validate 가 봄 */
+    orderOk(id, order) {
+      if (!BASE[id] || !Array.isArray(order) || !order.length || order.length > 20) return false;
+      const st = BASE[id].stages, win = this.winStage(BASE[id]), w = st.indexOf(win), wi = order.indexOf(win);
+      if (wi < 0 || new Set(order).size !== order.length || order.some(s => typeof s !== 'string' || !s.trim())) return false;
+      return order.every((s, i) => { const b = st.indexOf(s); return b < 0 || b === w || (b < w) === (i < wi); });
+    },
+    /** 이 edit 에서 저장 이름 s 인 고객이 보일 단계 (뺀 단계면 가까운 단계 · 원래 이름) */
+    landOn(id, e, s) { return e ? goneTo(id, e, s) : s; },
+    /** 단계 이름 정리 (꺾쇠 · 따옴표 빼고 20자) — 새 단계 만들 때 */
+    cleanName(v) { return String(v == null || typeof v === 'object' ? '' : v).replace(/[<>"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, EDIT_MAX.stage); },
+    /** 코드에 적힌 원래 단계 이름('계약' 등)이 이 템플릿에서 뭐라고 불리는지 */
+    st(t, stage) { return this.fromCanon(t && (t.base || t.id), stage); },
+    /**
+     * 바꾼 이름 정리 + 검사. 비었거나 원래와 같은 이름은 빼고, 겹치는 단계 이름은 오류.
+     * → 깨끗한 edit (바꾼 게 없으면 null). 잘못되면 Error(errors)
+     */
+    cleanEdit(id, e) {
+      const base = this.original(id), out = {}, errors = [];
+      const tidy = (v, n) => String(v == null || typeof v === 'object' ? '' : v).replace(/[<>"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+      // 단계 목록: 모양이 맞고 원래와 다를 때만 (화면이 막아 둬서 잘못된 건 서버에서 온 것뿐 → 버림)
+      const ord = e && Array.isArray(e.order) ? e.order.map(x => tidy(x, EDIT_MAX.stage)) : null;
+      if (ord && this.orderOk(id, ord) && (ord.length !== base.stages.length || ord.some((s, i) => s !== base.stages[i]))) out.order = ord;
+      const seq = out.order || base.stages;
+      // 뺀 '더한 단계'에 있던 고객이 갈 곳 { 뺀 단계: 남은 단계 }
+      const gone = {};
+      Object.entries((e && e.gone && typeof e.gone === 'object') ? e.gone : {}).slice(0, 30).forEach(([k, v]) => { k = tidy(k, EDIT_MAX.stage); v = tidy(v, EDIT_MAX.stage); if (k && v && seq.includes(v) && !seq.includes(k) && !base.stages.includes(k)) gone[k] = v; });
+      if (out.order && Object.keys(gone).length) out.gone = gone;
+      const st = {};
+      seq.forEach(s => { const v = tidy(e && e.stages && e.stages[s], EDIT_MAX.stage); if (v && v !== s) st[s] = v; });
+      if (Object.keys(st).length) out.stages = st;
+      const fl = {};
+      (base.fields || []).forEach(f => { const v = tidy(e && e.fields && e.fields[f.key], EDIT_MAX.field); if (v && v !== f.label) fl[f.key] = v; });
+      if (Object.keys(fl).length) out.fields = fl;
+      const w = {};
+      const defWord = k => (k === 'noun' ? this.type(id).noun : this.word(base, k));
+      ['noun', 'customer', 'visit'].forEach(k => { const v = tidy(e && e.words && e.words[k], EDIT_MAX.word); if (v && v !== defWord(k)) w[k] = v; });
+      if (Object.keys(w).length) out.words = w;
+      const names = seq.map(s => st[s] || s);
+      const dup = names.filter((n, i) => names.indexOf(n) !== i);
+      if (dup.length) errors.push(`같은 이름의 단계가 있어요: ${[...new Set(dup)].join(', ')}`);
+      const v = this.validate(applyEdit(clone(base), out));
+      v.errors.forEach(x => { if (!errors.includes(x) && !/^같은 이름의 단계/.test(x)) errors.push(x); });
+      if (errors.length) { const err = new Error(errors.join(' · ')); err.errors = errors; throw err; }
+      return Object.keys(out).length ? out : null;
+    },
+
     /** 영업 방식 정보 (업종 id 또는 템플릿) */
-    type(t) { const id = typeof t === 'string' ? (BASE[t] || {}).type : t && t.type; return TYPES[id] || TYPES.personal; },
+    type(t) {
+      const id = typeof t === 'string' ? (BASE[t] || {}).type : t && t.type, ty = TYPES[id] || TYPES.personal;
+      // '우리 말로'에서 목록 이름(고객 · 거래처 · 회원 …)을 바꿨으면 그 이름
+      return t && typeof t === 'object' && t.words && t.words.noun ? Object.assign({}, ty, { noun: t.words.noun }) : ty;
+    },
 
     /** '직접 만들기' 질문 두 개 → 영업 방식 · 바탕 템플릿
      *  who: 'person'(개인) | 'company'(사업자) · how: 'once'(한 번 크게) | 'repeat'(계속 거래) */
@@ -685,6 +857,15 @@
 
     /** 성과로 세는 단계 (없으면 마지막 단계) */
     winStage(t) { return t.win && t.stages.includes(t.win) ? t.win : t.stages[t.stages.length - 1]; },
+    /** 고객을 다른 업종으로 옮길 때 단계 맞추기 (2026-12-10)
+     *  같은 이름 → 그대로 · 성사 뒤 → 새 업종 성사 뒤 같은 칸 · 성사 전 → 비율대로 (성사 전 칸 안에서) */
+    mapStage(from, to, stage) {
+      if (to.stages.includes(stage)) return stage;
+      const fi = from.stages.indexOf(stage), fw = from.stages.indexOf(this.winStage(from)), tw = to.stages.indexOf(this.winStage(to));
+      if (fi < 0) return to.stages[0];
+      if (fi >= fw) return to.stages[Math.min(to.stages.length - 1, tw + (fi - fw))];
+      return to.stages[Math.max(0, Math.min(tw - 1, Math.round(fi * tw / Math.max(1, fw))))];
+    },
 
     /** 부르는 말 — 화면·AI 브리핑 문장에 씀 */
     word(t, key) { return (t.words && t.words[key]) || ({ customer: '고객님', visit: '방문', honor: '님' })[key] || ''; },

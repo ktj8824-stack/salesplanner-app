@@ -40,6 +40,9 @@
     login_required: '로그인한 뒤에 쓸 수 있어요.',
     not_configured: '명함 읽기가 아직 켜지지 않았어요.',
     bad_image: '사진이 너무 크거나 열 수 없어요.',
+    ai_paid: '무료 명함 읽기는 한 달 10장까지예요. AI 비서를 쓰면 한 달 100장까지 읽어요.',
+    month_limit: '명함 읽기는 한 달 100장까지예요. 직접 입력을 써 주세요.',
+    not_readable: '명함을 읽지 못했어요. 밝은 곳에서 다시 찍어 주세요.',
   };
 
   window.CardRead = {
@@ -58,7 +61,9 @@
         if (error) {
           let code = '';
           try { const b = await error.context.json(); code = b.error; } catch { /* */ }
-          throw new Error(ERR[code] || '명함을 읽지 못했어요. 잠시 뒤 다시 해 주세요.');
+          const err = new Error(ERR[code] || '명함을 읽지 못했어요. 잠시 뒤 다시 해 주세요.');
+          err.code = code;   // 'ai_paid' 이면 화면이 AI 비서 안내를 붙임
+          throw err;
         }
         return (data && data.cards) || [];
       } finally { if (onBusy) onBusy(false); }

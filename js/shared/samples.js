@@ -239,7 +239,7 @@ const Samples = (() => {
         if (i === 2) { fields.__ar = [{ d: A(-40), a: 45 }]; fields.unpaid = 45; }
         if (i === 3) fields.nextDelivery = A(1);
         if (i === 8) fields.unpaid = 60;
-        if (t.base === 'pharma' || t.id === 'pharma') { fields.dept = (shopName(i).match(/\((.+)\)/) || [])[1] || ''; if (i < 3) fields.bestTime = '점심 직후'; }
+        if (t.base === 'pharma' || t.id === 'pharma') { fields.dept = (shopName(i).match(/\((.+)\)/) || [])[1] || ''; if (i < 3) fields.bestTime = '점심 직후'; if (i === 6) fields.rival = '다른 회사 해열제 시럽'; }
         else fields.owner = ['김 사장님', '박 사장님', '이 점장님', '최 사장님', '영양사님', '정 사장님', '한 점장님', '오 사장님', '윤 사장님', '서 사장님', '조 사장님', '문 사장님'][i];
         customers.push({ key, name: shopName(i), phone: phone(i), stage: st(si), stageAt: A(ago), lastActivityAt: A(lastTouch[i]), fields, birthday: null,
           address: ROUTE_ADDR[i], nextContact: i === 6 ? { date: A(-1), task: '샘플 반응 확인' } : null });
@@ -280,7 +280,7 @@ const Samples = (() => {
         const fields = Object.assign({ __sample: 1 }, sp.f(i, A));
         if (i === 7 || i === 8) fields.referrer = pool[4];
         if (i === 9) fields.referrer = pool[5];
-        if (si >= wi) { fields.__care = { [stages[wi]]: A(i === 6 ? -400 : ago) }; fields.__winAt = A(ago); }
+        if (si >= wi) { fields.__care = { [typeof Templates !== 'undefined' && Templates.toCanon ? Templates.toCanon(t.base || t.id, stages[wi]) : stages[wi]]: A(i === 6 ? -400 : ago) }; fields.__winAt = A(ago); }
         customers.push({ key: 'k' + i, name: pool[i], phone: phone(i), stage: st(si), stageAt: A(ago), lastActivityAt: A(lt), fields,
           birthday: i === 0 ? bd(0) : i === 3 ? bd(3) : i === 6 ? bd(12) : null, address: PERSONAL_ADDR[i],
           nextContact: i === 3 ? { date: A(-2), task: '결정했는지 확인' } : i === 1 ? { date: A(0), task: '상담 날짜 잡기' } : i === 10 ? { date: A(1), task: '다시 전화' } : null });

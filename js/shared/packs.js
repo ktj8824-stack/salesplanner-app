@@ -20,44 +20,60 @@
   const won = n => Number(n || 0).toLocaleString('ko-KR');
   const baseOf = t => (t && (t.base || t.id)) || '';
   const sig = me => (me ? `${me}입니다. ` : '');
+  /** 받침 있으면 '이', 없으면 '가' (할부가 · 36개월이) */
+  const ga = w => { const ch = String(w).trim().slice(-1), k = ch.charCodeAt(0) - 0xAC00; return w + (k >= 0 && k <= 11171 && k % 28 ? '이' : '가'); };
 
   // ───────── 서랍 목록 ─────────
-  const DEFS = {
-    cover: { name: '가족 보장 빈칸 표', where: 'card' },
-    claimmsg: { name: '보험금 청구 서류 안내', where: 'card' },
-    explain: { name: '상담 설명 체크표', where: 'card' },
-    docs: { name: '서류 진행판', where: 'card' },
-    attend: { name: '이탈 신호', where: 'card' },
-    testdrive: { name: '시승 예약', where: 'card' },
-    swap: { name: '교체 시기 레이더', where: 'view' },
-    quote: { name: '견적 한 장', where: 'card' },
-    carecycle: { name: '관리 방문 주기', where: 'card' },
-    progress: { name: '공정 진행 · 사진', where: 'card' },
-    pricedrop: { name: '가격 내림 알림', where: 'listing' },
-    sheet: { name: '매물 한 장', where: 'listing' },
-    presale: { name: '청약 달력', where: 'view' },
-    quotehist: { name: '제안 · 견적 버전', where: 'card' },
-    adreport: { name: '월 성과 보고', where: 'card' },
-    opencheck: { name: '오픈 준비 체크표', where: 'card' },
-    reorder: { name: '지난 주문 다시 넣기', where: 'order' },
-    soldout: { name: '품절 · 대체 안내', where: 'home' },
-    samples: { name: '샘플 전달 기록', where: 'view' },
-    detail: { name: '디테일링 기록', where: 'card' },
-    shelf: { name: '매대 사진 기록', where: 'card' },
-    promo: { name: '행사 기간', where: 'card' },
+  // 2026-12-10 고침: 도구를 업종이 아니라 '하는 일'로 묶음. 업종은 추천만 하고, 영업사원이 켜고 끔
+  //   cat: 기능 묶음 · tip: 한 줄 설명 · for: 원래 어느 업종 말투인지(다른 업종도 켤 수 있음) · need: 켜려면 필요한 것
+  const CATS = {
+    sign: { name: '상담 · 계약', desc: '견적 · 서류 · 설명을 빠짐없이' },
+    keep: { name: '계약 뒤 관리', desc: '다시 연락할 때를 먼저 알려 줘요' },
+    work: { name: '진행 · 일정', desc: '공정 · 오픈 · 청약 · 보고 날짜' },
+    listing: { name: '매물', desc: '매물 가격 · 소개' },
+    order: { name: '주문 · 납품', desc: '거래처 주문 · 재고 · 매대' },
   };
+  const DEFS = {
+    quote: { name: '견적 한 장', where: 'card', cat: 'sign', tip: '조건 2~3개를 한 장 글로 비교해 보내요' },
+    quotehist: { name: '제안 · 견적 버전', where: 'card', cat: 'sign', tip: '몇 번째 견적인지 · 얼마 바뀌었는지 남겨요' },
+    docs: { name: '서류 진행판', where: 'card', cat: 'sign', tip: '받을 서류 체크 · 빠진 것만 요청 글' },
+    explain: { name: '상담 설명 체크표', where: 'card', cat: 'sign', tip: '꼭 설명할 것을 했는지 날짜로 남겨요', for: '보험 · 금융 · 상조' },
+    testdrive: { name: '시승 예약', where: 'card', cat: 'sign', tip: '시승 날짜 · 확인 문자', for: '자동차' },
+    carecycle: { name: '관리 방문 주기', where: 'card', cat: 'keep', tip: '몇 달마다 들를지 정하면 때 맞춰 알려요' },
+    attend: { name: '이탈 신호', where: 'card', cat: 'keep', tip: '평소보다 오래 안 오는 회원을 먼저', for: '회원제' },
+    swap: { name: '교체 시기 레이더', where: 'view', cat: 'keep', tip: '산 지 몇 년 · 할부 · 약정 끝 · 보험 만기', for: '자동차 · 휴대폰' },
+    cover: { name: '가족 보장 빈칸 표', where: 'card', cat: 'keep', tip: '가족별 가입 · 빈칸을 한눈에', for: '보험' },
+    claimmsg: { name: '보험금 청구 서류 안내', where: 'card', cat: 'keep', tip: '통원 · 입원 · 수술별 서류 글', for: '보험' },
+    progress: { name: '공정 진행 · 사진', where: 'card', cat: 'work', tip: '공정 단계 · 현장 사진 · 진행 문자', for: '시공' },
+    opencheck: { name: '오픈 준비 체크표', where: 'card', cat: 'work', tip: '오픈일에서 거꾸로 할 일', for: '가맹' },
+    presale: { name: '청약 달력', where: 'view', cat: 'work', tip: '청약 · 발표 · 계약 · 중도금 날짜', for: '분양' },
+    adreport: { name: '월 성과 보고', where: 'card', cat: 'work', tip: '매달 보고 날짜 · 보고 글' },
+    pricedrop: { name: '가격 내림 알림', where: 'listing', cat: 'listing', tip: '값 내리면 찾던 고객에게 바로', need: 'listing' },
+    sheet: { name: '매물 한 장', where: 'listing', cat: 'listing', tip: '사진 · 조건을 한 장 글로', need: 'listing' },
+    reorder: { name: '지난 주문 다시 넣기', where: 'order', cat: 'order', tip: '지난 주문 그대로 · 마감 시각 알림', need: 'route' },
+    soldout: { name: '품절 · 대체 안내', where: 'home', cat: 'order', tip: '그 품목 사는 거래처에만 안내', need: 'route' },
+    samples: { name: '샘플 전달 기록', where: 'view', cat: 'order', tip: '누구에게 몇 개 · 남은 샘플' },
+    detail: { name: '디테일링 기록', where: 'card', cat: 'order', tip: '어떤 제품을 설명했는지' },
+    shelf: { name: '매대 사진 기록', where: 'card', cat: 'order', tip: '방문 때 매대 사진 · 비교' },
+    promo: { name: '행사 기간', where: 'card', cat: 'order', tip: '행사 끝나기 전에 알려요' },
+  };
+  const NEED = { listing: '매물을 다루는 업종에서만', route: '거래처 순회 영업에서만 (주문 창이 있어야 해요)' };
   const FEATURES = {
     insurance: ['cover', 'claimmsg', 'explain'],
-    finance: ['docs'], card: ['docs'],
+    finance: ['docs', 'explain'], card: ['docs', 'explain'],
     edu: ['attend'], fitness: ['attend'],
     auto: ['testdrive', 'swap', 'quote'],
-    phone: ['quote'],
-    rental: ['carecycle'],
-    interior: ['progress'],
+    phone: ['quote', 'swap'],
+    rental: ['carecycle', 'quote'],
+    interior: ['progress', 'quote'],
+    furniture: ['quote'],
+    door: ['samples', 'carecycle'],
+    sangjo: ['explain', 'docs'],
     usedcar: ['docs', 'swap', 'pricedrop', 'sheet'],
     realty: ['docs', 'pricedrop', 'sheet'],
     presale: ['presale', 'pricedrop', 'sheet'],
     'gen-listing': ['pricedrop', 'sheet'],
+    'gen-personal': ['docs'], 'gen-store': ['quote'],
     b2b: ['quotehist'], equipment: ['quotehist'], staffing: ['quotehist'], 'gen-b2b': ['quotehist'],
     ad: ['quotehist', 'adreport'],
     franchise: ['quotehist', 'opencheck'],
@@ -65,9 +81,28 @@
     pharma: ['samples', 'detail'],
     liquor: ['reorder', 'shelf', 'promo'],
   };
-  /** 이 업종에 열린 서랍 */
-  const features = t => (t && Array.isArray(t.features) ? t.features : FEATURES[baseOf(t)] || []).filter(k => DEFS[k]);
+  /** 이 도구를 이 업종에서 켤 수 있나 (매물 · 주문 창이 있어야 하는 도구) */
+  const fits = (t, k) => { const d = DEFS[k]; if (!d) return false; if (d.need === 'listing') return !!(t && t.listing); if (d.need === 'route') return !!t && t.type === 'route'; return true; };
+  /** 업종이 추천하는 도구 (처음 켜져 있는 것) */
+  const recommended = t => (FEATURES[baseOf(t)] || []).filter(k => fits(t, k));
+  /** 이 업종에서 켤 수 있는 도구 전부 (기능 묶음 순서) */
+  const available = t => Object.keys(DEFS).filter(k => fits(t, k));
+  /** 이 업종에 열린 서랍 — 영업사원이 고른 게 있으면(t.features) 그것, 없으면 추천 */
+  const features = t => (t && Array.isArray(t.features) ? t.features : FEATURES[baseOf(t)] || []).filter(k => DEFS[k] && fits(t, k));
   const has = (t, k) => features(t).includes(k);
+  /** 고르는 창용: 기능 묶음별 [{ cat, name, desc, tools:[{ k, name, tip, for, on, rec, ok, why }] }] */
+  function catalog(t, chosen) {
+    const on = new Set(Array.isArray(chosen) ? chosen : recommended(t)), rec = new Set(recommended(t));
+    return Object.entries(CATS).map(([cat, c]) => ({ cat, name: c.name, desc: c.desc,
+      tools: Object.entries(DEFS).filter(([, d]) => d.cat === cat).map(([k, d]) => ({ k, name: d.name, tip: d.tip, for: d.for || '', on: on.has(k) && fits(t, k), rec: rec.has(k), ok: fits(t, k), why: fits(t, k) ? '' : NEED[d.need] || '' })) }))
+      .filter(g => g.tools.some(x => x.ok));
+  }
+  /** 저장할 도구 목록 정리 — 없는 · 못 켜는 도구 빼고, 추천과 똑같으면 null (업종 바꿀 때 추천을 따라가게) */
+  function normalize(t, list) {
+    const pick = [...new Set((list || []).filter(k => fits(t, k)))].sort((a, b) => Object.keys(DEFS).indexOf(a) - Object.keys(DEFS).indexOf(b));
+    const rec = recommended(t).slice().sort((a, b) => Object.keys(DEFS).indexOf(a) - Object.keys(DEFS).indexOf(b));
+    return pick.join() === rec.join() ? null : pick;
+  }
 
   // ───────── 보험: 가족 보장 빈칸 표 ─────────
   const COVER_DEFAULT = ['종신', '정기', '실손', '암', '연금', '운전자'];
@@ -120,11 +155,21 @@
     return `${plain(c.name)}님, ${sig(me)}${kind} 보험금 청구에 필요한 서류 정리해 드려요.\n${docs.map(d => '· ' + d).join('\n')}\n병원 원무과에서 한 번에 떼실 수 있어요. 사진 찍어 보내 주시면 접수는 제가 도와드릴게요.\n(서류는 보험사 · 상품마다 조금 다를 수 있어요)`;
   }
 
-  // ───────── 보험: 상담 설명 체크표 ─────────
-  const EXPLAIN = ['보장 내용과 보험료', '보장하지 않는 경우 (면책 · 감액 기간)', '중도 해지 시 돌려받는 돈이 적을 수 있음', '알릴 의무 (병력 · 직업)', '청약 철회 가능 기간', '상품 설명서 · 약관 전달'];
-  function explainState(c) {
+  // ───────── 상담 설명 체크표 (보험 · 금융 · 카드 · 상조 · 그 밖의 업종) ─────────
+  // 업종마다 꼭 설명할 것이 달라요. 기간 · 금액 숫자는 상품마다 달라 적지 않아요
+  const EXPLAIN_SETS = {
+    insurance: ['보장 내용과 보험료', '보장하지 않는 경우 (면책 · 감액 기간)', '중도 해지 시 돌려받는 돈이 적을 수 있음', '알릴 의무 (병력 · 직업)', '청약 철회 가능 기간', '상품 설명서 · 약관 전달'],
+    finance: ['금리와 이자 계산 (고정 · 변동)', '수수료 · 중도상환수수료', '갚는 방법과 기간', '연체하면 생기는 일 (연체 이자 · 신용 점수)', '청약 철회 · 계약 취소 가능 기간', '상품 설명서 · 계약서 전달'],
+    card: ['연회비와 혜택 조건 (전월 실적)', '리볼빙 · 현금서비스 이자', '연체하면 생기는 일 (연체 이자 · 신용 점수)', '청약 철회 가능 기간', '경품 · 혜택 약속은 모집 규정 안에서만', '상품 설명서 · 약관 전달'],
+    sangjo: ['납입 기간과 총 납입금', '서비스에 들어 있는 것 · 빠진 것', '중도 해약하면 돌려받는 돈 (해약환급금)', '선수금 보전 확인 방법 (공제조합 · 은행 예치)', '청약 철회 가능 기간', '계약서 · 약관 전달'],
+    _: ['가격 · 비용과 내는 방법', '계약 기간 · 해지 조건', '취소 · 환불 가능 기간', '들어 있는 것 · 빠진 것', '계약서 · 설명서 전달'],
+  };
+  const EXPLAIN = EXPLAIN_SETS.insurance;   // 예전 이름 (보험)
+  const explainList = t => (EXPLAIN_SETS[baseOf(t)] || (t ? EXPLAIN_SETS._ : EXPLAIN)).slice();
+  /** t 를 주면 그 업종 목록, 없으면 보험 목록 (예전 호출) */
+  function explainState(c, t) {
     const e = F(c).__explain || {};
-    const items = EXPLAIN.map((label, i) => ({ i, label, date: e[i] || null }));
+    const items = explainList(t).map((label, i) => ({ i, label, date: e[i] || null }));
     return { items, done: items.filter(x => x.date).length, total: items.length };
   }
 
@@ -139,11 +184,13 @@
       _: ['신분증', '소득 증빙', '주민등록등본'],
     },
     card: { _: ['신분증', '소득 증빙 (필요 시)', '결제 계좌'] },
+    _any: { _: ['신분증', '계약서', '계약금 · 입금 확인'] },
     usedcar: { _: ['성능 · 상태 점검 기록부', '자동차 등록증', '매매 계약서', '이전 등록 신청 (구청 · 대행)', '보험 가입 (출고 전)', '할부 · 리스 서류 (해당 시)'] },
     realty: { _: ['등기부등본 확인', '건축물대장 확인', '신분증 · 도장', '계약금 입금', '확정일자 · 전입 안내'] },
+    sangjo: { _: ['신분증', '가입 신청서', '자동이체 계좌 · 카드', '선수금 보전 증서 (공제 · 예치) 전달', '계약서 · 약관 전달'] },
   };
   function docList(t, c) {
-    const set = DOC_SETS[baseOf(t)] || DOC_SETS.finance;
+    const set = DOC_SETS[baseOf(t)] || DOC_SETS._any;   // 서류판을 직접 켠 다른 업종 · 직접 만든 업종은 기본 서류
     const prod = F(c).product;
     return (set[prod] || set._ || []).slice();
   }
@@ -177,8 +224,20 @@
     return `${plain(c.name)}님, ${sig(me)}시승 예약 확인드려요.\n· ${md(td.date)} ${td.time}${td.model ? '\n· 차종: ' + td.model : ''}${td.place ? '\n· 장소: ' + td.place : ''}\n운전면허증 꼭 챙겨 주세요. 시간 바뀌면 편하게 연락 주세요.`;
   }
 
-  // ───────── 자동차 · 중고차: 교체 시기 레이더 ─────────
-  /** 산 날: __winAt → 출고 단계 기록 → 출고 예정일(지났으면) */
+  // ───────── 교체 시기 레이더 (자동차 · 중고차 · 휴대폰 · 그 밖) ─────────
+  // 업종마다 바꾸는 주기 · 말투가 달라요. 휴대폰은 약정(보통 24개월), 차는 3 · 4 · 5 · 7년
+  const SWAP = {
+    car: { years: [3, 4, 5, 7], ins: true, since: '산 지', thing: '타시는 차가', title: '차 바꿀 때', bought: '산 날 (출고일)', list: '차 바꿀 때가 된 고객', home: '차 바꿀 때가 다가온 고객',
+      ask: '요즘 차 상태는 괜찮으세요?', offer: '지금 차 시세와 새 차 조건을 한 장으로 정리해 드릴게요', empty: '계약 · 출고한 고객의 산 날 · 할부 · 보험 만기를 보고 3 · 4 · 5년째, 할부 끝, 보험 만기를 찾아 드려요', note: "새 차 영업의 절반은 '이미 산 사람'에게서 나와요." },
+    phone: { years: [2, 3], ins: false, since: '개통', thing: '쓰시는 휴대폰이', title: '기기 바꿀 때', bought: '개통한 날', list: '기기 바꿀 때가 된 고객', home: '약정이 끝나 가는 고객',
+      ask: '요즘 배터리나 속도는 괜찮으세요?', offer: '지금 요금과 기기를 바꿨을 때 조건을 한 장으로 정리해 드릴게요', empty: '개통한 고객의 개통일 · 약정 끝나는 날을 보고 약정 끝 · 2 · 3년째를 찾아 드려요', note: '약정이 끝나는 달이 기기 변경 · 요금제 상담을 꺼내기 가장 좋은 때예요.' },
+    _: { years: [3, 5, 7], ins: false, since: '산 지', thing: '쓰시는 제품이', title: '바꿀 때', bought: '산 날', list: '바꿀 때가 된 고객', home: '바꿀 때가 다가온 고객',
+      ask: '요즘 쓰시기에 불편한 곳은 없으세요?', offer: '지금 쓰시는 것과 새 제품 조건을 한 장으로 정리해 드릴게요', empty: '산 고객의 산 날 · 할부 · 약정 끝나는 날을 보고 3 · 5 · 7년째, 할부 · 약정 끝을 찾아 드려요', note: '이미 산 고객이 다음에도 가장 먼저 사요.' },
+  };
+  const SWAP_OF = { auto: 'car', usedcar: 'car', phone: 'phone' };
+  /** 이 업종의 교체 시기 설정 · 화면 글 */
+  const swapCopy = t => SWAP[SWAP_OF[baseOf(t)] || '_'];
+  /** 산 날: __boughtAt → 계약(성사) 단계 기록 → 출고 예정일(지났으면) */
   function boughtAt(t, c, today) {
     const f = F(c);
     if (isYmd(f.__boughtAt)) return f.__boughtAt;
@@ -186,30 +245,41 @@
     if (isYmd(f.delivery) && f.delivery <= today) return f.delivery;
     return null;
   }
-  /** 앞으로 window일 안(지난 30일 포함)에 '차 바꿀 때' 신호가 있는 고객 → [{ c, date, why, kind }] */
+  /** 앞으로 window일 안(지난 30일 포함)에 '바꿀 때' 신호가 있는 고객 → [{ c, date, why, kinds }] */
   function swapRadar(t, customers, today, window) {
-    const W = window || 60, out = [];
+    const W = window || 60, out = [], S = swapCopy(t);
     for (const c of customers) {
       const f = F(c), hits = [];
       const b = boughtAt(t, c, today);
-      if (b) for (const y of [3, 4, 5, 7]) { const d = addMonths(b, y * 12); const k = diff(d, today); if (k >= -30 && k <= W) hits.push({ date: d, why: `산 지 ${y}년`, kind: 'year' }); }
+      if (b) for (const y of S.years) { const d = addMonths(b, y * 12); const k = diff(d, today); if (k >= -30 && k <= W) hits.push({ date: d, why: `${S.since} ${y}년`, kind: 'year' }); }
       if (isYmd(f.__loanEnd)) { const k = diff(f.__loanEnd, today); if (k >= -30 && k <= W) hits.push({ date: f.__loanEnd, why: `${/리스|렌트/.test(f.payment || '') ? f.payment : '할부'} 끝`, kind: 'loan' }); }
       else if (b && /할부|리스|렌트/.test(f.payment || '')) { const mo = Number(f.__loanMonths) || 36; const d = addMonths(b, mo); const k = diff(d, today); if (k >= -30 && k <= W) hits.push({ date: d, why: `${f.payment} ${mo}개월 끝`, kind: 'loan' }); }
-      const ins = f.insurance || f.__insEnd;
+      if (isYmd(f.contractEnd)) { const k = diff(f.contractEnd, today); if (k >= -30 && k <= W) hits.push({ date: f.contractEnd, why: '약정 끝', kind: 'contract' }); }
+      const ins = S.ins ? f.insurance || f.__insEnd : null;
       if (isYmd(ins)) { const k = diff(ins, today); if (k >= -7 && k <= Math.min(W, 45)) hits.push({ date: ins, why: '보험 만기', kind: 'ins' }); }
       if (hits.length) { hits.sort((a, b2) => (a.date < b2.date ? -1 : 1)); out.push({ c, date: hits[0].date, why: hits.map(h => h.why).join(' · '), kinds: hits.map(h => h.kind) }); }
     }
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
-  function swapText(c, why, me) {
-    return `${plain(c.name)}님, 안녕하세요. ${sig(me)}타시는 차가 벌써 ${why.split(' · ')[0]}이 됐네요. 요즘 차 상태는 괜찮으세요?\n바꾸실 생각이 조금이라도 있으시면 지금 차 시세와 새 차 조건을 한 장으로 정리해 드릴게요. 부담 없이 말씀 주세요.`;
+  /** 안부 + 교체 안내 글. r: swapRadar 한 줄(또는 예전처럼 why 글자) · t: 업종 */
+  function swapText(c, r, me, t) {
+    const S = swapCopy(t), why = typeof r === 'string' ? r : (r && r.why) || '', first = why.split(' · ')[0];
+    const y = /(\d+)년/.exec(first);
+    const lead = /약정 끝/.test(first) ? '약정이 곧 끝나요.'
+      : /보험 만기/.test(first) ? '차 보험 만기가 다가왔어요.'
+      : /끝/.test(first) ? `${ga(first.replace(/ 끝$/, ''))} 곧 끝나요.`
+      : y ? `${S.thing} 벌써 ${S.since === '개통' ? '개통한 지' : '산 지'} ${y[1]}년이 됐네요.`
+      : `${S.thing} 꽤 오래됐네요.`;
+    return `${plain(c.name)}님, 안녕하세요. ${sig(me)}${lead} ${S.ask}\n바꾸실 생각이 조금이라도 있으시면 ${S.offer}. 부담 없이 말씀 주세요.`;
   }
 
-  // ───────── 견적 한 장 (자동차 · 휴대폰) ─────────
-  /** opts: [{ name, price, monthly, note }] — 금액은 영업사원이 넣은 그대로 */
-  function quoteText(c, opts, me) {
+  // ───────── 견적 한 장 (자동차 · 휴대폰 · 인테리어 · 가구 · 렌탈 · 매장) ─────────
+  const QUOTE_NOTE = { interior: '실측 · 자재 선택에 따라', furniture: '재고 · 배송 일정에 따라', rental: '프로모션 · 약정 기간에 따라', _: '프로모션 · 재고에 따라' };
+  /** opts: [{ name, price, monthly, note }] — 금액은 영업사원이 넣은 그대로 · t: 업종(안내 문구) */
+  function quoteText(c, opts, me, t) {
+    const why = QUOTE_NOTE[baseOf(t)] || QUOTE_NOTE._;
     const L = opts.filter(o => o && o.name).slice(0, 3).map((o, i) => `${['①', '②', '③'][i]} ${o.name}${o.price ? ` · ${won(o.price)}만 원` : ''}${o.monthly ? ` · 월 ${won(o.monthly)}원` : ''}${o.note ? `\n   ${o.note}` : ''}`);
-    return `${plain(c.name)}님, ${sig(me)}말씀 나눈 조건으로 견적 정리해 드려요.\n${L.join('\n')}\n금액은 오늘 기준이고 프로모션 · 재고에 따라 바뀔 수 있어요. 궁금한 건 편하게 물어봐 주세요.`;
+    return `${plain(c.name)}님, ${sig(me)}말씀 나눈 조건으로 견적 정리해 드려요.\n${L.join('\n')}\n금액은 오늘 기준이고 ${why} 바뀔 수 있어요. 궁금한 건 편하게 물어봐 주세요.`;
   }
 
   // ───────── 렌탈: 관리 방문 주기 ─────────
@@ -399,12 +469,12 @@
   }
 
   const Packs = {
-    DEFS, FEATURES, features, has,
+    CATS, DEFS, FEATURES, NEED, features, has, fits, recommended, available, catalog, normalize,
     COVER_DEFAULT, coverKinds, coverPeople, coverGrid, coverGaps, coverText,
-    CLAIM_DOCS, claimText, EXPLAIN, explainState,
+    CLAIM_DOCS, claimText, EXPLAIN, EXPLAIN_SETS, explainList, explainState,
     DOC_SETS, docList, docState, docText,
     attendStats, attendRisk,
-    testDriveText, boughtAt, swapRadar, swapText, quoteText,
+    testDriveText, SWAP, swapCopy, boughtAt, swapRadar, swapText, QUOTE_NOTE, quoteText,
     CARE_CYCLE, careNext, careDue,
     PROGRESS, progressState, progressText,
     dropText, sheetText,

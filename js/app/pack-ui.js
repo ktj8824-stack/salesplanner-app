@@ -17,7 +17,7 @@ const PackUI = (() => {
   const won = n => Number(n || 0).toLocaleString('ko-KR');
   const S = () => SalesStore.data;
   const today = () => U.today();
-  const tpl = () => T.get(S().templateId, S().industryName);
+  const tpl = () => (SalesStore.template ? SalesStore.template() : T.get(S().templateId, S().industryName));   // 내가 고른 도구까지
   const on = k => !!(P() && typeof Sales !== 'undefined' && SalesStore.loaded && S().templateId && P().has(tpl(), k));
   const list = () => S().customers.filter(c => c.templateId === S().templateId);
   const acts = () => S().activities;
@@ -65,9 +65,9 @@ const PackUI = (() => {
         <div class="sp-chips">${Object.keys(P().CLAIM_DOCS).map(k => `<button type="button" class="sp-chip" data-pk="claim" data-id="${esc(c.id)}" data-k="${k}">${k}</button>`).join('')}</div>
         <p class="sp-muted small">누르면 그 경우에 필요한 서류 목록을 글로 만들어 문자 · 카톡으로 보내요</p>`));
       if (on('explain') && st >= Math.max(0, wi - 1)) {
-        const e = P().explainState(c);
+        const e = P().explainState(c, t);
         out.push(sec('상담 설명 체크표', `${e.done}/${e.total}`, `${e.items.map(x => `<label class="sp-chk"><input type="checkbox" data-pk="exp" data-id="${esc(c.id)}" data-i="${x.i}" ${x.date ? 'checked' : ''}><span>${esc(x.label)}${x.date ? ` <small>${md(x.date)}</small>` : ''}</span></label>`).join('')}
-          ${e.done < e.total ? '<p class="sp-tipline">청약 전에 다 설명했는지 확인하고 날짜를 남겨 둬요. 나중에 "그런 말 못 들었다"는 다툼에 근거가 돼요</p>' : ''}`));
+          ${e.done < e.total ? `<p class="sp-tipline">${esc(t.stages.includes(T.st(t, '청약')) ? T.st(t, '청약') : T.st(t, '계약'))} 전에 다 설명했는지 확인하고 날짜를 남겨 둬요. 나중에 "그런 말 못 들었다"는 다툼에 근거가 돼요</p>` : ''}`));
       }
       if (on('docs')) {
         const d = P().docState(t, c);
@@ -87,10 +87,10 @@ const PackUI = (() => {
           : `<p class="sp-muted small">시승을 잡으면 일정 · 고객 안내 글 · 다음 날 연락까지 한 번에 만들어요</p>${btn('td', c.id, '시승 잡기', 'sp-dark sp-wide')}`));
       }
       if (on('swap') && st >= wi) {
-        const r = P().swapRadar(t, [c], td, 400)[0], f = F(c);
-        out.push(sec('차 바꿀 때', '', `<p class="sp-muted small">산 날 ${P().boughtAt(t, c, td) ? P().boughtAt(t, c, td).replace(/-/g, '.') : '모름'}${f.payment ? ' · ' + esc(f.payment) : ''}${f.__loanMonths ? ' ' + f.__loanMonths + '개월' : ''}</p>
+        const r = P().swapRadar(t, [c], td, 400)[0], f = F(c), SW = P().swapCopy(t);
+        out.push(sec(SW.title, '', `<p class="sp-muted small">${esc(SW.bought.replace(/ \(.*\)$/, ''))} ${P().boughtAt(t, c, td) ? P().boughtAt(t, c, td).replace(/-/g, '.') : '모름'}${f.payment ? ' · ' + esc(f.payment) : ''}${f.__loanMonths ? ' ' + f.__loanMonths + '개월' : ''}</p>
           ${r ? `<p class="sp-tipline">${md(r.date)} · ${esc(r.why)}</p>` : ''}
-          <div class="sp-actions">${link('swap-set', c.id, '산 날 · 할부 고치기')}${r && c.phone ? btn('swap-msg', c.id, '안부 + 교체 안내 글') : ''}</div>`));
+          <div class="sp-actions">${link('swap-set', c.id, `${esc(SW.bought.replace(/ \(.*\)$/, ''))} · 할부 고치기`)}${r && c.phone ? btn('swap-msg', c.id, '안부 + 교체 안내 글') : ''}</div>`));
       }
       if (on('quote') && st < wi) {
         const q = F(c).__quoteOpts || [];
@@ -101,10 +101,10 @@ const PackUI = (() => {
         const n = P().careNext(c), f = F(c);
         out.push(sec('관리 방문', f.__careCycle ? `${f.__careCycle}개월마다` : '', `
           <div class="sp-chips">${P().CARE_CYCLE.map(m => `<button type="button" class="sp-chip ${Number(f.__careCycle) === m ? 'on' : ''}" data-pk="cc-set" data-id="${esc(c.id)}" data-v="${m}">${m}개월</button>`).join('')}</div>
-          ${n ? `<p class="${n <= td ? 'sp-alert' : 'sp-muted small'}">다음 관리 ${md(n)}${n <= td ? ' · 지금 들를 때예요' : ''}${f.__careLast ? ` · 지난 관리 ${md(f.__careLast)}` : ''}</p>` : '<p class="sp-muted small">필터 교체 · 점검 주기를 고르면 들를 날을 알려 드려요. 관리 방문 날이 재계약 · 추가 상품 이야기를 꺼내기 가장 좋은 날이에요</p>'}
+          ${n ? `<p class="${n <= td ? 'sp-alert' : 'sp-muted small'}">다음 관리 ${md(n)}${n <= td ? ' · 지금 들를 때예요' : ''}${f.__careLast ? ` · 지난 관리 ${md(f.__careLast)}` : ''}</p>` : `<p class="sp-muted small">${t.base === 'door' || t.id === 'door' ? '화장품을 다 쓸 때쯤(리필) 주기를 고르면 들를 날을 알려 드려요. 리필 날이 새 제품 이야기를 꺼내기 가장 좋은 날이에요' : '필터 교체 · 점검 주기를 고르면 들를 날을 알려 드려요. 관리 방문 날이 재계약 · 추가 상품 이야기를 꺼내기 가장 좋은 날이에요'}</p>`}
           ${f.__careCycle ? btn('cc-done', c.id, '관리 다녀옴', 'sp-dark') : ''}`));
       }
-      if (on('progress') && st >= t.stages.indexOf('계약')) {
+      if (on('progress') && st >= t.stages.indexOf(T.st(t, '계약'))) {
         const p = P().progressState(c);
         out.push(sec('공정 진행', `${p.pct}%`, `<ol class="sp-ship">${p.steps.map(s => `<li class="${s.date ? 'done' : p.now && p.now.i === s.i ? 'now' : 'later'}"><button type="button" data-pk="pg" data-id="${esc(c.id)}" data-i="${s.i}"><b>${esc(s.label)}</b><small>${s.date ? md(s.date) : p.now && p.now.i === s.i ? '진행 중 · 끝나면 누르기' : ''}</small></button></li>`).join('')}</ol>
           <p class="sp-memlabel">현장 사진 <span class="sp-muted">최근 4장</span></p>${photoRow(c, '__sitePh', 4)}
@@ -164,11 +164,11 @@ const PackUI = (() => {
     const t = tpl(), td = today();
     const row = (c, b, s, right) => `<div class="sp-stoprow"><span class="sp-rt"><button class="sp-namebtn" data-pk="open" data-id="${esc(c.id)}"><b>${esc(c.name)}</b></button><small>${b}${s ? ' · ' + s : ''}</small></span>${right || ''}</div>`;
     if (name === 'pk-swap') {
-      const r = P().swapRadar(t, list(), td, 90);
-      return `<section class="sp-card"><h2>차 바꿀 때가 된 고객 <span class="sp-muted">${r.length}명 · 앞으로 3개월</span></h2>
-        ${r.length ? r.map(x => row(x.c, md(x.date), esc(x.why), x.c.phone ? btn('swap-msg', x.c.id, '안내 글') : '')).join('') : '<p class="sp-muted">아직 없어요. 계약 · 출고한 고객의 산 날 · 할부 · 보험 만기를 보고 3 · 4 · 5년째, 할부 끝, 보험 만기를 찾아 드려요</p>'}
+      const r = P().swapRadar(t, list(), td, 90), SW = P().swapCopy(t);
+      return `<section class="sp-card"><h2>${esc(SW.list)} <span class="sp-muted">${r.length}명 · 앞으로 3개월</span></h2>
+        ${r.length ? r.map(x => row(x.c, md(x.date), esc(x.why), x.c.phone ? btn('swap-msg', x.c.id, '안내 글') : '')).join('') : `<p class="sp-muted">아직 없어요. ${esc(SW.empty)}</p>`}
         ${r.filter(x => x.c.phone).length > 1 ? btn('swap-all', '', `${r.filter(x => x.c.phone).length}명에게 한 번에`, 'sp-gold sp-wide') : ''}
-        <p class="sp-note">새 차 영업의 절반은 '이미 산 사람'에게서 나와요. 이 목록은 매일 저절로 바뀌어요.</p></section>`;
+        <p class="sp-note">${esc(SW.note)} 이 목록은 매일 저절로 바뀌어요.</p></section>`;
     }
     if (name === 'pk-presale') {
       const r = P().presaleDates(list(), td, 90);
@@ -204,7 +204,7 @@ const PackUI = (() => {
     const t = tpl(), td = today(), L = list(), rows = [];
     const r = (v, label, a, extra) => rows.push(`<button class="sp-due" data-pk="${a}"${extra || ''}><b>${v}</b><span>${label}</span></button>`);
     try {
-      if (on('swap')) { const n = P().swapRadar(t, L, td, 60).length; if (n) r(`${n}명`, '차 바꿀 때가 다가온 고객', 'go', ' data-v="pk-swap"'); }
+      if (on('swap')) { const n = P().swapRadar(t, L, td, 60).length; if (n) r(`${n}명`, esc(P().swapCopy(t).home), 'go', ' data-v="pk-swap"'); }
       if (on('cover')) { const n = L.filter(c => t.stages.indexOf(c.stage) >= t.stages.indexOf(T.winStage(t)) && P().coverGaps(t, c).length).length; if (n) r(`${n}명`, '가족 보장에 실손 · 암 빈칸이 있는 계약 고객', 'go', ' data-v="temp"'); }
       if (on('docs')) { const n = L.filter(c => { const d = P().docState(t, c); return d.done > 0 && d.missing.length; }).length; if (n) r(`${n}명`, '서류가 덜 모인 고객', 'go', ' data-v="temp"'); }
       if (on('attend')) { const x = P().attendRisk(L, acts(), td); if (x.length) r(`${x.length}명`, `평소보다 오래 안 온 분 · ${esc(x.slice(0, 2).map(y => y.c.name).join(', '))}`, 'go', ' data-v="pk-attend"'); }
@@ -224,10 +224,51 @@ const PackUI = (() => {
     if (on('soldout')) tools.push(btn('so', '', '품절 · 대체 안내'));
     if (on('reorder')) tools.push(btn('cut', '', cutOf() ? `주문 마감 ${esc(cutOf())}` : '주문 마감 시각 넣기'));
     if (on('samples')) tools.push(btn('go', '', '내 샘플', '', ' data-v="pk-samples"'));
-    if (!rows.length && !tools.length) return '';
-    return `<section class="sp-card pk-home"><h2>${esc(T.get(S().templateId).name)} 도구 <span class="sp-muted">업종 전용</span></h2>
+    const n = P().features(t).length;
+    if (!rows.length && !tools.length) return `<p class="pk-homeline">내 도구 ${n ? `${n}개 · 지금 챙길 것은 없어요` : '없음'} ${link('tools', '', n ? '도구 고르기' : '+ 도구 켜기')}</p>`;
+    return `<section class="sp-card pk-home"><h2><span>내 도구 <small class="sp-muted">${n}개</small></span>${link('tools', '', '고르기')}</h2>
       ${rows.join('') || '<p class="sp-muted small">지금 챙길 것은 없어요</p>'}
       ${tools.length ? `<div class="sp-actions">${tools.join('')}</div>` : ''}</section>`;
+  }
+
+  /** 도구 고르기 창 맨 위 'AI 비서 · 유료' 줄 (2026-12-10: 유료는 AI 비서 하나). 켜고 끄는 게 아니라 요금제로 열려요 */
+  function aiRow() {
+    const PL = window.Plan;
+    let st = 'AI 비서 요금제에서 쓸 수 있어요', cls = '';
+    try {
+      if (PL && PL.state) {
+        const s = PL.state();
+        if (s.plan === 'free') { st = `출시 기념으로 ${PL.FREE_TEXT}예요`; cls = 'on'; }
+        else if (s.ai) { st = `사용 중 · ${PL.summary()}`; cls = 'on'; }
+        else if (!(PL.payHidden && PL.payHidden()) && PL.payUrl) st += ` · <a href="${esc(PL.payUrl())}">요금제 보기</a>`;
+      }
+    } catch { /* 요금 정보를 못 읽으면 기본 안내 */ }
+    const price = (PL && PL.PRICES && PL.PRICES.aiAddon) || 4900;   // plan.js 가 없는 화면(customers.html)도 같은 값
+    return `<div class="pk-ai ${cls}"><b>AI 비서</b> <em class="pk-paid">유료</em> <span class="pk-price">월 ${won(price)}원 <small>부가세 포함</small></span>
+      <small>명함 읽기 한 달 100장 (무료는 10장) · 고객별 AI 문자 초안 · 말 한마디 · 아침 브리핑은 누구나 무료</small>
+      <small class="pk-aist">${st.includes('<a ') ? st : esc(st)}</small></div>`;
+  }
+
+  /** 도구 고르기 (2026-12-10) — 업종이 정해 주던 도구를 하는 일별로 보고 켜고 끔. 업종 추천은 '추천' 표시 */
+  function toolsSheet() {
+    const base = T.get(S().templateId, S().industryName), cur = Array.isArray(S().tools) ? S().tools : null;
+    const cat = P().catalog(base, cur);
+    const m = K().modal(`<h2>내 도구 고르기</h2>
+      <p class="sp-muted">도구는 모두 <b>무료</b>예요. 업종과 상관없이 필요한 것만 켜세요. <b>추천</b>은 '${esc(base.name)}'에 처음 켜 둔 것이에요.</p>
+      ${aiRow()}
+      <form class="pk-tools">
+        ${cat.map(g => `<fieldset class="pk-cat"><legend>${esc(g.name)} <small>${esc(g.desc)}</small></legend>
+          ${g.tools.filter(x => x.ok).map(x => `<label class="sp-chk"><input type="checkbox" name="tool" value="${x.k}" ${x.on ? 'checked' : ''}>
+            <span><b>${esc(x.name)}</b>${x.rec ? ' <em class="pk-rec">추천</em>' : ''}${x.for && !x.rec ? ` <em class="pk-for">${esc(x.for)}용</em>` : ''}<small>${esc(x.tip)}</small></span></label>`).join('')}
+        </fieldset>`).join('')}
+        <div class="sp-actions"><button type="button" class="sp-link" data-pk="tools-rec">추천대로</button><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">저장</button></div>
+      </form>`);
+    const f = m.querySelector('form');
+    f.onsubmit = e => {
+      e.preventDefault();
+      const list = [...f.querySelectorAll('input[name=tool]:checked')].map(x => x.value);
+      K().act(async () => { await SalesStore.setTools(P().normalize(base, list)); K().closeModal(); K().toast(`도구 ${list.length}개를 켰어요`); K().rerender(); if (typeof App !== 'undefined' && App.render) App.render(); });
+    };
   }
   const cutOf = () => { try { return localStorage.getItem('sp_ordercut_' + (SalesStore.me ? SalesStore.me() : 'me')) || ''; } catch { return ''; } };
 
@@ -257,6 +298,8 @@ const PackUI = (() => {
     if (el.tagName !== 'INPUT') e.preventDefault();
     switch (a) {
       case 'open': if (c) { K().closeModal(); K().openCard(c.id); } break;
+      case 'tools': toolsSheet(); break;
+      case 'tools-rec': { const rec = new Set(P().recommended(T.get(S().templateId))); el.closest('form').querySelectorAll('input[name=tool]').forEach(x => { x.checked = rec.has(x.value); }); break; }
       case 'go': K().closeModal(); K().setView(el.dataset.v); App.go('customers'); K().rerender(); break;
       case 'cover': if (c) save(c, async () => { const g = P().coverGrid(t, c), w = el.dataset.who, k = el.dataset.k; g[w][k] = !g[w][k]; setF(c, { __cover: g }); }); break;
       case 'cover-msg': if (c) send([c], { [c.id]: P().coverText(c, P().coverGaps(t, c), me()) }); break;
@@ -269,13 +312,18 @@ const PackUI = (() => {
       case 'att-msg': if (c) K().reviewSend([{ c, reason: { kind: 'idle', task: '오랜만에 안부' } }], 'care', ''); break;
       case 'td': if (c) testDriveSheet(c); break;
       case 'td-msg': if (c && F(c).__testDrive) send([c], { [c.id]: P().testDriveText(c, F(c).__testDrive, me()) }); break;
-      case 'swap-set': if (c) formSheet(`${esc(c.name)} · 산 날 · 할부`, field('산 날 (출고일)', `<input name="b" type="date" value="${esc(P().boughtAt(t, c, td) || '')}">`) + field('할부 · 리스 개월 (해당 시)', `<input name="m" type="number" min="0" max="120" value="${esc(F(c).__loanMonths || '')}" placeholder="36">`) + field('보험 만기 (알면)', `<input name="ins" type="date" value="${esc(F(c).insurance || F(c).__insEnd || '')}">`), f => {
-          save(c, async () => setF(c, Object.assign({ __boughtAt: f.b.value || null, __loanMonths: Number(f.m.value) || null }, (t.fields.some(x => x.key === 'insurance') ? { insurance: f.ins.value || null } : { __insEnd: f.ins.value || null }))));
-        }); break;
-      case 'swap-msg': if (c) { const r = P().swapRadar(t, [c], td, 400)[0]; send([c], { [c.id]: P().swapText(c, r ? r.why : '몇 년', me()) }); } break;
-      case 'swap-all': { const r = P().swapRadar(t, list(), td, 90).filter(x => x.c.phone); send(r.map(x => x.c), Object.fromEntries(r.map(x => [x.c.id, P().swapText(x.c, x.why, me())]))); break; }
+      case 'swap-set': if (c) { const SW = P().swapCopy(t), hasEnd = t.fields.some(x => x.key === 'contractEnd');
+        formSheet(`${esc(c.name)} · ${esc(SW.bought.replace(/ \(.*\)$/, ''))} · 할부`, field(esc(SW.bought), `<input name="b" type="date" value="${esc(P().boughtAt(t, c, td) || '')}">`) + field('할부 · 리스 개월 (해당 시)', `<input name="m" type="number" min="0" max="120" value="${esc(F(c).__loanMonths || '')}" placeholder="${SW.since === '개통' ? 24 : 36}">`)
+          + (hasEnd ? field('약정 끝나는 날 (알면)', `<input name="end" type="date" value="${esc(F(c).contractEnd || '')}">`) : '')
+          + (SW.ins ? field('보험 만기 (알면)', `<input name="ins" type="date" value="${esc(F(c).insurance || F(c).__insEnd || '')}">`) : ''), f => {
+          save(c, async () => setF(c, Object.assign({ __boughtAt: f.b.value || null, __loanMonths: Number(f.m.value) || null },
+            hasEnd ? { contractEnd: f.end.value || null } : {},
+            !SW.ins ? {} : t.fields.some(x => x.key === 'insurance') ? { insurance: f.ins.value || null } : { __insEnd: f.ins.value || null })));
+        }); } break;
+      case 'swap-msg': if (c) { const r = P().swapRadar(t, [c], td, 400)[0]; send([c], { [c.id]: P().swapText(c, r || '', me(), t) }); } break;
+      case 'swap-all': { const r = P().swapRadar(t, list(), td, 90).filter(x => x.c.phone); send(r.map(x => x.c), Object.fromEntries(r.map(x => [x.c.id, P().swapText(x.c, x, me(), t)]))); break; }
       case 'q-edit': if (c) quoteSheet(c); break;
-      case 'q-msg': if (c) send([c], { [c.id]: P().quoteText(c, F(c).__quoteOpts || [], me()) }); break;
+      case 'q-msg': if (c) send([c], { [c.id]: P().quoteText(c, F(c).__quoteOpts || [], me(), t) }); break;
       case 'cc-set': if (c) save(c, async () => setF(c, { __careCycle: Number(el.dataset.v), __careLast: F(c).__careLast || td }), `${el.dataset.v}개월마다 관리 방문을 알려 드려요`); break;
       case 'cc-done': if (c) K().act(async () => { setF(c, { __careLast: td }); await SalesStore.addActivity(c, 'visit', { tags: ['관리 방문'], text: '' }, 'user', td); await SalesStore.updateCustomer(c); K().toast(`관리 방문 기록 · 다음 ${md(P().careNext(c))}`); if (document.querySelector('.sp-modal')) { K().closeModal(); K().openCard(c.id); } else K().rerender(); }); break;
       case 'pg': if (c) save(c, async () => { const x = Object.assign({}, F(c).__progress); if (x[i]) delete x[i]; else x[i] = td; setF(c, { __progress: x }); }); break;
@@ -335,8 +383,9 @@ const PackUI = (() => {
           briefing: { customerId: c.id, who: c.name, purpose: `시승${td.model ? ' · ' + td.model : ''}` } });
         setF(c, { __testDrive: td });
         c.nextContact = { date: U.addDays(td.date, 1), task: '시승 다음 날 · 타 보신 느낌 확인' };
-        if (t.stages.includes('시승') && t.stages.indexOf(c.stage) < t.stages.indexOf('시승')) {
-          const r = T.moveStage(t, c, '시승', today(), 'auto'); Object.assign(c, r.customer);
+        const td2 = T.st(t, '시승');   // 이름을 바꿨으면 바꾼 이름
+        if (t.stages.includes(td2) && t.stages.indexOf(c.stage) < t.stages.indexOf(td2)) {
+          const r = T.moveStage(t, c, td2, today(), 'auto'); Object.assign(c, r.customer);
           await SalesStore.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', today());
         }
         await SalesStore.updateCustomer(c); K().closeModal();
@@ -400,6 +449,6 @@ const PackUI = (() => {
     });
   }
 
-  return { cardSecs, views, view, home, orderBtn, priceDropped, listingBtns, click };
+  return { cardSecs, views, view, home, orderBtn, priceDropped, listingBtns, click, toolsSheet };
 })();
 if (typeof window !== 'undefined') window.PackUI = PackUI;
