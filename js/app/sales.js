@@ -224,7 +224,7 @@ const Sales = (() => {
     if (!other.length) return '';
     const by = {}; other.forEach(c => { by[c.templateId] = (by[c.templateId] || 0) + 1; });
     const names = Object.entries(by).map(([id, n]) => `${T.has(id) ? T.get(id).name : '다른 업종'} ${n}`).join(' · ');
-    return `<p class="sp-samplebar"><span>다른 업종에 들어 있는 고객 ${other.length}명은 여기 안 보여요 (${esc(names)})</span><button class="sp-link" data-sp="move-hidden">이 업종으로 옮기기</button></p>`;
+    return `<p class="sp-samplebar"><span>다른 업종에 들어 있는 고객 ${other.length}${unitOf(tpl())}은 여기 안 보여요 (${esc(names)})</span><button class="sp-link" data-sp="move-hidden">이 업종으로 옮기기</button></p>`;
   }
   /** 직접 만들기: 업종 이름 + 질문 2개 → 영업 방식 */
   function customSheet() {
@@ -889,7 +889,7 @@ const Sales = (() => {
     if (k === 'ind') switchTo(el.dataset.id, null, n => toast(`'${T.get(el.dataset.id).name}'(으)로 시작해요${n ? ` · 고객 ${n}명도 옮겼어요` : " · 도구는 '내 도구'에서 바꿔요"}`));
     else if (k === 'move-hidden') {
       const other = S().customers.filter(c => c.templateId !== S().templateId && !Samples.isSample(c));
-      if (other.length && confirm(`다른 업종 고객 ${other.length}명을 '${tpl().name}'(으)로 옮길까요? 단계는 이 업종에 맞춰 바뀌어요.`)) act(async () => { const n = await DB.moveCustomers(other, S().templateId); toast(`${n}명을 옮겼어요`); });
+      if (other.length && confirm(`다른 업종 고객 ${other.length}${unitOf(tpl())}을 '${tpl().name}'(으)로 옮길까요? 단계는 이 업종에 맞춰 바뀌어요.`)) act(async () => { const n = await DB.moveCustomers(other, S().templateId); toast(`${n}${unitOf(tpl())}을 옮겼어요`); });
     }
     else if (k === 'custom') customSheet();
     else if (k === 'change') { picking = true; render(); }

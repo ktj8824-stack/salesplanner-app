@@ -38,7 +38,7 @@
       else cell += ch;
     }
     if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
-    return rows.map(r => r.map(c => c.trim())).filter(r => r.some(Boolean));
+    return rows.map(r => r.map(c => c.trim().replace(/^'(?=[=+\-@])/, ''))).filter(r => r.some(Boolean));   // 내보낼 때 수식 막으려고 붙인 ' 는 뗌
   }
 
   const digits = v => String(v || '').replace(/\D/g, '');
@@ -115,9 +115,15 @@
   // ───────── 내보내기 (2026-12-10) ─────────
   // 엑셀에서 바로 열리는 CSV. 제목 줄은 가져오기가 알아보는 이름이라, 내보낸 파일을 그대로 다시 가져올 수 있어요
   /** 칸 하나: 쉼표 · 따옴표 · 줄바꿈은 따옴표로 감싸고, =+-@ 로 시작하면 엑셀이 수식으로 읽지 않게 ' 를 붙임 */
+  /** 엑셀이 수식으로 읽을 값인가 (=, @, 탭으로 시작 · +/- 뒤에 바로 글자가 붙은 것).
+   *  '- 다음주 방문' 같은 메모나 '+82 10-…', '-30' 같은 숫자 · 번호는 그대로 둠 */
+  function formulaLike(x) {
+    if (/^[=@\t\r]/.test(x)) return true;
+    return /^[+-]/.test(x) && !/^[+-]\s/.test(x) && !/^[+-][\d\s().,-]*$/.test(x);
+  }
   function cell(v) {
     let x = Array.isArray(v) ? v.join(', ') : v == null ? '' : typeof v === 'object' ? '' : String(v);
-    if (/^[=+\-@\t\r]/.test(x)) x = "'" + x;
+    if (formulaLike(x)) x = "'" + x;
     return /[",\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
   }
   /**
