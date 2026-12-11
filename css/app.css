@@ -497,6 +497,9 @@ nav.tabs .mic-tab > span:last-child { transform: translateY(16px); }
 .steps li.now.late i { background: var(--signal, #C2410C); border-color: var(--signal, #C2410C); box-shadow: 0 0 0 5px rgba(194, 65, 12, .35); }
 .steps li b small { display: block; font-size: 11px; font-weight: 700; color: #C9B48A; line-height: 1.1; }
 .tl-gap.conflict .cg small.muted { font-size: 12px; color: #8E2F1E; opacity: .8; }
+.tl-gap.conflict .cg.col { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
+.tl-gap.conflict .cg small.took { font-size: 12px; font-weight: 600; color: #8E2F1E; }
+.tl-gap.conflict .cg small.took.in { display: block; margin-top: 2px; }
 
 /* 차에 타면 자동 길안내 */
 #an-bg { position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, .55); display: flex; align-items: flex-end; justify-content: center; padding: 16px 16px calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 24px); }
