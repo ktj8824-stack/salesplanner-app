@@ -54,10 +54,12 @@ const App = {
     try { history.replaceState({ tab: 'home' }, ''); } catch { /* */ }
     window.addEventListener('popstate', e => {
       const open = document.querySelector('.sp-mback, .modal-back, .voice-back');   // 고객 창(.sp-mback)도 뒤로 가기로 닫기
-      if (open) { const sheet = open.classList.contains('sp-mback'); open.remove(); if (!sheet) try { history.pushState({ tab: this.tab }, ''); } catch { /* */ } return; }
+      if (open) { const sheet = open.classList.contains('sp-mback'); if (sheet && typeof Sales !== 'undefined') Sales._kit.closeModal(); else open.remove(); if (!sheet) try { history.pushState({ tab: this.tab }, ''); } catch { /* */ } return; }
       this.go((e.state && e.state.tab) || 'home', true);
     });
     if (window.AutoNav) AutoNav.init();   // 차에 타면 자동 길안내 (?go=next · salesplanner://next)
+    // 방금 끝난 방문을 아직 기록 안 했으면 앱을 열 때 한 번 물어봄 (차에 타서 열렸으면 길안내 쪽에서 물음)
+    setTimeout(() => { if (typeof Sales !== 'undefined' && Sales.askVisit && !document.querySelector('.sp-mback, #an-bg') && !window.__ceopGoNext) Sales.askVisit(); }, 1500);
   },
 
   go(tab, fromHistory) {

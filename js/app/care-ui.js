@@ -33,7 +33,7 @@ const CareUI = (() => {
     const route = T.type(t).id === 'route';   // 순회형은 방문 주기를 '오늘 들를 곳'에서 따로 챙김
     // 2026-12-05 실사용 점검: 오늘 만날 고객(아직 안 끝난 약속)이 '상담 날짜 잡기'로 또 연락 목록에 나왔어요 → 만나서 이야기하면 되니 빼요
     const meet = new Set(typeof Store !== 'undefined' && Store.byDate ? Store.byDate(td).filter(s => s.status !== 'cancelled' && s.briefing && s.briefing.customerId && U.at(s.date, s.end || s.start) > new Date()).map(s => s.briefing.customerId) : []);
-    return Care.picks(t, list().filter(c => !meet.has(c.id) && !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => !(route && f.ruleId === 'cycle')));
+    return Care.picks(t, list().filter(c => !meet.has(c.id) && !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => !(route && f.ruleId === 'cycle')), window.PackUI && PackUI.pickReason ? PackUI.pickReason() : null);
   }
   const tempChip = tp => `<span class="sp-temp ${tp.level}">${tp.label}</span>`;
   const av = c => `<span class="sp-av">${esc(String(c.name)[0])}</span>`;

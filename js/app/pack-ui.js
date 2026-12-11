@@ -101,8 +101,23 @@ const PackUI = (() => {
         const n = P().careNext(c), f = F(c);
         out.push(sec('관리 방문', f.__careCycle ? `${f.__careCycle}개월마다` : '', `
           <div class="sp-chips">${P().CARE_CYCLE.map(m => `<button type="button" class="sp-chip ${Number(f.__careCycle) === m ? 'on' : ''}" data-pk="cc-set" data-id="${esc(c.id)}" data-v="${m}">${m}개월</button>`).join('')}</div>
-          ${n ? `<p class="${n <= td ? 'sp-alert' : 'sp-muted small'}">다음 관리 ${md(n)}${n <= td ? ' · 지금 들를 때예요' : ''}${f.__careLast ? ` · 지난 관리 ${md(f.__careLast)}` : ''}</p>` : `<p class="sp-muted small">${t.base === 'door' || t.id === 'door' ? '화장품을 다 쓸 때쯤(리필) 주기를 고르면 들를 날을 알려 드려요. 리필 날이 새 제품 이야기를 꺼내기 가장 좋은 날이에요' : '필터 교체 · 점검 주기를 고르면 들를 날을 알려 드려요. 관리 방문 날이 재계약 · 추가 상품 이야기를 꺼내기 가장 좋은 날이에요'}</p>`}
+          ${n && P()._d.diff(td, n) >= P().CARE_LATE ? `<p class="sp-alert"><b>관리가 ${P()._d.diff(td, n)}일 늦었어요</b>${P()._d.diff(td, n) >= P().CARE_RISK ? ' · 해지 위험' : ''} · 예정 ${md(n)}. 관리가 늦어지면 해지 사유가 돼요</p>${c.phone ? `<div class="sp-actions">${btn('cc-late-msg', c.id, '늦어서 죄송 · 날짜 잡는 글', 'sp-gold')}</div>` : ''}`
+          : n ? `<p class="${n <= td ? 'sp-alert' : 'sp-muted small'}">다음 관리 ${md(n)}${n <= td ? ' · 지금 들를 때예요' : ''}${f.__careLast ? ` · 지난 관리 ${md(f.__careLast)}` : ''}</p>` : `<p class="sp-muted small">${t.base === 'door' || t.id === 'door' ? '화장품을 다 쓸 때쯤(리필) 주기를 고르면 들를 날을 알려 드려요. 리필 날이 새 제품 이야기를 꺼내기 가장 좋은 날이에요' : '필터 교체 · 점검 주기를 고르면 들를 날을 알려 드려요. 관리 방문 날이 재계약 · 추가 상품 이야기를 꺼내기 가장 좋은 날이에요'}</p>`}
           ${f.__careCycle ? btn('cc-done', c.id, '관리 다녀옴', 'sp-dark') : ''}`));
+      }
+      if (on('refask') && st >= wi) {
+        const m = P().refMoment(t, c, acts(), td), f = F(c);
+        const asked = P()._d.isYmd(f.__refAskAt) && P()._d.diff(td, f.__refAskAt) < P().REF_QUIET;
+        out.push(sec('소개 부탁', asked ? `${md(f.__refAskAt)}에 부탁함` : '', m
+          ? `<p class="sp-tipline"><b>지금이 소개 부탁하기 좋은 때예요</b> · ${esc(m.why)}</p><div class="sp-actions">${c.phone ? btn('ref-msg', c.id, '소개 부탁 글', 'sp-gold') : ''}${btn('ref-done', c.id, '말로 부탁했어요')}</div>`
+          : asked ? `<p class="sp-muted small">부탁한 지 ${P()._d.diff(td, f.__refAskAt)}일 · ${P().REF_QUIET - P()._d.diff(td, f.__refAskAt)}일 뒤부터 다시 알려 드려요</p>`
+          : `<p class="sp-muted small">청구를 도와드린 뒤 · 좋은 반응 직후 · 계약 한 달쯤 · 계약 1주년처럼 고객이 고마움을 느낄 때 알려 드려요</p>${btn('ref-done', c.id, '이미 부탁했어요')}`));
+      }
+      if (on('quiet')) {
+        const g = P().orderGap(acts(), c, td);
+        if (g) out.push(sec('주문 주기', `평소 ${g.usual}일마다`, g.quiet
+          ? `<p class="sp-alert"><b>${g.since}일째 주문이 없어요</b> · 평소보다 ${g.over}일 길어요. 경쟁사로 옮기기 전에 먼저 연락해 보세요</p>${c.phone ? `<div class="sp-actions">${btn('quiet-msg', c.id, '안부 글', 'sp-gold')}</div>` : ''}`
+          : `<p class="sp-muted small">마지막 주문 ${md(g.last)} (${g.since}일 전) · 주문 ${g.n}번</p>`));
       }
       if (on('progress') && st >= t.stages.indexOf(T.st(t, '계약'))) {
         const p = P().progressState(c);
@@ -156,6 +171,8 @@ const PackUI = (() => {
     if (on('swap')) v.push(['pk-swap', '교체 시기']);
     if (on('presale')) v.push(['pk-presale', '청약 달력']);
     if (on('carecycle')) v.push(['pk-care', '관리 방문']);
+    if (on('refask')) v.push(['pk-ref', '소개 부탁']);
+    if (on('quiet')) v.push(['pk-quiet', '주문 뜸한 곳']);
     if (on('attend')) v.push(['pk-attend', '출석']);
     if (on('samples')) v.push(['pk-samples', '샘플']);
     return v;
@@ -178,7 +195,18 @@ const PackUI = (() => {
     if (name === 'pk-care') {
       const r = P().careDue(list(), td, 30);
       return `<section class="sp-card"><h2>관리 방문 <span class="sp-muted">30일 안 ${r.length}명</span></h2>
-        ${r.length ? r.map(x => row(x.c, md(x.date), x.date <= td ? '<b class="late">지금</b>' : '', btn('cc-done', x.c.id, '다녀옴'))).join('') : '<p class="sp-muted">계약한 고객 카드에서 관리 주기(1 · 2 · 3 · 4 · 6 · 12개월)를 고르면 들를 날이 모여요</p>'}</section>`;
+        ${r.length ? r.map(x => { const late = P()._d.diff(td, x.date); return row(x.c, md(x.date), late >= P().CARE_LATE ? `<b class="late">${late}일 늦음${late >= P().CARE_RISK ? ' · 해지 위험' : ''}</b>` : x.date <= td ? '<b class="late">지금</b>' : '', btn('cc-done', x.c.id, '다녀옴')); }).join('') : '<p class="sp-muted">계약한 고객 카드에서 관리 주기(1 · 2 · 3 · 4 · 6 · 12개월)를 고르면 들를 날이 모여요</p>'}</section>`;
+    }
+    if (name === 'pk-ref') {
+      const r = P().refDue(t, list(), acts(), td);
+      return `<section class="sp-card"><h2>소개 부탁하기 좋은 때 <span class="sp-muted">${r.length}명</span></h2>
+        ${r.length ? r.map(x => row(x.c, esc(x.m.why), '', x.c.phone ? btn('ref-msg', x.c.id, '부탁 글') : btn('ref-done', x.c.id, '부탁함'))).join('') : '<p class="sp-muted">지금은 없어요. 청구를 도와드린 뒤 · \'좋았어요\' 기록 직후 · 계약 한 달쯤 · 계약 1주년에 여기에 모여요</p>'}
+        <p class="sp-note">한 번 부탁한 고객은 ${P().REF_QUIET}일 동안 다시 나오지 않아요.</p></section>`;
+    }
+    if (name === 'pk-quiet') {
+      const r = P().quietList(list(), acts(), td);
+      return `<section class="sp-card"><h2>주문이 뜸한 곳 <span class="sp-muted">${r.length}곳</span></h2>
+        ${r.length ? r.map(x => row(x.c, `평소 ${x.g.usual}일마다`, `<b class="late">${x.g.since}일째 조용</b>`, x.c.phone ? btn('quiet-msg', x.c.id, '안부 글') : '')).join('') : '<p class="sp-muted">지금은 없어요. 주문이 3번 이상 쌓인 곳부터, 평소 간격보다 오래 주문이 없으면 여기에 모여요</p>'}</section>`;
     }
     if (name === 'pk-attend') {
       const all = list().map(c => ({ c, s: P().attendStats(c, acts(), td) })).filter(x => x.s.n).sort((a, b) => b.s.days - a.s.days);
@@ -198,6 +226,20 @@ const PackUI = (() => {
   const stockKey = () => 'sp_samples_' + (SalesStore.me ? SalesStore.me() : 'me');
   const stockOf = () => { try { return JSON.parse(localStorage.getItem(stockKey()) || '[]'); } catch { return []; } };
 
+  // ───────── '오늘 연락할 사람'에 끼워 넣을 이유 (2026-12-11) ─────────
+  // 켠 도구만: 관리 방문 늦음(1~2순위) · 주문 뜸함(3순위, 식는 중과 같은 급) · 소개 부탁 때(5순위, 날짜 다가옴과 같은 급)
+  function pickReason() {
+    if (!P() || typeof Sales === 'undefined' || !SalesStore.loaded || !S().templateId) return null;
+    const t = tpl(), td = today(), A = acts(), cc = on('carecycle'), rq = on('quiet'), rf = on('refask');
+    if (!cc && !rq && !rf) return null;
+    return c => {
+      if (cc) { const n = P().careNext(c), late = n ? P()._d.diff(td, n) : -1; if (late >= P().CARE_LATE) return { rank: late >= P().CARE_RISK ? 1 : 2, why: `관리 방문 ${late}일 늦음${late >= P().CARE_RISK ? ' · 해지 위험' : ''}`, kind: 'carelate' }; }
+      if (rq) { const g = P().orderGap(A, c, td); if (g && g.quiet) return { rank: 3, why: `평소 ${g.usual}일마다 주문 · ${g.since}일째 조용`, kind: 'quiet' }; }
+      if (rf) { const m = P().refMoment(t, c, A, td); if (m) return { rank: 5, why: `소개 부탁하기 좋은 때 · ${m.why}`, kind: 'refask' }; }
+      return null;
+    };
+  }
+
   // ───────── 홈 '내 업종 도구' ─────────
   function home() {
     if (!P() || typeof Sales === 'undefined' || !SalesStore.loaded || !S().templateId) return '';
@@ -209,7 +251,13 @@ const PackUI = (() => {
       if (on('docs')) { const n = L.filter(c => { const d = P().docState(t, c); return d.done > 0 && d.missing.length; }).length; if (n) r(`${n}명`, '서류가 덜 모인 고객', 'go', ' data-v="temp"'); }
       if (on('attend')) { const x = P().attendRisk(L, acts(), td); if (x.length) r(`${x.length}명`, `평소보다 오래 안 온 분 · ${esc(x.slice(0, 2).map(y => y.c.name).join(', '))}`, 'go', ' data-v="pk-attend"'); }
       if (on('testdrive')) { const x = L.filter(c => F(c).__testDrive && F(c).__testDrive.date >= td && P()._d.diff(F(c).__testDrive.date, td) <= 2); if (x.length) r(`${x.length}건`, `시승 예정 · ${esc(x.map(c => `${c.name} ${md(F(c).__testDrive.date)}`).join(', '))}`, 'open', ` data-id="${esc(x[0].id)}"`); }
-      if (on('carecycle')) { const n = P().careDue(L, td, 7).length; if (n) r(`${n}명`, '관리 방문할 때 (7일 안)', 'go', ' data-v="pk-care"'); }
+      if (on('carecycle')) {
+        const late = P().careLate(L, td), n = P().careDue(L, td, 7).filter(x => P()._d.diff(td, x.date) < P().CARE_LATE).length;
+        if (late.length) r(`${late.length}명`, `<em class="pk-warn">관리 방문이 늦었어요</em> · ${esc(late.slice(0, 2).map(x => `${x.c.name} ${x.late}일`).join(', '))} · 늦으면 해지로 이어져요`, 'go', ' data-v="pk-care"');
+        if (n) r(`${n}명`, '관리 방문할 때 (7일 안)', 'go', ' data-v="pk-care"');
+      }
+      if (on('refask')) { const x = P().refDue(t, L, acts(), td); if (x.length) r(`${x.length}명`, `소개 부탁하기 좋은 때 · ${esc(x.slice(0, 2).map(y => `${y.c.name} (${y.m.why})`).join(', '))}`, 'go', ' data-v="pk-ref"'); }
+      if (on('quiet')) { const x = P().quietList(L, acts(), td); if (x.length) r(`${x.length}곳`, `주문이 뜸한 거래처 · ${esc(x.slice(0, 2).map(y => `${y.c.name} ${y.g.since}일째`).join(', '))}`, 'go', ' data-v="pk-quiet"'); }
       if (on('presale')) { const x = P().presaleDates(L, td, 7); if (x.length) r(md(x[0].date), `${esc(x[0].c.name)} ${esc(x[0].label)}${x.length > 1 ? ` 외 ${x.length - 1}건` : ''}`, 'go', ' data-v="pk-presale"'); }
       if (on('adreport')) { const x = L.filter(c => { const q = P().reportDue(c, td); return t.stages.indexOf(c.stage) >= t.stages.indexOf(T.winStage(t)) && (q.late || q.soon); }); if (x.length) r(`${x.length}곳`, `월 성과 보고 보낼 때 · ${esc(x.slice(0, 2).map(c => c.name).join(', '))}`, 'open', ` data-id="${esc(x[0].id)}"`); }
       if (on('opencheck')) { const x = L.filter(c => F(c).openAt && P().openState(c, td).late.length); if (x.length) r(`${x.length}곳`, `오픈 준비가 늦은 곳 · ${esc(x[0].name)}`, 'open', ` data-id="${esc(x[0].id)}"`); }
@@ -304,7 +352,11 @@ const PackUI = (() => {
       case 'cover': if (c) save(c, async () => { const g = P().coverGrid(t, c), w = el.dataset.who, k = el.dataset.k; g[w][k] = !g[w][k]; setF(c, { __cover: g }); }); break;
       case 'cover-msg': if (c) send([c], { [c.id]: P().coverText(c, P().coverGaps(t, c), me()) }); break;
       case 'cover-plan': if (c) save(c, async () => { const g = P().coverGaps(t, c)[0]; c.nextContact = { date: U.addDays(td, 3), task: `보장 점검 상담${g ? ` (${g.who.split(' · ')[0]} ${g.core.join('·')})` : ''}` }; }, '3일 뒤 할 일로 넣었어요'); break;
-      case 'claim': if (c) send([c], { [c.id]: P().claimText(c, el.dataset.k, me()) }); break;
+      case 'claim': if (c) K().act(async () => { setF(c, { __claimAt: td }); await SalesStore.updateCustomer(c); send([c], { [c.id]: P().claimText(c, el.dataset.k, me()) }); }); break;   // 청구 도운 날 → 며칠 뒤 '소개 부탁 때'
+      case 'ref-msg': if (c) K().act(async () => { const kids = list().filter(x => Care.plain(F(x).referrer || '') === Care.plain(c.name)).length; const m = P().refMoment(t, c, acts(), td); setF(c, { __refAskAt: td }); await SalesStore.updateCustomer(c); send([c], { [c.id]: P().refText(c, m, me(), t, kids) }); }); break;
+      case 'ref-done': if (c) K().act(async () => { setF(c, { __refAskAt: td }); await SalesStore.addActivity(c, 'memo', { pk: 1, text: '소개 부탁함' }, 'user', td); await SalesStore.updateCustomer(c); K().toast(`${P().REF_QUIET}일 뒤부터 다시 알려 드려요`); if (document.querySelector('.sp-modal')) { K().closeModal(); K().openCard(c.id); } else K().rerender(); }); break;
+      case 'quiet-msg': if (c) { const g = P().orderGap(acts(), c, td); send([c], { [c.id]: P().quietText(c, g, me(), T.word(t, 'honor')) }); } break;
+      case 'cc-late-msg': if (c) send([c], { [c.id]: P().careLateText(c, P()._d.diff(td, P().careNext(c)), me()) }); break;
       case 'exp': if (c) save(c, async () => { const x = Object.assign({}, F(c).__explain); x[i] = el.checked ? td : null; setF(c, { __explain: x }); }); break;
       case 'doc': if (c) save(c, async () => { const x = Object.assign({}, F(c).__docs); x[el.dataset.k] = el.checked ? td : null; if (!el.checked) delete x[el.dataset.k]; setF(c, { __docs: x }); }); break;
       case 'doc-msg': if (c) send([c], { [c.id]: P().docText(c, P().docState(t, c).missing, me()) }); break;
@@ -449,6 +501,6 @@ const PackUI = (() => {
     });
   }
 
-  return { cardSecs, views, view, home, orderBtn, priceDropped, listingBtns, click, toolsSheet };
+  return { cardSecs, views, view, home, orderBtn, priceDropped, listingBtns, click, toolsSheet, pickReason };
 })();
 if (typeof window !== 'undefined') window.PackUI = PackUI;

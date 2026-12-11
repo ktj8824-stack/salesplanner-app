@@ -396,9 +396,9 @@
   /**
    * 급한 순서로 고른 오늘 연락할 사람: [{ c, why, kind, temp, rank }]
    *   1 지난 약속 · 2 오늘 약속 · 3 식는 중(뜨겁던 고객) · 4 관리 일정 · 5 날짜 다가옴 · 6 생일
-   * extra: { followups: (c) => [...] } (Templates.followups 를 그대로 넘김)
+   * followups: (c) => [...] (Templates.followups 를 그대로 넘김) · extra: (c) => { rank, why, kind } | null (켠 도구)
    */
-  function picks(t, list, acts, today, followups) {
+  function picks(t, list, acts, today, followups, extra) {
     const out = [];
     for (const c of list) {
       const tp = temp(t, c, acts, today);
@@ -412,6 +412,8 @@
       if (tp.cooling && (!best || best.rank > 3)) best = { rank: 3, why: `${tp.idle}일째 연락 없음 · 식는 중`, kind: 'cool' };
       const care = careSteps(t, c, acts, today).find(s => s.state === 'due');
       if (care && (!best || best.rank > 4)) best = { rank: 4, why: `${care.label} (관리 ${care.days >= 365 ? Math.round(care.days / 365) + '년' : care.days >= 30 ? Math.round(care.days / 30) + '개월' : care.days + '일'})`, kind: 'care' };
+      const ex = extra ? extra(c) : null;   // 켠 도구가 주는 이유 (관리 늦음 · 주문 뜸함 · 소개 부탁 때 — 2026-12-11)
+      if (ex && (!best || best.rank > ex.rank)) best = ex;
       if (best) out.push(Object.assign(best, { c, temp: tp }));
     }
     return out.sort((a, b) => a.rank - b.rank || b.temp.score - a.temp.score);

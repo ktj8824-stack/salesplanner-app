@@ -311,7 +311,7 @@ const Sales = (() => {
   }
 
   // ---------- 창 ----------
-  function modal(html) { closeModal(); const b = document.createElement('div'); b.className = 'sp-mback'; b.innerHTML = `<div class="sp-modal" role="dialog" aria-modal="true">${html}</div>`; b.addEventListener('click', onModalClick); lockScroll(b);
+  function modal(html) { onClosed = null; closeModal(); const b = document.createElement('div'); b.className = 'sp-mback'; b.innerHTML = `<div class="sp-modal" role="dialog" aria-modal="true">${html}</div>`; b.addEventListener('click', onModalClick); lockScroll(b);
     // 안드로이드 '뒤로'로 창이 닫히게 기록 하나 남김 (앱 화면에서만 · 창이 이미 떠 있으면 새로 안 남김)
     if (typeof App !== 'undefined' && App.tab && !document.querySelector('.sp-mback')) try { history.pushState({ tab: App.tab, sheet: 1 }, ''); } catch { /* */ }
     document.body.appendChild(b); return b; }
@@ -330,7 +330,8 @@ const Sales = (() => {
       if ((dy > 0 && box.scrollTop <= 0) || (dy < 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 1)) e.preventDefault();
     }, { passive: false });
   }
-  function closeModal() { document.querySelectorAll('.sp-mback').forEach(x => x.remove()); }
+  let onClosed = null;   // 창이 닫히면 한 번 부를 일 (방문 기록 → 길안내 이어서)
+  function closeModal() { document.querySelectorAll('.sp-mback').forEach(x => x.remove()); if (onClosed) { const f = onClosed; onClosed = null; try { f(); } catch { /* */ } } }
   function onModalClick(e) {
     if (e.target.classList.contains('sp-mback')) return closeModal();
     const el = e.target.closest('[data-sp]'); if (!el) return;
@@ -517,12 +518,13 @@ const Sales = (() => {
     let choice = null, parsed = null, plan = { items: [] }, fixedDate = null;
     const m = modal(`
       <h2>${visit ? `${esc(c.name)}님 ${esc(word)} 어땠어요?` : callMin || called ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
-      <p class="sp-muted">${visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
+      <p class="sp-muted">${opts && opts.car ? '잊기 전에 한 번만 누르거나 한마디만 남겨요. 끝나면 바로 길안내로 넘어가요' : visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
       ${callMin || visit || called ? `<div class="sp-moods" role="radiogroup" aria-label="${visit ? '만난 결과' : '통화 결과'}">${moods.map(([k, l]) => `<button type="button" role="radio" aria-checked="false" class="sp-mood" data-mood="${k}">${l}</button>`).join('')}</div>` : ''}
       <label class="sp-field"><span>한마디 (선택)</span><textarea name="note" rows="3" placeholder="예: 샘플 반응 좋대. 다음 주 화요일에 다시 보재. 자료 메일로 보내 달래"></textarea></label>
       <div class="sp-actions">${SR ? '<button type="button" class="sp-btn" data-mic>말하기</button>' : ''}<button type="button" class="sp-btn" data-parse>정리하기</button></div>
       <div class="sp-plan" aria-live="polite"></div>
-      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${callMin || visit || called ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>`);
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${opts && opts.car ? '건너뛰고 길안내' : callMin || visit || called ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>`);
+    if (opts && opts.after) onClosed = opts.after;
     const ta = m.querySelector('textarea'), box2 = m.querySelector('.sp-plan');
     const draw = () => {
       plan = planFull(t, c, choice, parsed, word);
@@ -578,6 +580,43 @@ const Sales = (() => {
     };
     if (!callMin && !visit) ta.focus();
   }
+
+  // ---------- 방문 끝나면 바로 기록 묻기 (2026-12-11 · 다음 기능 ①) ----------
+  // 영업사원 불편 1위가 '기록 입력'이에요. 만나고 나서 차에 타는 순간(자동 길안내)이나 앱을 다시 열 때,
+  // 방금 끝난 방문을 아직 기록하지 않았으면 그 자리에서 한 번만 물어요. 가장 최근 방문 하나만 묻고, 그 전 것들은 다시 안 물음
+  // (지난 방문은 오늘 시간선의 '어땠어요? 기록' 버튼으로 남길 수 있어요).
+  const ASKED_KEY = 'sp_visit_asked', ASK_WITHIN = 180;   // 끝나고 3시간 안
+  function askedList() { try { const a = JSON.parse(localStorage.getItem(ASKED_KEY)); return Array.isArray(a) ? a : []; } catch { return []; } }
+  const visitedOn = (id, date) => (S().activities || []).some(a => a.customerId === id && a.kind === 'visit' && a.date === date);
+  /** 방금 끝난(차에 탈 때는 시작한) 고객 방문 중 아직 기록 안 한 것 · 가장 최근 하나 */
+  function justVisited(now = new Date(), car = false) {
+    if (!hasPlanner() || !DB.loaded) return null;
+    const td = today(), asked = askedList(), t = now.getTime();
+    let best = null; const seen = [];
+    for (const s of Store.list()) {
+      const id = s.briefing && s.briefing.customerId;
+      if (!id || s.date !== td || s.status === 'cancelled' || !s.start || !s.end || asked.includes(s.id)) continue;
+      const start = new Date(`${s.date}T${s.start}`).getTime(), end = new Date(`${s.date}T${s.end}`).getTime();
+      if (!(end >= t - ASK_WITHIN * 60000)) continue;                 // 너무 오래 전
+      if (car ? start > t : end > t + 10 * 60000) continue;            // 차에 탐 = 일찍 끝났을 수 있음 · 앱 열기 = 거의 끝났을 때만
+      const c = S().customers.find(x => x.id === id);
+      if (!c || visitedOn(c.id, td)) continue;
+      seen.push(s.id);
+      if (!best || end > best.end) best = { s, c, end };
+    }
+    return best && Object.assign(best, { seen });
+  }
+  /** 물을 게 있으면 기록창을 열고 true. o.car: 차에 탐 · o.after: 창이 닫히면 (저장 · 건너뛰기 모두) */
+  function askVisit(o = {}) {
+    if (document.querySelector('.sp-mback')) return false;           // 다른 창이 떠 있으면 방해 안 함
+    const v = justVisited(new Date(), !!o.car); if (!v) return false;
+    try { localStorage.setItem(ASKED_KEY, JSON.stringify([...askedList(), ...v.seen].slice(-30))); } catch { /* */ }
+    noteSheet(v.c.id, 0, { visit: true, car: !!o.car, after: o.after });
+    return true;
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') setTimeout(() => { if (!document.querySelector('.sp-mback, #an-bg')) askVisit(); }, 1200);
+  });
 
   // ---------- 방문 일정 (플래너 일정 = 역산 알람 · 오늘 시간선에 그대로 들어감) ----------
   const hasPlanner = () => typeof Store !== 'undefined' && Store.data && typeof Store.upsert === 'function';
@@ -1025,7 +1064,8 @@ const Sales = (() => {
     due, openCustomer: id => openCard(id), _checkReturn: () => checkReturn(),
     customer: id => S().customers.find(x => x.id === id) || null,
     /** 그날 이 고객을 만나고 기록했는지 */
-    visited: (id, date) => (S().activities || []).some(a => a.customerId === id && a.kind === 'visit' && a.date === date),
+    visited: visitedOn,
+    askVisit, _justVisited: justVisited,
     templateName: () => (S().templateId ? tpl().name : ''),
     ready: () => (DB.loaded ? Promise.resolve() : DB.load()),
     /** 화면 붙이기. 처음 한 번 불러오고, 그다음부터는 그리기만 */
