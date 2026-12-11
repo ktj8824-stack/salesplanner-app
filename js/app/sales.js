@@ -518,7 +518,8 @@ const Sales = (() => {
     let choice = null, parsed = null, plan = { items: [] }, fixedDate = null;
     const m = modal(`
       <h2>${visit ? `${esc(c.name)}님 ${esc(word)} 어땠어요?` : callMin || called ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
-      <p class="sp-muted">${opts && opts.car ? '잊기 전에 한 번만 누르거나 한마디만 남겨요. 끝나면 바로 길안내로 넘어가요' : visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
+      ${opts && opts.callNote ? callBox(opts.callNote) : ''}
+      <p class="sp-muted">${opts && opts.callNote ? '정리된 내용을 확인하고 틀린 곳은 고쳐서 저장하세요. 녹음 파일은 이미 버렸어요' : opts && opts.car ? '잊기 전에 한 번만 누르거나 한마디만 남겨요. 끝나면 바로 길안내로 넘어가요' : visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
       ${callMin || visit || called ? `<div class="sp-moods" role="radiogroup" aria-label="${visit ? '만난 결과' : '통화 결과'}">${moods.map(([k, l]) => `<button type="button" role="radio" aria-checked="false" class="sp-mood" data-mood="${k}">${l}</button>`).join('')}</div>` : ''}
       <label class="sp-field"><span>한마디 (선택)</span><textarea name="note" rows="3" placeholder="예: 샘플 반응 좋대. 다음 주 화요일에 다시 보재. 자료 메일로 보내 달래"></textarea></label>
       <div class="sp-actions">${SR ? '<button type="button" class="sp-btn" data-mic>말하기</button>' : ''}<button type="button" class="sp-btn" data-parse>정리하기</button></div>
@@ -545,6 +546,14 @@ const Sales = (() => {
     m.querySelector('[data-parse]').onclick = () => { parsed = ta.value.trim() ? NoteParse.parse(ta.value, today()) : null; draw(); };
     // AI 비서에서 넘어온 한마디 · 결과 (2026-12-10: "남궁진 통화했고 다음 주 화요일 다시 연락")
     if (opts && opts.text) { ta.value = opts.text; parsed = NoteParse.parse(opts.text, today()); }
+    // 통화 녹음 정리 결과 (2026-12-11): 요점은 한마디 칸에, 다음 연락 · 할 일 · 반응은 AI 가 뽑은 값으로
+    if (opts && opts.callNote) {
+      const n = opts.callNote;
+      ta.value = n.summary || '';
+      parsed = { mood: n.mood || null, date: n.next && n.next.date || null, dateText: n.next && n.next.date ? '통화에서' : '', dateSentence: (n.next && n.next.task) || '', todos: (n.todos || []).slice(0, 3) };
+      if (n.mood) { const mb = m.querySelector(`[data-mood="${n.mood === 'later' ? 'hold' : n.mood}"]`); if (mb) { choice = mb.dataset.mood; mb.classList.add('on'); mb.setAttribute('aria-checked', 'true'); } }
+      draw();
+    }
     if (opts && opts.mood) { const mb = m.querySelector(`[data-mood="${opts.mood}"]`); if (mb) { choice = opts.mood; mb.classList.add('on'); mb.setAttribute('aria-checked', 'true'); } }
     if (opts && (opts.text || opts.mood)) draw();
     const mic = m.querySelector('[data-mic]');
@@ -565,7 +574,7 @@ const Sales = (() => {
       act(async () => {
         const d = today();
         if (visit) await DB.addActivity(c, 'visit', { result: plan.mood, text }, 'user', d);
-        else if (callMin) await DB.addActivity(c, 'call', { minutes: callMin, result: plan.mood, text }, 'user', d);
+        else if (callMin) await DB.addActivity(c, 'call', Object.assign({ minutes: callMin, result: plan.mood, text }, opts && opts.callNote ? { callNote: { summary: text, said: opts.callNote.said || [], promised: opts.callNote.promised || [] } } : {}), 'user', d);
         else await DB.addActivity(c, 'memo', { text }, 'user', d);
         for (const it of plan.items.filter(x => x.on)) {
           if (it.k === 'stage') { const r = T.moveStage(t, c, it.to, d, 'auto'); Object.assign(c, r.customer); await DB.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', d); await stageHook(t, c, it.to, d); }
@@ -579,6 +588,58 @@ const Sales = (() => {
       });
     };
     if (!callMin && !visit) ta.focus();
+  }
+
+  // ---------- 통화 녹음 정리 (2026-12-11 · 유료 도구) ----------
+  // 휴대폰이 자동 녹음한 통화를 올리면 → 서버가 글로 바꾸고 요점을 정리 → 기록창에서 확인 · 고친 뒤 저장
+  function callBox(n) {
+    const li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
+    return `<div class="sp-callbox"><p class="sp-memlabel">통화에서 나온 것${n.health ? ' <small>건강 이야기는 짧게만 남겼어요</small>' : ''}</p>
+      ${(n.said || []).length ? `<p class="sp-memlabel">고객이 한 말</p><ul class="sp-mem">${li(n.said)}</ul>` : ''}
+      ${(n.promised || []).length ? `<p class="sp-memlabel">내가 약속한 것</p><ul class="sp-mem">${li(n.promised)}</ul>` : ''}</div>`;
+  }
+  const CALL_OK = 'sp_call_consent_v1';
+  /** 처음 한 번: 어디로 무엇이 가는지 알리고 동의 받기 (개인정보 처리방침 · 고객에게 알리기) */
+  function callConsent() {
+    try { if (localStorage.getItem(CALL_OK)) return Promise.resolve(true); } catch { /* */ }
+    return new Promise(res => {
+      const m = modal(`<h2>통화 녹음 정리를 쓸까요?</h2>
+        <ul class="sp-mem">
+          <li>녹음 파일은 <b>네이버 클로바(한국 서버)</b>로 보내 글로 바꿔요.</li>
+          <li>바꾼 글은 요점을 정리하려고 <b>Anthropic(미국)의 AI</b>로 보내요.</li>
+          <li>녹음 파일과 전체 대화 글은 정리가 끝나면 바로 버려요. 어디에도 저장하지 않아요.</li>
+          <li>고객 기록에는 내가 확인하고 '저장'한 요점만 남아요.</li>
+          <li>건강 · 질병 이야기는 '건강 관련 상담'처럼 짧게만 정리하고, 주민번호 · 계좌번호 같은 번호는 가려요.</li>
+        </ul>
+        <p class="sp-alert">통화 상대인 고객의 목소리와 이야기도 개인정보예요. 고객에게 <b>통화 내용을 기록 · 정리한다는 것</b>을 꼭 알려 주세요.</p>
+        <label class="sp-chk"><input type="checkbox" data-ok> <span>위 내용을 확인했고, 고객에게 알릴게요</span></label>
+        <div class="sp-actions"><button type="button" class="sp-btn" data-no>안 쓸래요</button><button type="button" class="sp-btn sp-dark" data-yes disabled>동의하고 쓰기</button></div>`);
+      const ok = m.querySelector('[data-ok]'), yes = m.querySelector('[data-yes]');
+      ok.onchange = () => { yes.disabled = !ok.checked; };
+      yes.onclick = () => { try { localStorage.setItem(CALL_OK, today()); } catch { /* */ } closeModal(); res(true); };
+      m.querySelector('[data-no]').onclick = () => { closeModal(); res(false); };
+    });
+  }
+  async function callNote(id) {
+    const t = tpl(), c = S().customers.find(x => x.id === id); if (!c || !window.CallNote) return;
+    if (!(await callConsent())) return;
+    // 동의 창을 닫은 바로 뒤에는 아이폰이 파일 창을 막을 수 있어 버튼을 한 번 더 누르게 함
+    const m = modal(`<h2>${esc(c.name)} · 통화 녹음 올리기</h2>
+      <p class="sp-muted">휴대폰에 자동 녹음된 통화 파일을 골라 주세요. 한 통에 ${CallNote.MAX_MIN}분 · ${CallNote.MAX_MB}MB까지예요.</p>
+      <ul class="sp-mem"><li>갤럭시: 내 파일 → Recordings → Call 폴더</li><li>아이폰: 메모 앱의 통화 녹음 → 공유 → '파일에 저장' 한 뒤 고르기</li></ul>
+      <div class="sp-err" aria-live="polite"></div>
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-pick>녹음 파일 고르기</button></div>`);
+    const pick = m.querySelector('[data-pick]'), err = m.querySelector('.sp-err');
+    pick.onclick = async () => {
+      err.textContent = '';
+      try {
+        const p = Store.profile ? (Store.profile() || {}) : {};
+        const r = await CallNote.run({ customer: c.name, industry: t.name, rep: p.name || '', visit: T.word(t, 'visit'), today: today(), live: DB.live(), client: typeof Store !== 'undefined' && Store.client },
+          busy => { pick.disabled = busy; pick.textContent = busy ? '정리하는 중… (1분쯤)' : '녹음 파일 고르기'; });
+        if (!r) return;
+        noteSheet(c.id, r.minutes, { call: true, callNote: r.note });
+      } catch (e) { err.textContent = e.message || '통화 내용을 정리하지 못했어요'; pick.disabled = false; pick.textContent = '다른 파일 고르기'; }
+    };
   }
 
   // ---------- 방문 끝나면 바로 기록 묻기 (2026-12-11 · 다음 기능 ①) ----------
@@ -1059,7 +1120,7 @@ const Sales = (() => {
   }
 
   return {
-    _kit: { teamId, insertSamples, removeSamples, actText, visitsOf, hasPlanner, modal, closeModal, toast, act, tpl, mine, DB, S, today, md, esc, reviewSend, reasonOf, openCard, noteSheet, markCall, planVisit, stageHook, feat, rerender: () => render(), setView: v => { view = v; } },
+    _kit: { teamId, insertSamples, removeSamples, actText, visitsOf, hasPlanner, modal, closeModal, toast, act, tpl, mine, DB, S, today, md, esc, reviewSend, reasonOf, openCard, noteSheet, callNote, markCall, planVisit, stageHook, feat, rerender: () => render(), setView: v => { view = v; } },
     dayReport, stats, typeOf, openSend: g => sendSheet(g), startPick: () => { picking = true; pickQ = ''; }, noun: () => typeOf().noun,
     due, openCustomer: id => openCard(id), _checkReturn: () => checkReturn(),
     customer: id => S().customers.find(x => x.id === id) || null,

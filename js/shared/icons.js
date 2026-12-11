@@ -25,6 +25,8 @@ const Icon = (() => {
     utensils: '<path d="M6 3v8a2 2 0 0 0 2 2v8"/><path d="M10 3v8"/><path d="M4 3v8"/><path d="M18 21V3a4 4 0 0 0-3 4v7h3"/>',
     flag: '<path d="M6 21V3"/><path d="M6 4h11l-2 4 2 4H6"/><circle cx="6" cy="21" r=".5"/>',
     suitcase: '<rect x="4" y="7" width="16" height="13" rx="2"/><path d="M9 7V4h6v3"/><path d="M8 11v5"/><path d="M16 11v5"/>',
+    sound: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+    soundOff: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5"/><path d="m21 9.5-5 5"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
     train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14"/><path d="m8 21 2-4"/><path d="m16 21-2-4"/>',
     plane: '<path d="M10.5 21 12 17l4 3v-2.5L13 13l7-1.5V9l-7 1V4.5a1 1 0 0 0-2 0V10L4 9v2.5l7 1.5-3 4.5V20z"/>',
