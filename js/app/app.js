@@ -228,6 +228,7 @@ const App = {
     if (this.tab !== 'home' || this.view === 'calendar' || this.day !== U.today() || typeof DayRoute === 'undefined') return;
     const stops = this.routeStops();
     if (stops.length < 2) { if (this._route) { this._route = null; this._routeKey = ''; this.render(); } return; }
+    if (typeof AutoNav !== 'undefined') AutoNav.prefetch();   // 길안내 좌표도 미리
     const seq = (this._routeSeq = (this._routeSeq || 0) + 1);
     let r = null;
     try { r = await DayRoute.plan(stops, s => this.placeOf(s)); } catch { r = null; }
