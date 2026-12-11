@@ -659,3 +659,5 @@ html[data-fs="l"] nav.tabs button > svg { width: 26px; height: 26px; }
 html[data-fs="xl"] nav.tabs button > svg { width: 27px; height: 27px; }
 html[data-fs="xxl"] nav.tabs button > svg { width: 28px; height: 28px; }
 nav.tabs button > span { white-space: nowrap; }
+/* 메뉴 글씨가 커질 때 아래에서 위로만 자라지 않게: 원래 아이콘 · 글자의 가운데(위에서 27.5px)를 기준으로 위아래로 같이 커져요 */
+html[data-fs] nav.tabs button:not(.mic-tab) { justify-content: center; padding-top: 7px; line-height: 1.2; }
