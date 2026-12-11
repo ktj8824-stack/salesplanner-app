@@ -377,3 +377,12 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .wf-addbtn:disabled { opacity: .4; cursor: default; }
 .wf-back { font-size: 13px; color: #666; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 0; }
 .wf-backbtn { min-height: 36px; font-size: 13px; }
+/* 통화 녹음 정리 (2026-12-11) */
+.sp-callbox { background: #faf6ec; border-radius: 12px; padding: 8px 12px; margin: 6px 0 10px; }
+.sp-callbox .sp-mem { margin: 2px 0 6px; }
+.pk-call { border-top: 1px solid #eee; padding: 8px 0; }
+.pk-call summary { cursor: pointer; font-size: 14px; line-height: 1.5; min-height: 32px; }
+.pk-call summary small { color: var(--slate, #666); }
+.pk-call p { margin: 6px 0; font-size: 14px; }
+.pk-call[open] .pk-short { display: none; }
+.sp-modal .sp-btn:disabled { opacity: .4; cursor: not-allowed; }

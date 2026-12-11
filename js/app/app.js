@@ -815,7 +815,8 @@ const App = {
     back.className = 'voice-back';
     back.innerHTML = `<div class="voice" role="dialog" aria-label="AI 비서">
       <div class="v-head"><span class="v-state"><i></i><span id="vState">${SR ? '듣고 있어요' : '적어 주시면 일정을 바꿔 드려요'}</span></span>
-        <button class="v-close" data-close aria-label="닫기">${Icon.svg('x', 20)}</button></div>
+        <span class="v-head-r">${window.Buddy ? `<button class="v-snd" data-snd aria-label="목소리 켜고 끄기"></button>` : ''}<button class="v-close" data-close aria-label="닫기">${Icon.svg('x', 20)}</button></span></div>
+      ${window.Buddy ? '<div class="v-stage"></div>' : ''}
       <div class="v-log" id="aiLog"><p class="v-bot">무엇을 도와드릴까요? 바꾸기 전에 꼭 한 번 여쭤볼게요.${Store.mode === 'demo' ? '<br><small>데모라 정해진 말투만 알아들어요</small>' : ''}</p></div>
       <div class="v-bottom">
         <div class="v-ex">${this.aiExamples().map(e => `<button type="button" data-ex="${U.esc(e)}">${U.esc(e)}</button>`).join('')}</div>
@@ -823,15 +824,31 @@ const App = {
         ${SR ? `<button type="button" class="v-mic" data-mic aria-label="말하기">${Icon.svg('mic', 34)}</button>
         <p class="v-hint">말이 끝나면 저절로 멈춰요 · <button type="button" data-typing>글로 쓰기</button></p>` : ''}
       </div></div>`;
-    back.addEventListener('click', e => { if (e.target === back || e.target.closest('[data-close]')) { try { rec && rec.abort(); } catch { /* */ } if (typeof ServerVoice !== 'undefined') ServerVoice.cancel(); back.remove(); } });
+    back.addEventListener('click', e => { if (e.target === back || e.target.closest('[data-close]')) { try { rec && rec.abort(); } catch { /* */ } if (typeof ServerVoice !== 'undefined') ServerVoice.cancel(); if (bd) bd.destroy(); back.remove(); } });
     document.body.appendChild(back);
     const log = back.querySelector('#aiLog');
     const f = back.querySelector('#aiForm');
     const state = back.querySelector('#vState');
-    const add = (cls, html) => { log.insertAdjacentHTML('beforeend', `<div class="${cls}">${html}</div>`); log.scrollTop = log.scrollHeight; return log.lastElementChild; };
+    // 캐릭터 버디 (js/app/buddy.js): 들을 때 귀 기울이고, 답할 때 입을 움직여 말해요
+    const bd = window.Buddy ? Buddy.mount(back.querySelector('.v-stage')) : null;
+    const snd = back.querySelector('[data-snd]');
+    const sndShow = () => { if (!snd) return; const on = bd.voiceOn(); snd.innerHTML = Icon.svg(on ? 'sound' : 'soundOff', 20); snd.classList.toggle('off', !on); snd.setAttribute('aria-pressed', on ? 'true' : 'false'); };
+    if (snd) { sndShow(); snd.addEventListener('click', () => { bd.setVoice(!bd.voiceOn()); sndShow(); U.toast(bd.voiceOn() ? '목소리를 켰어요' : '목소리를 껐어요'); }); }
+    const add0 = (cls, html) => { log.insertAdjacentHTML('beforeend', `<div class="${cls}">${html}</div>`); log.scrollTop = log.scrollHeight; return log.lastElementChild; };
+    const add = (cls, html) => {
+      const el = add0(cls, html);
+      if (bd && /^v-(bot|card)/.test(cls)) {
+        const k = el.querySelector('.k'), b = el.querySelector('b');
+        const line = cls.startsWith('v-card') ? [k && k.textContent, b && b.textContent].filter(Boolean).join('. ') : html;
+        if (!cls.includes('draft')) { bd.react(line); bd.say(line); }
+      }
+      return el;
+    };
     const ask = text => {
       if (!text.trim()) return;
-      add('v-said', `“${U.esc(text)}”`);
+      back.querySelector('.voice').classList.add('v-chat');
+      if (bd) { bd.think(); setTimeout(() => { if (bd.el.dataset.s === 'think') bd.idle(); }, 1800); }
+      add0('v-said', `“${U.esc(text)}”`);
       // 고객 말 먼저 (2026-12-10): "남궁진 통화했고 다음 주 화요일 다시 연락" · "오늘 누구한테 연락해?" · "표지원한테 안부 문자"
       try {
         const ci = window.CustAI && typeof Sales !== 'undefined' && typeof SalesStore !== 'undefined' && SalesStore.loaded && SalesStore.data.templateId ? CustAI.parse(text, Sales._kit.mine()) : null;
@@ -859,6 +876,7 @@ const App = {
           for (const c of r.changes) await Store.upsert(c.schedule);
           if (r.notify) await Store.send(r.notify.body, { ref: r.notify.ref });
           card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} ${r.changes.length ? '바꿨어요' : ''}${r.notify ? (r.changes.length ? '. ' : '') + '팀장에게 알렸어요' : ''}</span>`;
+          if (bd) { bd.pose('thumb', 2400); bd.say(r.changes.length ? '바꿨어요' : '팀장에게 알렸어요'); }
           if (r.draft) {
             const d = add('v-card draft', `<span class="k">상대방에게 보낼 문자 초안</span><p>${U.esc(r.draft)}</p><button class="btn" data-copy>복사</button>`);
             d.querySelector('[data-copy]').addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.draft); U.toast('복사했어요'); } catch { U.toast('복사하지 못했어요. 길게 눌러 복사해 주세요'); } });
@@ -878,7 +896,7 @@ const App = {
       if (svOk && await ServerVoice.ready(vo)) {
         ServerVoice.start(Object.assign({}, vo, {
           hints: hints(),
-          onState: s => { mic.classList.toggle('on', s === 'listening'); state.textContent = s === 'listening' ? '듣고 있어요' : s === 'busy' ? '받아쓰는 중이에요…' : '마이크를 눌러 말씀해 주세요'; },
+          onState: s => { if (bd) { if (s === 'listening') bd.listen(); else if (s === 'busy') bd.think(); else bd.idle(); } mic.classList.toggle('on', s === 'listening'); state.textContent = s === 'listening' ? '듣고 있어요' : s === 'busy' ? '받아쓰는 중이에요…' : '마이크를 눌러 말씀해 주세요'; },
           onText: t => ask(t),
           onFail: (why, msg) => {
             if (why === 'mic_denied') return deviceOff();
@@ -894,7 +912,7 @@ const App = {
     const deviceListen = () => {
       try {
         rec = new SR0(); rec.lang = 'ko-KR'; rec.interimResults = false;
-        mic.classList.add('on'); state.textContent = '듣고 있어요';
+        mic.classList.add('on'); state.textContent = '듣고 있어요'; if (bd) bd.listen();
         rec.onresult = e => ask(e.results[0][0].transcript);
         rec.onerror = e => {
           // 마이크 권한이 없거나 쓸 수 없으면 바로 글로 쓰기로 (열자마자 '잘 못 들었어요'가 뜨지 않게)
@@ -905,12 +923,16 @@ const App = {
           }
           state.textContent = e && e.error === 'no-speech' ? '말씀이 들리지 않았어요. 마이크를 눌러 다시 말씀해 주세요' : '잘 못 들었어요. 마이크를 눌러 다시 말씀해 주세요';
         };
-        rec.onend = () => { mic.classList.remove('on'); if (state.textContent === '듣고 있어요') state.textContent = '마이크를 눌러 말씀해 주세요'; };
+        rec.onend = () => { if (bd && bd.el.dataset.s === 'listen') bd.idle(); mic.classList.remove('on'); if (state.textContent === '듣고 있어요') state.textContent = '마이크를 눌러 말씀해 주세요'; };
         rec.start();
       } catch { state.textContent = '마이크를 쓸 수 없어요. 글로 적어 주세요'; f.hidden = false; }
     };
-    if (mic) { mic.addEventListener('click', listen); listen(); }
-    else f.q.focus();
+    const hi = '무엇을 도와드릴까요?';
+    if (mic) {
+      mic.addEventListener('click', () => { if (bd) bd.quiet(); listen(); });
+      if (bd && bd.voiceOn()) bd.hello(hi, () => { if (document.body.contains(back) && !mic.classList.contains('on')) listen(); });
+      else { if (bd) bd.hello(hi); listen(); }
+    } else { if (bd) bd.hello(hi); f.q.focus(); }
   },
 
   async ackAll(ymd) {

@@ -39,6 +39,8 @@
     docs: { name: '서류 진행판', where: 'card', cat: 'sign', tip: '받을 서류 체크 · 빠진 것만 요청 글' },
     explain: { name: '상담 설명 체크표', where: 'card', cat: 'sign', tip: '꼭 설명할 것을 했는지 날짜로 남겨요', for: '보험 · 금융 · 상조' },
     testdrive: { name: '시승 예약', where: 'card', cat: 'sign', tip: '시승 날짜 · 확인 문자', for: '자동차' },
+    // 유료 도구 (2026-12-11): 통화 녹음 → 글 → 요점 정리. 서버 비용이 드는 것만 유료. 추천 목록에는 넣지 않음 (직접 켜기)
+    callnote: { name: '통화 녹음 정리', where: 'card', cat: 'sign', tip: '휴대폰이 자동 녹음한 통화를 올리면 요점 · 약속 · 다음 연락을 정리해요', paid: true, flag: 'callNote' },
     carecycle: { name: '관리 방문 주기', where: 'card', cat: 'keep', tip: '몇 달마다 들를지 정하면 때 맞춰 알리고, 늦어지면 경고해요' },
     refask: { name: '소개 부탁 타이밍', where: 'card', cat: 'keep', tip: '청구 도운 뒤 · 계약 1주년 · 좋은 반응 직후에 알려요' },
     attend: { name: '이탈 신호', where: 'card', cat: 'keep', tip: '평소보다 오래 안 오는 회원을 먼저', for: '회원제' },
@@ -84,7 +86,9 @@
     liquor: ['reorder', 'shelf', 'promo', 'quiet'],
   };
   /** 이 도구를 이 업종에서 켤 수 있나 (매물 · 주문 창이 있어야 하는 도구) */
-  const fits = (t, k) => { const d = DEFS[k]; if (!d) return false; if (d.need === 'listing') return !!(t && t.listing); if (d.need === 'route') return !!t && t.type === 'route'; return true; };
+  // 서버가 아직 없는 도구는 기능 스위치(config FEATURES)가 켜질 때까지 숨겨요 · 데모에서는 보여요
+  const flagOn = f => { if (!f) return true; const g = typeof window !== 'undefined' ? window : globalThis; const F = g.CEOP_CONFIG && g.CEOP_CONFIG.FEATURES; if (F && F[f]) return true; return (typeof Store !== 'undefined' && Store.mode === 'demo') || !F; };
+  const fits = (t, k) => { const d = DEFS[k]; if (!d) return false; if (!flagOn(d.flag)) return false; if (d.need === 'listing') return !!(t && t.listing); if (d.need === 'route') return !!t && t.type === 'route'; return true; };
   /** 업종이 추천하는 도구 (처음 켜져 있는 것) */
   const recommended = t => (FEATURES[baseOf(t)] || []).filter(k => fits(t, k));
   /** 이 업종에서 켤 수 있는 도구 전부 (기능 묶음 순서) */
@@ -96,7 +100,7 @@
   function catalog(t, chosen) {
     const on = new Set(Array.isArray(chosen) ? chosen : recommended(t)), rec = new Set(recommended(t));
     return Object.entries(CATS).map(([cat, c]) => ({ cat, name: c.name, desc: c.desc,
-      tools: Object.entries(DEFS).filter(([, d]) => d.cat === cat).map(([k, d]) => ({ k, name: d.name, tip: d.tip, for: d.for || '', on: on.has(k) && fits(t, k), rec: rec.has(k), ok: fits(t, k), why: fits(t, k) ? '' : NEED[d.need] || '' })) }))
+      tools: Object.entries(DEFS).filter(([, d]) => d.cat === cat && flagOn(d.flag)).map(([k, d]) => ({ k, name: d.name, tip: d.tip, for: d.for || '', paid: !!d.paid, on: on.has(k) && fits(t, k), rec: rec.has(k), ok: fits(t, k), why: fits(t, k) ? '' : NEED[d.need] || '' })) }))
       .filter(g => g.tools.some(x => x.ok));
   }
   /** 저장할 도구 목록 정리 — 없는 · 못 켜는 도구 빼고, 추천과 똑같으면 null (업종 바꿀 때 추천을 따라가게) */

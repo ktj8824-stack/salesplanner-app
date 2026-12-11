@@ -105,6 +105,15 @@ const PackUI = (() => {
           : n ? `<p class="${n <= td ? 'sp-alert' : 'sp-muted small'}">다음 관리 ${md(n)}${n <= td ? ' · 지금 들를 때예요' : ''}${f.__careLast ? ` · 지난 관리 ${md(f.__careLast)}` : ''}</p>` : `<p class="sp-muted small">${t.base === 'door' || t.id === 'door' ? '화장품을 다 쓸 때쯤(리필) 주기를 고르면 들를 날을 알려 드려요. 리필 날이 새 제품 이야기를 꺼내기 가장 좋은 날이에요' : '필터 교체 · 점검 주기를 고르면 들를 날을 알려 드려요. 관리 방문 날이 재계약 · 추가 상품 이야기를 꺼내기 가장 좋은 날이에요'}</p>`}
           ${f.__careCycle ? btn('cc-done', c.id, '관리 다녀옴', 'sp-dark') : ''}`));
       }
+      if (on('callnote')) {
+        const notes = acts().filter(a => a.customerId === c.id && a.body && a.body.callNote).slice(0, 3);
+        out.push(sec('통화 녹음 정리', notes.length ? `${notes.length}건` : '', `${notes.map(a => `<details class="pk-call"><summary><b>${md(a.date)}</b> ${a.body.minutes ? `<small>${a.body.minutes}분</small> ` : ''}<span class="pk-short">${esc(String(a.body.callNote.summary || a.body.text || '').slice(0, 40))}${String(a.body.callNote.summary || '').length > 40 ? '…' : ''}</span></summary>
+            ${a.body.callNote.summary ? `<p>${esc(a.body.callNote.summary)}</p>` : ''}
+            ${(a.body.callNote.said || []).length ? `<p class="sp-memlabel">고객이 한 말</p><ul class="sp-mem">${a.body.callNote.said.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+            ${(a.body.callNote.promised || []).length ? `<p class="sp-memlabel">내가 약속한 것</p><ul class="sp-mem">${a.body.callNote.promised.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</details>`).join('')
+          || '<p class="sp-muted small">휴대폰이 자동 녹음한 통화 파일을 올리면 요점 · 고객이 한 말 · 내가 약속한 것 · 다음 연락을 정리해 여기에 남겨요. 녹음 파일은 정리 뒤 바로 버려요</p>'}
+          ${btn('call-up', c.id, '통화 녹음 올리기', 'sp-dark sp-wide')}`));
+      }
       if (on('refask') && st >= wi) {
         const m = P().refMoment(t, c, acts(), td), f = F(c);
         const asked = P()._d.isYmd(f.__refAskAt) && P()._d.diff(td, f.__refAskAt) < P().REF_QUIET;
@@ -297,17 +306,23 @@ const PackUI = (() => {
       <small class="pk-aist">${st.includes('<a ') ? st : esc(st)}</small></div>`;
   }
 
+  /** 유료 도구 한 줄 안내 — 출시 무료 기간에는 무료, 그 뒤 요금은 정해지면 안내 */
+  function paidLine() {
+    const PL = window.Plan, n = (PL && PL.PRICES && PL.PRICES.callMonth) || 60;
+    try { if (PL && PL.state && PL.state().plan === 'free') return `출시 기념으로 ${esc(PL.FREE_TEXT)}예요 · 한 달 ${n}통 · 한 통 15분까지`; } catch { /* */ }
+    return `한 달 ${n}통 · 한 통 15분까지 · 요금은 곧 안내해요`;
+  }
   /** 도구 고르기 (2026-12-10) — 업종이 정해 주던 도구를 하는 일별로 보고 켜고 끔. 업종 추천은 '추천' 표시 */
   function toolsSheet() {
     const base = T.get(S().templateId, S().industryName), cur = Array.isArray(S().tools) ? S().tools : null;
     const cat = P().catalog(base, cur);
     const m = K().modal(`<h2>내 도구 고르기</h2>
-      <p class="sp-muted">도구는 모두 <b>무료</b>예요. 업종과 상관없이 필요한 것만 켜세요. <b>추천</b>은 '${esc(base.name)}'에 처음 켜 둔 것이에요.</p>
+      <p class="sp-muted">도구는 <b>유료</b> 표시가 있는 것 말고는 모두 <b>무료</b>예요. 업종과 상관없이 필요한 것만 켜세요. <b>추천</b>은 '${esc(base.name)}'에 처음 켜 둔 것이에요.</p>
       ${aiRow()}
       <form class="pk-tools">
         ${cat.map(g => `<fieldset class="pk-cat"><legend>${esc(g.name)} <small>${esc(g.desc)}</small></legend>
           ${g.tools.filter(x => x.ok).map(x => `<label class="sp-chk"><input type="checkbox" name="tool" value="${x.k}" ${x.on ? 'checked' : ''}>
-            <span><b>${esc(x.name)}</b>${x.rec ? ' <em class="pk-rec">추천</em>' : ''}${x.for && !x.rec ? ` <em class="pk-for">${esc(x.for)}용</em>` : ''}<small>${esc(x.tip)}</small></span></label>`).join('')}
+            <span><b>${esc(x.name)}</b>${x.paid ? ' <em class="pk-paid">유료</em>' : ''}${x.rec ? ' <em class="pk-rec">추천</em>' : ''}${x.for && !x.rec ? ` <em class="pk-for">${esc(x.for)}용</em>` : ''}<small>${esc(x.tip)}</small>${x.paid ? `<small class="pk-aist">${paidLine()}</small>` : ''}</span></label>`).join('')}
         </fieldset>`).join('')}
         <div class="sp-actions"><button type="button" class="sp-link" data-pk="tools-rec">추천대로</button><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">저장</button></div>
       </form>`);
@@ -353,6 +368,7 @@ const PackUI = (() => {
       case 'cover-msg': if (c) send([c], { [c.id]: P().coverText(c, P().coverGaps(t, c), me()) }); break;
       case 'cover-plan': if (c) save(c, async () => { const g = P().coverGaps(t, c)[0]; c.nextContact = { date: U.addDays(td, 3), task: `보장 점검 상담${g ? ` (${g.who.split(' · ')[0]} ${g.core.join('·')})` : ''}` }; }, '3일 뒤 할 일로 넣었어요'); break;
       case 'claim': if (c) K().act(async () => { setF(c, { __claimAt: td }); await SalesStore.updateCustomer(c); send([c], { [c.id]: P().claimText(c, el.dataset.k, me()) }); }); break;   // 청구 도운 날 → 며칠 뒤 '소개 부탁 때'
+      case 'call-up': if (c) K().callNote(c.id); break;
       case 'ref-msg': if (c) K().act(async () => { const kids = list().filter(x => Care.plain(F(x).referrer || '') === Care.plain(c.name)).length; const m = P().refMoment(t, c, acts(), td); setF(c, { __refAskAt: td }); await SalesStore.updateCustomer(c); send([c], { [c.id]: P().refText(c, m, me(), t, kids) }); }); break;
       case 'ref-done': if (c) K().act(async () => { setF(c, { __refAskAt: td }); await SalesStore.addActivity(c, 'memo', { pk: 1, text: '소개 부탁함' }, 'user', td); await SalesStore.updateCustomer(c); K().toast(`${P().REF_QUIET}일 뒤부터 다시 알려 드려요`); if (document.querySelector('.sp-modal')) { K().closeModal(); K().openCard(c.id); } else K().rerender(); }); break;
       case 'quiet-msg': if (c) { const g = P().orderGap(acts(), c, td); send([c], { [c.id]: P().quietText(c, g, me(), T.word(t, 'honor')) }); } break;

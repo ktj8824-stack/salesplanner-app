@@ -9,7 +9,7 @@
    - 팀(본사) 요금: 금액 미정 → 팀 결제는 서버에서 막아 둠 */
 const Plan = {
   VAT_RATE: 0.1,
-  PRICES: { aiAddon: 4900, trialDays: 14, freeCards: 10, aiCards: 100 },   // aiAddon = 결제 금액 그대로 (부가세 포함)
+  PRICES: { aiAddon: 4900, trialDays: 14, freeCards: 10, aiCards: 100, callMonth: 60 },   // aiAddon = 결제 금액 그대로 (부가세 포함) · callMonth = 통화 녹음 정리 한 달 통 수 (sp-call-note MONTH 와 같게)
   NAMES: { free: '무료 기간', trial: '무료 체험', ai: 'AI 비서', team: 'AI 비서 (팀 요금제)', basic: '무료 · AI 비서 없음' },
   // 출시 무료 기간: 이 날까지 결제를 닫고 모든 기능(AI 비서 포함)을 무료로 (버디 · 마이 · 로드 플래너와 같은 날)
   // 결제를 열 때: PAY_OPEN 을 true 로 (서버 billing.js 의 FREE_UNTIL 도 같이)
