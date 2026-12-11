@@ -77,7 +77,7 @@ const App = {
 
   // 글자 크기 — 이 기기에만 저장 (보통 · 크게 · 아주, 기본 보통)
   size() { return this.SIZES[localStorage.getItem('CEOP_FONT')] ? localStorage.getItem('CEOP_FONT') : 'l'; },
-  applySize() { this.fitZoom(document.getElementById('root'), this.SIZES[this.size()][1]); },
+  applySize() { this.fitZoom(document.getElementById('root'), this.SIZES[this.size()][1]); document.documentElement.dataset.fs = this.size(); },   // data-fs: 아래 메뉴 줄 글씨도 따라가게 (css/app.css)
   /** 글자 크게(zoom): 브라우저마다 '%' 너비를 키우는 방식이 달라서 (아이폰 사파리는 화면보다 넓어짐)
    *  키운 뒤 화면을 넘치면 너비를 줄여 딱 맞춤 */
   fitZoom(el, z) {

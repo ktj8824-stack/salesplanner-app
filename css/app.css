@@ -650,3 +650,12 @@ body.guide-open .ai-fab{display:none}
 .ai-cust li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line, #e3e7ee); }
 .ai-cust li > button { flex: 1; text-align: left; background: none; border: none; font: inherit; color: inherit; padding: 4px 0; }
 .ai-cust small { display: block; color: var(--slate, #64748b); font-size: 12.5px; }
+
+/* 아래 메뉴 줄도 글씨 크기(보통 · 크게 · 아주)를 따라가요 (2026-12-11). 칸 높이는 그대로, 글씨 · 아이콘만 */
+html[data-fs="l"] nav.tabs button { font-size: 13px; }
+html[data-fs="xl"] nav.tabs button { font-size: 14px; }
+html[data-fs="xxl"] nav.tabs button { font-size: 15px; letter-spacing: -0.03em; }
+html[data-fs="l"] nav.tabs button > svg { width: 26px; height: 26px; }
+html[data-fs="xl"] nav.tabs button > svg { width: 27px; height: 27px; }
+html[data-fs="xxl"] nav.tabs button > svg { width: 28px; height: 28px; }
+nav.tabs button > span { white-space: nowrap; }
