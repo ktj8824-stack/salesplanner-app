@@ -332,6 +332,7 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 @media (min-width: 560px) { .sp-indgrid { grid-template-columns: repeat(4, 1fr); } }
 .pk-homeline { font-size: 13px; color: var(--slate, #666); margin: 8px 2px; }
 .pk-home h2 .sp-link { font-size: 13px; font-weight: 500; margin-left: 4px; }
+.pk-warn { font-style: normal; font-weight: 700; color: #b3261e; }
 .pk-tools .pk-cat { border: 0; padding: 0; margin: 12px 0 4px; }
 .pk-tools .pk-cat legend { font-weight: 700; font-size: 14.5px; padding: 0 0 4px; }
 .pk-tools .pk-cat legend small { font-weight: 400; color: #777; font-size: 12px; margin-left: 4px; }

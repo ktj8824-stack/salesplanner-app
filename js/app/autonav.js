@@ -103,7 +103,9 @@ const AutoNav = {
     return { todayCount, leg, later };
   },
 
-  start() {
+  start(skipAsk) {
+    // 방금 만난 고객을 아직 기록 안 했으면 길안내 전에 한 번만 물어봄 (2026-12-11) · 닫거나 저장하면 바로 길안내
+    if (!skipAsk && typeof Sales !== 'undefined' && Sales.askVisit && Sales.askVisit({ car: true, after: () => setTimeout(() => this.start(true), 250) })) return;
     try { localStorage.setItem('ceop_autonav_used', String(Date.now())); } catch (e) { /* */ }   // 한 번 실행됨 → 홈 홍보 줄 숨김
     const r = this.nextLeg();
     if (r && r.leg) return this._ready(r.leg);

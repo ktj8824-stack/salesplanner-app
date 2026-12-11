@@ -39,7 +39,8 @@
     docs: { name: '서류 진행판', where: 'card', cat: 'sign', tip: '받을 서류 체크 · 빠진 것만 요청 글' },
     explain: { name: '상담 설명 체크표', where: 'card', cat: 'sign', tip: '꼭 설명할 것을 했는지 날짜로 남겨요', for: '보험 · 금융 · 상조' },
     testdrive: { name: '시승 예약', where: 'card', cat: 'sign', tip: '시승 날짜 · 확인 문자', for: '자동차' },
-    carecycle: { name: '관리 방문 주기', where: 'card', cat: 'keep', tip: '몇 달마다 들를지 정하면 때 맞춰 알려요' },
+    carecycle: { name: '관리 방문 주기', where: 'card', cat: 'keep', tip: '몇 달마다 들를지 정하면 때 맞춰 알리고, 늦어지면 경고해요' },
+    refask: { name: '소개 부탁 타이밍', where: 'card', cat: 'keep', tip: '청구 도운 뒤 · 계약 1주년 · 좋은 반응 직후에 알려요' },
     attend: { name: '이탈 신호', where: 'card', cat: 'keep', tip: '평소보다 오래 안 오는 회원을 먼저', for: '회원제' },
     swap: { name: '교체 시기 레이더', where: 'view', cat: 'keep', tip: '산 지 몇 년 · 할부 · 약정 끝 · 보험 만기', for: '자동차 · 휴대폰' },
     cover: { name: '가족 보장 빈칸 표', where: 'card', cat: 'keep', tip: '가족별 가입 · 빈칸을 한눈에', for: '보험' },
@@ -52,6 +53,7 @@
     sheet: { name: '매물 한 장', where: 'listing', cat: 'listing', tip: '사진 · 조건을 한 장 글로', need: 'listing' },
     reorder: { name: '지난 주문 다시 넣기', where: 'order', cat: 'order', tip: '지난 주문 그대로 · 마감 시각 알림', need: 'route' },
     soldout: { name: '품절 · 대체 안내', where: 'home', cat: 'order', tip: '그 품목 사는 거래처에만 안내', need: 'route' },
+    quiet: { name: '주문 주기 깨짐 알림', where: 'home', cat: 'order', tip: '평소보다 오래 주문이 없는 거래처를 먼저', need: 'route' },
     samples: { name: '샘플 전달 기록', where: 'view', cat: 'order', tip: '누구에게 몇 개 · 남은 샘플' },
     detail: { name: '디테일링 기록', where: 'card', cat: 'order', tip: '어떤 제품을 설명했는지' },
     shelf: { name: '매대 사진 기록', where: 'card', cat: 'order', tip: '방문 때 매대 사진 · 비교' },
@@ -59,16 +61,16 @@
   };
   const NEED = { listing: '매물을 다루는 업종에서만', route: '거래처 순회 영업에서만 (주문 창이 있어야 해요)' };
   const FEATURES = {
-    insurance: ['cover', 'claimmsg', 'explain'],
-    finance: ['docs', 'explain'], card: ['docs', 'explain'],
+    insurance: ['cover', 'claimmsg', 'explain', 'refask'],
+    finance: ['docs', 'explain', 'refask'], card: ['docs', 'explain', 'refask'],
     edu: ['attend'], fitness: ['attend'],
-    auto: ['testdrive', 'swap', 'quote'],
+    auto: ['testdrive', 'swap', 'quote', 'refask'],
     phone: ['quote', 'swap'],
     rental: ['carecycle', 'quote'],
     interior: ['progress', 'quote'],
     furniture: ['quote'],
     door: ['samples', 'carecycle'],
-    sangjo: ['explain', 'docs'],
+    sangjo: ['explain', 'docs', 'refask'],
     usedcar: ['docs', 'swap', 'pricedrop', 'sheet'],
     realty: ['docs', 'pricedrop', 'sheet'],
     presale: ['presale', 'pricedrop', 'sheet'],
@@ -77,9 +79,9 @@
     b2b: ['quotehist'], equipment: ['quotehist'], staffing: ['quotehist'], 'gen-b2b': ['quotehist'],
     ad: ['quotehist', 'adreport'],
     franchise: ['quotehist', 'opencheck'],
-    food: ['reorder', 'soldout'], goods: ['reorder', 'soldout'], 'gen-route': ['reorder', 'soldout'],
+    food: ['reorder', 'soldout', 'quiet'], goods: ['reorder', 'soldout', 'quiet'], 'gen-route': ['reorder', 'soldout', 'quiet'],
     pharma: ['samples', 'detail'],
-    liquor: ['reorder', 'shelf', 'promo'],
+    liquor: ['reorder', 'shelf', 'promo', 'quiet'],
   };
   /** 이 도구를 이 업종에서 켤 수 있나 (매물 · 주문 창이 있어야 하는 도구) */
   const fits = (t, k) => { const d = DEFS[k]; if (!d) return false; if (d.need === 'listing') return !!(t && t.listing); if (d.need === 'route') return !!t && t.type === 'route'; return true; };
@@ -293,6 +295,70 @@
   function careDue(customers, today, ahead) {
     return customers.map(c => ({ c, date: careNext(c) })).filter(x => x.date && diff(x.date, today) <= (ahead == null ? 7 : ahead)).sort((a, b) => (a.date < b.date ? -1 : 1));
   }
+  // 관리 방문 지연 경고 (2026-12-11 · 다음 기능 ⑤): 렌탈 · 방문판매는 관리가 늦으면 그게 해지 사유가 돼요.
+  //   예정일보다 7일 넘게 지나면 '늦음', 30일 넘으면 '해지 위험'. 오래 늦은 순서.
+  const CARE_LATE = 7, CARE_RISK = 30;
+  function careLate(customers, today, grace) {
+    const g = grace == null ? CARE_LATE : grace;
+    return customers.map(c => ({ c, date: careNext(c) })).filter(x => x.date && diff(today, x.date) >= g)
+      .map(x => Object.assign(x, { late: diff(today, x.date), risk: diff(today, x.date) >= CARE_RISK })).sort((a, b) => b.late - a.late);
+  }
+  function careLateText(c, late, me) {
+    return `${plain(c.name)}님, 안녕하세요. ${sig(me)}정기 관리 날짜가 ${late >= CARE_RISK ? '한참 ' : ''}지나서 연락드려요. 늦어져서 죄송해요.\n이번 주 편하신 날과 시간을 알려 주시면 맞춰서 찾아뵐게요.`;
+  }
+
+  // ───────── 소개 부탁 타이밍 (2026-12-11 · 다음 기능 ③) ─────────
+  // 소개는 고객이 고마움을 느낀 직후에 부탁해야 잘 들어줘요. 그 순간을 놓치지 않게 알려요.
+  //   ① 보험금 청구를 도운 뒤 2~14일 ② 최근 7일 안 '좋았어요' ③ 계약 2주 ~ 2달 (처음 만족할 때) ④ 계약 n주년 ±14일
+  //   한 번 부탁했으면(__refAskAt) 120일 동안은 다시 안 알림. 계약(성과 단계) 전 고객은 제외.
+  const REF_QUIET = 120;
+  const winStageOf = t => (t.win && t.stages.includes(t.win) ? t.win : t.stages[t.stages.length - 1]);
+  function refMoment(t, c, acts, today) {
+    const f = F(c), wi = t.stages.indexOf(winStageOf(t));
+    if (!t.stages || t.stages.indexOf(c.stage) < wi) return null;
+    if (isYmd(f.__refAskAt) && diff(today, f.__refAskAt) < REF_QUIET) return null;
+    if (isYmd(f.__claimAt)) { const d = diff(today, f.__claimAt); if (d >= 2 && d <= 14) return { kind: 'claim', why: '보험금 청구를 도와드린 뒤', date: f.__claimAt }; }
+    const good = (acts || []).filter(a => a.customerId === c.id && a.body && a.body.result === 'good' && isYmd(a.date) && diff(today, a.date) >= 0 && diff(today, a.date) <= 7)
+      .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    if (good) return { kind: 'good', why: `${diff(today, good.date) ? diff(today, good.date) + '일 전' : '오늘'} 반응이 좋았어요`, date: good.date };
+    const won = isYmd(f.__winAt) ? f.__winAt : c.stage === winStageOf(t) && isYmd(c.stageAt) ? c.stageAt : null;
+    if (won) {
+      const d = diff(today, won), y = Math.round(d / 365);
+      if (d >= 14 && d <= 60) return { kind: 'first', why: `계약 ${d < 30 ? Math.round(d / 7) + '주' : Math.round(d / 30) + '달'} · 처음 만족할 때`, date: won };
+      if (y >= 1 && Math.abs(d - y * 365) <= 14) return { kind: 'anniv', why: `계약 ${y}주년`, date: won, years: y };
+    }
+    return null;
+  }
+  function refDue(t, list, acts, today) {
+    return (list || []).map(c => ({ c, m: refMoment(t, c, acts, today) })).filter(x => x.m);
+  }
+  const REF_NEED = { insurance: '보장 점검이 필요한', finance: '대출 · 금융 상담이 필요한', card: '카드를 알아보시는', auto: '차를 알아보시는', sangjo: '상조를 알아보시는', interior: '집 고칠 계획이 있는', fitness: '운동을 시작하려는', edu: '공부할 곳을 찾는' };
+  /** 소개 부탁 글 — 부담 주지 않게, 감사 먼저 · kids: 이미 소개해 준 사람 수 */
+  function refText(c, m, me, t, kids) {
+    const lead = { claim: '청구는 잘 처리되셨죠? 조금이라도 도움이 됐다면 다행이에요.', good: '지난번 시간 내주셔서 정말 감사했어요.',
+      first: '요즘 써 보시니 불편한 점은 없으세요?', anniv: `벌써 함께한 지 ${(m && m.years) || 1}년이 됐네요.` }[(m && m.kind) || 'good'];
+    const need = REF_NEED[baseOf(t)] || '비슷한 고민이 있는';
+    return `${plain(c.name)}님, 안녕하세요. ${sig(me)}${lead}\n${kids ? '전에 좋은 분 소개해 주신 것도 늘 감사하게 생각하고 있어요.\n' : ''}혹시 주변에 ${need} 분이 계시면 편하게 소개해 주세요. 부담 드리지 않고 꼭 필요한 것만 정성껏 안내해 드릴게요.`;
+  }
+
+  // ───────── 주문 주기 깨짐 (2026-12-11 · 다음 기능 ④) ─────────
+  // 거래처가 경쟁사로 넘어갈 때 가장 먼저 보이는 신호는 '주문이 뜸해짐'이에요.
+  // 주문이 3번 이상 있는 곳의 평소 간격(최근 6번의 가운데 값)보다 1.5배(최소 3일 더) 넘게 조용하면 알려요.
+  const median = a => { const s = a.slice().sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : Math.round((s[h - 1] + s[h]) / 2); };
+  function orderGap(acts, c, today) {
+    const ds = [...new Set((acts || []).filter(a => a.customerId === c.id && a.body && a.body.order && isYmd(a.date) && a.date <= today).map(a => a.date))].sort();
+    if (ds.length < 3) return null;
+    const gaps = ds.slice(1).map((d, i) => diff(d, ds[i])).slice(-6), usual = Math.max(1, median(gaps));
+    const last = ds[ds.length - 1], since = diff(today, last), limit = Math.max(Math.ceil(usual * 1.5), usual + 3);
+    return { usual, since, last, n: ds.length, quiet: since >= limit, over: since - usual };
+  }
+  function quietList(list, acts, today) {
+    return (list || []).map(c => ({ c, g: orderGap(acts, c, today) })).filter(x => x.g && x.g.quiet).sort((a, b) => b.g.since / b.g.usual - a.g.since / a.g.usual);
+  }
+  function quietText(c, g, me, honor) {
+    const who = honor && honor !== '님' ? `${plain(c.name)} ${honor}` : `${plain(c.name)}님`;
+    return `${who}, 안녕하세요. ${sig(me)}요즘 주문이 뜸하셔서 안부 겸 연락드려요.\n혹시 불편하셨던 점이나 필요한 물건 있으시면 편하게 말씀 주세요. 들를 때 챙겨 갈게요.`;
+  }
 
   // ───────── 인테리어: 공정 진행 ─────────
   const PROGRESS = ['철거', '설비 · 전기', '목공', '타일 · 욕실', '도장 · 도배', '바닥', '가구 · 조명', '청소 · 마감'];
@@ -443,7 +509,14 @@
       if (C(4)) C(4).__docs = { '성능 · 상태 점검 기록부': A(-2), '자동차 등록증': A(-2) };
     }
     if (b === 'rental') {
-      [[4, 2, -58], [6, 3, -85], [9, 4, -20]].forEach(([i, m, last]) => { if (C(i)) Object.assign(C(i), { __careCycle: m, __careLast: A(last) }); });
+      [[4, 2, -58], [6, 3, -105], [9, 4, -20]].forEach(([i, m, last]) => { if (C(i)) Object.assign(C(i), { __careCycle: m, __careLast: A(last) }); });
+    }
+    // 2026-12-11 예시: 청구 도와드린 지 4일 된 보험 고객(소개 부탁 때) · 평소 7일마다 주문하다 15일째 조용한 거래처
+    const wonAt = (() => { const w = t.win && t.stages.includes(t.win) ? t.win : t.stages[t.stages.length - 1], wi = t.stages.indexOf(w); return customers.map((c, i) => [c, i]).filter(([c]) => t.stages.indexOf(c.stage) >= wi).map(([, i]) => i); })();
+    if (b === 'insurance' && wonAt.length && C(wonAt[wonAt.length - 1])) C(wonAt[wonAt.length - 1]).__claimAt = A(-4);
+    if (t.type === 'route' && wonAt.length) {
+      const i = wonAt.find(j => !activities.some(x => customers[j] && x.key === customers[j].key && x.body && x.body.order));
+      if (i != null) [-29, -22, -15].forEach(d => act(i, 'visit', d, { tags: ['만남'], text: '', order: { items: '정기 주문' } }));
     }
     if (b === 'interior' && C(4)) C(4).__progress = { 0: A(-6), 1: A(-3) };
     if (b === 'presale') {
@@ -475,7 +548,8 @@
     DOC_SETS, docList, docState, docText,
     attendStats, attendRisk,
     testDriveText, SWAP, swapCopy, boughtAt, swapRadar, swapText, QUOTE_NOTE, quoteText,
-    CARE_CYCLE, careNext, careDue,
+    CARE_CYCLE, careNext, careDue, careLate, careLateText, CARE_LATE, CARE_RISK,
+    refMoment, refDue, refText, REF_QUIET, orderGap, quietList, quietText,
     PROGRESS, progressState, progressText,
     dropText, sheetText,
     PRESALE, presaleDates, presaleText,
