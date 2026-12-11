@@ -14,7 +14,8 @@ const App = {
   _timers: [],
 
   TABS: [['home', 'home', '홈'], ['customers', 'users', '고객'], ['ai', 'mic', 'AI 비서'], ['chat', 'chat', '세일즈톡'], ['me', 'user', '내 정보']],   // 긴급(sos) 화면은 남겨 두고 메뉴에서만 뺌
-  SIZES: { m: ['보통', 1], l: ['크게', 1.1], xl: ['아주', 1.22] },
+  // 2026-12-11: 예전 '보통'(1배)은 너무 작아서 빼고 한 단계씩 키움. 이름은 그대로 보통 · 크게 · 아주 (예전 '보통'을 고른 사람은 새 '보통'으로)
+  SIZES: { l: ['보통', 1.1], xl: ['크게', 1.22], xxl: ['아주', 1.36] },
   PREP: [30, 45, 60, 75, 90, 120],
   COMMUTE: [15, 20, 30, 40, 50, 60, 75, 90],
 
@@ -75,7 +76,7 @@ const App = {
   },
 
   // 글자 크기 — 이 기기에만 저장 (보통 · 크게 · 아주, 기본 보통)
-  size() { return this.SIZES[localStorage.getItem('CEOP_FONT')] ? localStorage.getItem('CEOP_FONT') : 'm'; },
+  size() { return this.SIZES[localStorage.getItem('CEOP_FONT')] ? localStorage.getItem('CEOP_FONT') : 'l'; },
   applySize() { this.fitZoom(document.getElementById('root'), this.SIZES[this.size()][1]); },
   /** 글자 크게(zoom): 브라우저마다 '%' 너비를 키우는 방식이 달라서 (아이폰 사파리는 화면보다 넓어짐)
    *  키운 뒤 화면을 넘치면 너비를 줄여 딱 맞춤 */
@@ -87,6 +88,15 @@ const App = {
       const w = el.getBoundingClientRect().width, vw = document.documentElement.clientWidth;
       if (w > vw + 1) { el.style.width = (100 / z) + '%'; el.style.maxWidth = (560 / z) + 'px'; }
     });
+  },
+
+  /** 고객 창 · AI 비서 창도 글자 크기를 따라가게 (2026-12-11). 키운 만큼 높이를 줄여 화면 밖으로 안 넘치게 */
+  zoomSheet(el, kind) {
+    const z = this.SIZES[this.size()][1];
+    if (!el || z === 1) return;
+    this.fitZoom(el, z);
+    if (kind === 'modal') el.style.maxHeight = `calc(88vh / ${z})`;
+    if (kind === 'voice') el.style.height = `calc(100% / ${z})`;
   },
 
   /** 아이폰 · 안드로이드 앱 안: 알림은 폰이 직접 예약해요 (앱이 꺼져 있어도 울림). 웹은 브라우저 알림 */
@@ -742,9 +752,18 @@ const App = {
 
   // ───────── AI 비서 (데모: 정해진 말투만 · 서버 연결 후 실제 AI로 교체) ─────────
   /** AI 비서 예시 — 고객 말 2개 + 일정 말 2개 (고객 이름은 내 고객에서) */
-  aiExamples() {
+  /** 추천 문구 — 지금 상황 · 방금 한 말에 맞춰 (js/shared/ai-hints.js) */
+  aiExamples(last) {
+    if (window.AIHints) {
+      try {
+        const ok = !!(window.CustAI && typeof Sales !== 'undefined' && typeof SalesStore !== 'undefined' && SalesStore.loaded && SalesStore.data.templateId);
+        const picks = ok && typeof CareUI !== 'undefined' ? CareUI.picks().map(p => p.c.name) : [];
+        return AIHints.pick({ now: new Date(), schedules: Store.list(), customers: ok ? Sales._kit.mine() : [], picks, cust: ok,
+          visited: (id, d) => { try { return Sales.visited(id, d); } catch { return false; } }, last });
+      } catch (e) { console.error(e); }
+    }
     let nm = '';
-    try { const ps = window.CareUI && SalesStore.loaded ? CareUI.picks() : []; nm = ps[0] ? ps[0].c.name : (Sales._kit.mine()[0] || {}).name || ''; } catch { /* */ }
+    try { const ps = typeof CareUI !== 'undefined' && SalesStore.loaded ? CareUI.picks() : []; nm = ps[0] ? ps[0].c.name : (Sales._kit.mine()[0] || {}).name || ''; } catch { /* */ }
     const cust = window.CustAI ? ['오늘 누구한테 연락해?', nm ? `${nm} 통화했고 다음 주 화요일 다시 연락` : ''] : [];
     return cust.filter(Boolean).concat(Assistant.EXAMPLES.slice(0, 2), Assistant.EXAMPLES.slice(2, 3)).slice(0, 5);
   },
@@ -814,18 +833,19 @@ const App = {
     const back = document.createElement('div');
     back.className = 'voice-back';
     back.innerHTML = `<div class="voice" role="dialog" aria-label="AI 비서">
-      <div class="v-head"><span class="v-state"><i></i><span id="vState">${SR ? '듣고 있어요' : '적어 주시면 일정을 바꿔 드려요'}</span></span>
+      <div class="v-head"><span class="v-ava"></span><span class="v-state"><i></i><span id="vState">${SR ? '듣고 있어요' : '적어 주시면 일정을 바꿔 드려요'}</span></span>
         <span class="v-head-r">${window.Buddy ? `<button class="v-snd" data-snd aria-label="목소리 켜고 끄기"></button>` : ''}<button class="v-close" data-close aria-label="닫기">${Icon.svg('x', 20)}</button></span></div>
       ${window.Buddy ? '<div class="v-stage"></div>' : ''}
       <div class="v-log" id="aiLog"><p class="v-bot">무엇을 도와드릴까요? 바꾸기 전에 꼭 한 번 여쭤볼게요.${Store.mode === 'demo' ? '<br><small>데모라 정해진 말투만 알아들어요</small>' : ''}</p></div>
       <div class="v-bottom">
-        <div class="v-ex">${this.aiExamples().map(e => `<button type="button" data-ex="${U.esc(e)}">${U.esc(e)}</button>`).join('')}</div>
+        <div class="v-ex" id="aiEx"></div>
         <form id="aiForm" class="v-type" ${SR ? 'hidden' : ''}><input name="q" placeholder="예: 남궁진 통화했고 다음 주 화요일 다시 연락" autocomplete="off" aria-label="AI 비서에게 적기"><button aria-label="보내기">${Icon.svg('send', 18)}</button></form>
         ${SR ? `<button type="button" class="v-mic" data-mic aria-label="말하기">${Icon.svg('mic', 34)}</button>
         <p class="v-hint">말이 끝나면 저절로 멈춰요 · <button type="button" data-typing>글로 쓰기</button></p>` : ''}
       </div></div>`;
     back.addEventListener('click', e => { if (e.target === back || e.target.closest('[data-close]')) { try { rec && rec.abort(); } catch { /* */ } if (typeof ServerVoice !== 'undefined') ServerVoice.cancel(); if (bd) bd.destroy(); back.remove(); } });
     document.body.appendChild(back);
+    this.zoomSheet(back.querySelector('.voice'), 'voice');
     const log = back.querySelector('#aiLog');
     const f = back.querySelector('#aiForm');
     const state = back.querySelector('#vState');
@@ -844,17 +864,32 @@ const App = {
       }
       return el;
     };
+    // 추천 문구: 누르면 말한 것처럼 · 대답마다 다음에 할 만한 말로 바꿔요
+    const exBox = back.querySelector('#aiEx');
+    const renderEx = last => {
+      exBox.innerHTML = this.aiExamples(last).map(e => `<button type="button" data-ex="${U.esc(e)}">${U.esc(e)}</button>`).join('');
+      exBox.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => ask(b.dataset.ex)));
+    };
+    // 대화가 시작되면 문자 앱처럼: 캐릭터는 위 왼쪽 작은 얼굴로, 아래는 입력칸 + 마이크 한 줄
+    const chat = () => {
+      const v = back.querySelector('.voice'); if (v.classList.contains('v-chat')) return;
+      v.classList.add('v-chat');
+      if (bd) back.querySelector('.v-ava').appendChild(bd.el);
+      f.hidden = false;
+      f.q.placeholder = mic && !mic.hidden ? '말하거나 적어 주세요' : '적어 주세요';
+    };
     const ask = text => {
       if (!text.trim()) return;
-      back.querySelector('.voice').classList.add('v-chat');
+      chat();
       if (bd) { bd.think(); setTimeout(() => { if (bd.el.dataset.s === 'think') bd.idle(); }, 1800); }
-      add0('v-said', `“${U.esc(text)}”`);
+      add0('v-said', U.esc(text));
       // 고객 말 먼저 (2026-12-10): "남궁진 통화했고 다음 주 화요일 다시 연락" · "오늘 누구한테 연락해?" · "표지원한테 안부 문자"
       try {
         const ci = window.CustAI && typeof Sales !== 'undefined' && typeof SalesStore !== 'undefined' && SalesStore.loaded && SalesStore.data.templateId ? CustAI.parse(text, Sales._kit.mine()) : null;
-        if (ci) return this.custAsk(ci, add, back);
+        if (ci) { renderEx({ kind: ci.kind, name: ci.c && ci.c.name }); return this.custAsk(ci, add, back); }
       } catch (e) { console.error(e); }
       const r = Assistant.interpret(text, { schedules: Store.list(), now: new Date(), profile: this.profile() });
+      renderEx({ kind: 'plan' });
       if (r.kind !== 'action') return add('v-bot', U.esc(r.say));
       const op = (r.changes[0] || {}).op;
       const yes = !r.changes.length ? '팀장에게 보내기' : op === 'cancel' ? '취소하기' : r.changes[0].schedule && !Store.get(r.changes[0].schedule.id) ? '등록하기' : '이대로 바꾸기';
@@ -885,7 +920,7 @@ const App = {
       });
     };
     f.addEventListener('submit', e => { e.preventDefault(); const v = f.q.value; f.q.value = ''; ask(v); });
-    back.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => ask(b.dataset.ex)));
+
     back.querySelector('[data-typing]')?.addEventListener('click', () => { f.hidden = false; f.q.focus(); });
     const mic = back.querySelector('[data-mic]');
     let rec = null;
@@ -927,6 +962,7 @@ const App = {
         rec.start();
       } catch { state.textContent = '마이크를 쓸 수 없어요. 글로 적어 주세요'; f.hidden = false; }
     };
+    renderEx();
     const hi = '무엇을 도와드릴까요?';
     if (mic) {
       mic.addEventListener('click', () => { if (bd) bd.quiet(); listen(); });

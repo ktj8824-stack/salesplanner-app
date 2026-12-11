@@ -314,7 +314,9 @@ const Sales = (() => {
   function modal(html) { onClosed = null; closeModal(); const b = document.createElement('div'); b.className = 'sp-mback'; b.innerHTML = `<div class="sp-modal" role="dialog" aria-modal="true">${html}</div>`; b.addEventListener('click', onModalClick); lockScroll(b);
     // 안드로이드 '뒤로'로 창이 닫히게 기록 하나 남김 (앱 화면에서만 · 창이 이미 떠 있으면 새로 안 남김)
     if (typeof App !== 'undefined' && App.tab && !document.querySelector('.sp-mback')) try { history.pushState({ tab: App.tab, sheet: 1 }, ''); } catch { /* */ }
-    document.body.appendChild(b); return b; }
+    document.body.appendChild(b);
+    if (typeof App !== 'undefined' && App.zoomSheet) App.zoomSheet(b.firstElementChild, 'modal');   // 글자 크기 따라가기
+    return b; }
   /** 아래에서 올라오는 창을 위아래로 밀 때 창과 뒤 화면이 같이 끌려 올라가 아래가 비치는 것 막기 (아이폰).
    *  창 안 내용이 넘칠 때만 창 안에서 스크롤, 아니면 끌림 자체를 막음 */
   function lockScroll(b) {
