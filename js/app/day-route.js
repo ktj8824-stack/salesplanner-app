@@ -61,6 +61,8 @@
 
   window.DayRoute = {
     km, minutes, nearestOrder, pathKm, stamp,
+    /** 이미 찾아 둔 좌표만 (기다리지 않음 · 버튼을 누른 그 순간 바로 내비를 열 때) */
+    cached(q) { q = String(q || '').trim(); const c = cache[q]; return Array.isArray(c) ? c : (!online() && DEMO[q]) || null; },
     /** 장소 이름 · 주소의 좌표 (못 찾으면 null). 찾은 좌표는 폰에 저장, 못 찾은 곳은 6시간 뒤 다시 */
     async geocode(q, now = Date.now()) {
       q = String(q || '').trim(); if (!q) return null;

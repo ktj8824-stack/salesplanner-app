@@ -11,7 +11,7 @@ const AutoNav = {
   get LINK() { return this.isApp() ? this.APP_LINK : this.WEB_LINK; },
   EARLY_MIN: 30,     // 출발 30분 전부터는 그 일정으로
   LATE_MIN: 45,      // 시작 + 45분까지는 늦게 출발해도 그 장소로
-  AHEAD_MIN: 120,    // 2시간보다 더 뒤에 출발하는 일정은 '다음 일정' 안내만
+  AHEAD_MIN: 30,     // 30분보다 더 뒤에 출발하는 일정은 '다음 일정' 안내만 (2026-12-11: 2시간 → 30분)
   KEY: 'CEOP_NAVI',
 
   /** 아이폰 앱 안 (앱 화면은 file:// 로 열림) */
@@ -37,11 +37,35 @@ const AutoNav = {
       window.addEventListener('pagehide', () => this.keepNotice());
     }
     if (window.CarAuto) CarAuto.push();   // 안드로이드 앱: 폰에 오늘 자가용 구간 넘김
+    setTimeout(() => this.prefetch(), 1200);
     if (this._consumeFlag() || window.__ceopGoNext) { window.__ceopGoNext = false; setTimeout(() => this.start(), 300); }
   },
 
   /** 길안내 목적지: KTX · 비행기는 최종 목적지가 아니라 역 · 공항 */
   dest(s) { return (Backtime.isTrip(s.mode) && s.trip && s.trip.station) || s.location; },
+  /** 좌표를 찾을 글자: 고객 방문이면 고객 카드 주소가 더 정확 (하루 동선과 같은 기준) */
+  geoQuery(s) {
+    if (Backtime.isTrip(s.mode) && s.trip && s.trip.station) return s.trip.station;
+    return (typeof App !== 'undefined' && App.placeOf && App.placeOf(s)) || s.location || '';
+  },
+  /** 찾아 둔 좌표 (없으면 null) */
+  geoOf(s) { return typeof DayRoute !== 'undefined' ? DayRoute.cached(this.geoQuery(s)) : null; },
+  /** 앞으로 사흘 일정의 좌표를 미리 찾아 둠 → 차에 탔을 때 · 버튼을 눌렀을 때 기다리지 않고 바로 길안내 */
+  async prefetch() {
+    if (typeof DayRoute === 'undefined' || typeof App === 'undefined' || !App.dayPlan || this._prefetching) return;
+    this._prefetching = true;
+    let found = false;
+    try {
+      for (const ymd of [U.today(), U.addDays(U.today(), 1), U.addDays(U.today(), 2)]) {
+        for (const { s } of App.dayPlan(ymd)) {
+          if (!s.mode || s.mode === 'none' || !this.dest(s) || this.geoOf(s)) continue;
+          if (await DayRoute.geocode(this.geoQuery(s))) found = true;
+        }
+      }
+    } catch (e) { /* 다음에 다시 */ }
+    this._prefetching = false;
+    if (found && window.CarAuto) CarAuto.push();   // 안드로이드: 좌표가 생긴 길안내 주소로 다시 넘김
+  },
   /** 기사님이 운전하는 이동(기사 차량 · 역까지 기사 차량)은 대표님께 길안내가 필요 없어요 */
   byDriver(s) { return s.mode === 'driver' || !!(Backtime.isTrip(s.mode) && s.trip && s.trip.accessMode === 'driver'); },
 
@@ -145,9 +169,11 @@ const AutoNav = {
     try { localStorage.setItem('ceop_autonav_gone', l.s.id); } catch (e) { /* */ }   // 길안내 시작 = 출발 → 남겨 둔 알림 지움
     this.clearNotice();
     const to = this.dest(l.s);
+    // 좌표를 알면 검색 화면 없이 바로 경로 안내 (2026-12-11 실사용: 카카오맵이 주소 검색 결과에서 멈췄어요)
+    const u = window.CarAuto && CarAuto.urlsTo ? CarAuto.urlsTo(to, this.geoOf(l.s)) : null;
     const q = encodeURIComponent(to);
-    const url = app === 'kakaomap' ? `kakaomap://search?q=${q}` : U.tmapLink(to);
-    const web = `https://map.kakao.com/link/search/${q}`;
+    const url = u ? (app === 'kakaomap' ? u.kakao : u.tmap) : app === 'kakaomap' ? `kakaomap://search?q=${q}` : U.tmapLink(to);
+    const web = u ? u.web : `https://map.kakao.com/link/search/${q}`;
     const mobile = this.isApp() || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
     if (!mobile) { window.open(web, '_blank'); return; }
     let left = false;
@@ -218,7 +244,7 @@ const AutoNav = {
         if (!car || !place || !p.leaveAt || !p.startAt || p.departAbroad || this.byDriver(s)) continue;
         const due = p.startAt.getTime(), until = due + this.LATE_MIN * 60000;
         if (until <= t) continue;
-        out.push({ id: s.id, dep: p.leaveAt.getTime(), until, due, title: s.title || '일정', place, trip: Backtime.isTrip(s.mode), ...CarAuto.urlsByName(place) });
+        out.push({ id: s.id, dep: p.leaveAt.getTime(), until, due, title: s.title || '일정', place, trip: Backtime.isTrip(s.mode), ...CarAuto.urlsTo(place, this.geoOf(s)) });
       }
     }
     return out;

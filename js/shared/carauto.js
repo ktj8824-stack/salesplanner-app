@@ -192,6 +192,17 @@
       const q = encodeURIComponent(place || '');
       return { tmap: `tmap://search?name=${q}`, kakao: `kakaomap://search?q=${q}`, web: `https://map.kakao.com/link/search/${q}` };
     },
+    /** 좌표를 알면 검색 화면을 건너뛰고 바로 길안내 (출발지 없음 → 지금 위치에서) · 모르면 이름 검색
+     *  2026-12-11 실사용: 카카오맵이 주소 검색 결과에서 멈춰 한 번 더 눌러야 했어요 */
+    urlsTo(place, geo) {
+      if (!geo || !(Number(geo[0]) > 30 && Number(geo[1]) > 120)) return this.urlsByName(place);
+      const lat = Number(geo[0]), lng = Number(geo[1]), n = encodeURIComponent(place || '목적지');
+      return {
+        tmap: `tmap://route?goalname=${n}&goalx=${lng}&goaly=${lat}&rGoName=${n}&rGoX=${lng}&rGoY=${lat}`,
+        kakao: `kakaomap://route?ep=${lat},${lng}&by=CAR`,
+        web: `https://map.kakao.com/link/to/${n},${lat},${lng}`,
+      };
+    },
 
     _css() {
       if (document.getElementById('ca-css')) return;
