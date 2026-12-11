@@ -131,7 +131,12 @@ const App = {
   },
 
   profile() { return Store.profile(); },
-  dayPlan(ymd) { return Backtime.planDay(Store.byDate(ymd).filter(s => s.status !== 'cancelled'), { prepMin: this.profile().prepMin, commuteMin: this.profile().commuteMin }); },
+  /** 하루 역산. 오늘은 길찾기로 잰 구간 시간(실시간 교통)을 써서 출발 시각 · 알림도 그 값으로 */
+  dayPlan(ymd) {
+    const legs = ymd === U.today() ? this.routeLegs() : {};
+    const list = Store.byDate(ymd).filter(s => s.status !== 'cancelled').map(s => legs[s.id] && s.mode !== 'none' ? { ...s, travelMin: legs[s.id].min } : s);
+    return Backtime.planDay(list, { prepMin: this.profile().prepMin, commuteMin: this.profile().commuteMin });
+  },
 
   /** 지금 이후 가장 가까운 일정 (오늘·내일) */
   next() {
@@ -230,12 +235,20 @@ const App = {
     const key = r ? JSON.stringify([r.items.map(x => [x.s.id, x.leg && x.leg.km, x.leg && x.leg.min]), r.better && r.better.saveKm]) : '';
     if (key === this._routeKey) return;
     this._routeKey = key; this._route = r; this.render();
+    this.scheduleAlerts();   // 교통이 바뀌어 출발 시각이 달라졌으면 출발 알림도 다시
   },
   /** 일정 id → 앞 장소에서 오는 실제 구간 { km, min } (오늘만) */
   routeLegs() {
     const out = {};
-    if (this._route && this.day === U.today()) this._route.items.forEach(x => { if (x.leg) out[x.s.id] = x.leg; });
+    if (this._route) this._route.items.forEach(x => { if (x.leg && x.s.date === U.today()) out[x.s.id] = x.leg; });
     return out;
+  },
+  /** 구간 한 줄: 실시간 교통 · 그 시각 교통 예상 · 거리로 어림 */
+  legLabel(l, mode) {
+    const dur = U.durLabel(l.min), m = mode ? ` · ${U.esc(mode)}` : '';
+    if (l.src === 'live') return `<span>이동 <b>${dur}</b>${m} · ${l.km}km</span> <span class="tl-live">실시간 교통</span>`;
+    if (l.src === 'future') return `<span>이동 <b>${dur}</b>${m} · ${l.km}km</span> <span class="tl-live fut">출발 시각 교통 예상</span>`;
+    return `<span>이동 약 ${dur}${m} · ${l.km}km</span> <span class="tl-live est">거리로 어림</span>`;
   },
   /** 일정표 위 한 줄: 전체 길안내 · 다음 장소 · 더 짧은 순서 */
   routeBar() {
@@ -387,7 +400,7 @@ const App = {
       let gap = '';
       if (i > 0) {
         if (w) gap = this.conflictGap(w);
-        else if (legs[s.id] && s.mode !== 'none') gap = `<span></span><div class="tl-gap move">${Icon.mode(s.mode, 14)} ${legs[s.id].km}km · 약 ${legs[s.id].min}분 · ${U.esc((Backtime.MODES[s.mode] || {}).label || '')}</div>`;
+        else if (legs[s.id] && s.mode !== 'none') gap = `<span></span><div class="tl-gap move">${Icon.mode(s.mode, 14)} ${this.legLabel(legs[s.id], (Backtime.MODES[s.mode] || {}).label || '')}</div>`;
         else if (s.mode !== 'none' && s.travelMin) { const adj = this.adjustedTo(s.id); gap = `<span></span><div class="tl-gap move">${Icon.mode(s.mode, 14)} 이동 ${U.durLabel(s.travelMin)} · ${U.esc((Backtime.MODES[s.mode] || {}).label || '')}${adj ? ` <b class="adj">${Icon.svg('check', 12)} ${adj}${adj.slice(-2) === '00' || adj.endsWith('5') ? '로' : '으로'} 조정됨</b>` : ''}</div>`; }
         else gap = '<span></span><div class="tl-gap"></div>';
       } else if (w) gap = this.conflictGap(w);
