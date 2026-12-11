@@ -13,7 +13,7 @@ const App = {
   seenMsgs: 0,
   _timers: [],
 
-  TABS: [['home', 'home', '홈'], ['customers', 'users', '고객'], ['ai', 'mic', 'AI 비서'], ['chat', 'chat', '세일즈톡'], ['me', 'user', '내 정보']],   // 긴급(sos) 화면은 남겨 두고 메뉴에서만 뺌
+  TABS: [['home', 'home', '홈'], ['customers', 'users', '고객'], ['ai', 'mic', '세리 AI'], ['chat', 'chat', '세일즈톡'], ['me', 'user', '내 정보']],   // 긴급(sos) 화면은 남겨 두고 메뉴에서만 뺌
   // 2026-12-11: 예전 '보통'(1배)은 너무 작아서 빼고 한 단계씩 키움. 이름은 그대로 보통 · 크게 · 아주 (예전 '보통'을 고른 사람은 새 '보통'으로)
   SIZES: { l: ['보통', 1.1], xl: ['크게', 1.22], xxl: ['아주', 1.36] },
   PREP: [30, 45, 60, 75, 90, 120],
@@ -36,7 +36,7 @@ const App = {
     const nav = document.getElementById('tabs');
     nav.hidden = false;
     nav.innerHTML = this.TABS.map(([k, ic, l]) => k === 'ai'
-      ? `<button data-tab="ai" class="mic-tab" aria-label="AI 비서에게 말하기"><span class="mic">${Icon.svg('mic', 28)}</span><span>${l}</span></button>`
+      ? `<button data-tab="ai" class="mic-tab" aria-label="AI 비서 세리에게 말하기"><span class="mic">${window.Buddy ? '<img src="img/buddy/body.webp" alt="" draggable="false">' : Icon.svg('mic', 28)}</span><span>${l}</span></button>`
       : `<button data-tab="${k}">${Icon.svg(ic, 24)}<span>${l}</span></button>`).join('');
     nav.addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (!b) return; if (b.dataset.tab === 'ai') this.openAI(); else this.go(b.dataset.tab); });
     Store.on(() => { this.render(); this.scheduleAlerts(); });
@@ -59,6 +59,7 @@ const App = {
       this.go((e.state && e.state.tab) || 'home', true);
     });
     if (window.AutoNav) AutoNav.init();   // 차에 타면 자동 길안내 (?go=next · salesplanner://next)
+    if (window.Wake) setTimeout(() => Wake.start(), 2000);   // '세리야'로 부르기 (설정에서 켠 사람만)
     // 방금 끝난 방문을 아직 기록 안 했으면 앱을 열 때 한 번 물어봄 (차에 타서 열렸으면 길안내 쪽에서 물음)
     setTimeout(() => { if (typeof Sales !== 'undefined' && Sales.askVisit && !document.querySelector('.sp-mback, #an-bg') && !window.__ceopGoNext) Sales.askVisit(); }, 1500);
   },
@@ -632,6 +633,7 @@ const App = {
           ${notifRow}
           ${row('data-edit="prep"', '아침 준비 · 출근 시간', `준비 ${U.durLabel(p.prepMin || 60)} · 출근 ${U.durLabel(p.commuteMin || 40)}`)}
           ${row('data-autonav', '차에 타면 자동 길안내', '', '차와 연결되면 다음 일정 장소로 내비가 켜져요')}
+          ${window.Wake && Wake.supported() ? `<button class="set-row" data-wake aria-pressed="${Wake.enabled()}"><span class="l">'세리야'로 부르기<small>앱 화면이 켜져 있을 때 "세리야" 하고 부르면 바로 들어요</small></span><span class="switch${Wake.enabled() ? ' on' : ''}" aria-hidden="true"></span></button>` : ''}
           ${row('data-edit="name"', '이름', p.name || '')}
           ${sizes}</div></section>
         <section class="group"><h2>구독</h2><div class="box">
@@ -820,7 +822,10 @@ const App = {
     }
   },
 
-  openAI() {
+  /** AI 비서 '세리' (2026-12-11 이름 붙임). o.ask: 바로 처리할 말 ('세리야 ○○' 로 부른 경우) · o.called: '세리야'로 부름 */
+  openAI(o = {}) {
+    if (document.querySelector('.voice-back')) return;
+    if (window.Wake) Wake.stop();   // 마이크는 한 곳만
     // 말 한마디는 폰 안 규칙 해석기라 누구나 무료 (2026-12-10). 유료 AI 비서는 명함 읽기 · AI 문자 초안
     const SR0 = window.SpeechRecognition || window.webkitSpeechRecognition;
     // 고음질 서버 받아쓰기(js/shared/voice-stt.js): 로그인한 실제 계정에서만 · 안 되면 기기 받아쓰기
@@ -832,11 +837,11 @@ const App = {
     const SR = SR0 || svOk;
     const back = document.createElement('div');
     back.className = 'voice-back';
-    back.innerHTML = `<div class="voice" role="dialog" aria-label="AI 비서">
+    back.innerHTML = `<div class="voice" role="dialog" aria-label="AI 비서 세리">
       <div class="v-head"><span class="v-ava"></span><span class="v-state"><i></i><span id="vState">${SR ? '듣고 있어요' : '적어 주시면 일정을 바꿔 드려요'}</span></span>
         <span class="v-head-r">${window.Buddy ? `<button class="v-snd" data-snd aria-label="목소리 켜고 끄기"></button>` : ''}<button class="v-close" data-close aria-label="닫기">${Icon.svg('x', 20)}</button></span></div>
       ${window.Buddy ? '<div class="v-stage"></div>' : ''}
-      <div class="v-log" id="aiLog"><p class="v-bot">무엇을 도와드릴까요? 바꾸기 전에 꼭 한 번 여쭤볼게요.${Store.mode === 'demo' ? '<br><small>데모라 정해진 말투만 알아들어요</small>' : ''}</p></div>
+      <div class="v-log" id="aiLog"><p class="v-bot">세리예요. 무엇을 도와드릴까요? 바꾸기 전에 꼭 한 번 여쭤볼게요.${Store.mode === 'demo' ? '<br><small>데모라 정해진 말투만 알아들어요</small>' : ''}</p></div>
       <div class="v-bottom">
         <div class="v-ex" id="aiEx"></div>
         <form id="aiForm" class="v-type" ${SR ? 'hidden' : ''}><input name="q" placeholder="예: 남궁진 통화했고 다음 주 화요일 다시 연락" autocomplete="off" aria-label="AI 비서에게 적기"><button aria-label="보내기">${Icon.svg('send', 18)}</button></form>
@@ -845,6 +850,8 @@ const App = {
       </div></div>`;
     back.addEventListener('click', e => { if (e.target === back || e.target.closest('[data-close]')) { try { rec && rec.abort(); } catch { /* */ } if (typeof ServerVoice !== 'undefined') ServerVoice.cancel(); if (bd) bd.destroy(); back.remove(); } });
     document.body.appendChild(back);
+    // 창이 닫히면(어느 길로든) 다시 '세리야'를 기다려요
+    if (window.Wake) { const mo = new MutationObserver(() => { if (!document.body.contains(back)) { mo.disconnect(); Wake.resume(); } }); mo.observe(document.body, { childList: true }); }
     this.zoomSheet(back.querySelector('.voice'), 'voice');
     const log = back.querySelector('#aiLog');
     const f = back.querySelector('#aiForm');
@@ -963,7 +970,9 @@ const App = {
       } catch { state.textContent = '마이크를 쓸 수 없어요. 글로 적어 주세요'; f.hidden = false; }
     };
     renderEx();
-    const hi = '무엇을 도와드릴까요?';
+    // '세리야 오늘 누구한테 연락해?' → 인사 없이 바로 처리
+    if (o.ask) { if (bd) bd.pose('wave', 1600); if (mic) mic.addEventListener('click', () => { if (bd) bd.quiet(); listen(); }); ask(o.ask); return; }
+    const hi = o.called ? '네, 말씀하세요' : '세리예요. 무엇을 도와드릴까요?';
     if (mic) {
       mic.addEventListener('click', () => { if (bd) bd.quiet(); listen(); });
       if (bd && bd.voiceOn()) bd.hello(hi, () => { if (document.body.contains(back) && !mic.classList.contains('on')) listen(); });
@@ -1053,6 +1062,7 @@ const App = {
     on('[data-exitdemo]', () => Store.exitDemo());
     on('[data-tabgo]', el => this.go(el.dataset.tabgo));
     on('[data-autonav]', () => AutoNav.openGuide());
+    on('[data-wake]', () => { const v = !Wake.enabled(); Wake.set(v); U.toast(v ? "이제 '세리야' 하고 부르면 바로 들어요" : "'세리야'로 부르기를 껐어요"); this.render(); });
     on('[data-edit]', el => { if (el.dataset.edit === 'notif') return U.toast('알림을 끄려면 브라우저 설정에서 바꿔 주세요'); this.editProfile(el.dataset.edit); });
     on('[data-size]', el => { localStorage.setItem('CEOP_FONT', el.dataset.size); this.applySize(); this.render(); });
     on('[data-reset]', () => { if (confirm('데모 데이터를 처음 상태로 되돌릴까요?')) Store.resetDemo(); });
