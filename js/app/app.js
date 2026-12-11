@@ -399,11 +399,11 @@ const App = {
       const w = warns.find(x => x.b.id === s.id);
       let gap = '';
       if (i > 0) {
-        if (w) gap = this.conflictGap(w);
+        if (w) gap = this.conflictGap(w, legs[s.id]);
         else if (legs[s.id] && s.mode !== 'none') gap = `<span></span><div class="tl-gap move">${Icon.mode(s.mode, 14)} ${this.legLabel(legs[s.id], (Backtime.MODES[s.mode] || {}).label || '')}</div>`;
         else if (s.mode !== 'none' && s.travelMin) { const adj = this.adjustedTo(s.id); gap = `<span></span><div class="tl-gap move">${Icon.mode(s.mode, 14)} 이동 ${U.durLabel(s.travelMin)} · ${U.esc((Backtime.MODES[s.mode] || {}).label || '')}${adj ? ` <b class="adj">${Icon.svg('check', 12)} ${adj}${adj.slice(-2) === '00' || adj.endsWith('5') ? '로' : '으로'} 조정됨</b>` : ''}</div>`; }
         else gap = '<span></span><div class="tl-gap"></div>';
-      } else if (w) gap = this.conflictGap(w);
+      } else if (w) gap = this.conflictGap(w, legs[s.id]);
       const past = p.endAt < now;
       const isNext = next && next.s.id === s.id;
       const item = this.openId === s.id ? this.card(s, p, isNext) : past ? this.rowPast(s) : this.row(s, isNext);
@@ -428,15 +428,18 @@ const App = {
     return t && Store.get(id)?.start === t[1] ? t[1] : '';
   },
 
-  conflictGap(w) {
+  conflictGap(w, leg) {
     const stage = this.adjustStage(w.b.id);
     const name = this.profile().secretaryName || '팀장';
     const txt = w.shortMin && !/겹/.test(w.msg) ? `이동 시간이<br>${w.shortMin}분 부족해요` : '앞 일정과<br>시간이 겹쳐요';
     const label = stage === 'seen' ? `${Icon.svg('check', 14)} ${U.esc(name)} 확인 중` : stage === 'asked' ? '조정 요청함' : '팀장에게 조정';
     // 둘 다 대표 개인 일정이면 비서가 조정할 일이 아님 → 버튼 없이 안내만
-    if (this.solo()) return `<span></span><div class="tl-gap conflict" role="note"><i class="bar"></i><div class="cg"><span>${txt}</span><small class="muted">일정을 눌러 시간을 바꾸거나 고객에게 미리 연락해 주세요</small></div></div>`;
-    if (w.a.visibility === 'private' && w.b.visibility === 'private') return `<span></span><div class="tl-gap conflict" role="note"><i class="bar"></i><div class="cg"><span>${txt}</span><small class="muted">개인 일정끼리라 팀장에겐 안 보여요</small></div></div>`;
-    return `<span></span><div class="tl-gap conflict" role="note"><i class="bar"></i><div class="cg"><span title="${U.esc(w.msg)}">${txt}</span>
+    // 2026-12-11 실사용: 버튼 없는 안내는 옆으로 놓으면 제목이 네 줄로 꺾였어요 → 위아래로 쌓고, 실제 걸리는 시간도 함께
+    const took = leg ? `<small class="took">${leg.km}km · ${leg.src === 'est' ? '약 ' : ''}${U.durLabel(leg.min)} 걸려요${leg.src === 'live' ? ' (실시간 교통)' : leg.src === 'future' ? ' (출발 시각 교통 예상)' : ''}</small>` : '';
+    const note = m => `<span></span><div class="tl-gap conflict" role="note"><i class="bar"></i><div class="cg col"><span>${txt.replace('<br>', ' ')}</span>${took}<small class="muted">${m}</small></div></div>`;
+    if (this.solo()) return note('일정을 눌러 시간을 바꾸거나 고객에게 미리 연락해 주세요');
+    if (w.a.visibility === 'private' && w.b.visibility === 'private') return note('개인 일정끼리라 팀장에겐 안 보여요');
+    return `<span></span><div class="tl-gap conflict" role="note"><i class="bar"></i><div class="cg"><span title="${U.esc(w.msg)}">${txt}${took ? took.replace('class="took"', 'class="took in"') : ''}</span>
       <button class="${stage === 'seen' ? 'sent' : stage === 'asked' ? 'asked' : ''}" data-adjust="${w.b.id}" data-prev="${w.a.id}" ${stage !== 'none' ? 'disabled' : ''}>${label}</button></div></div>`;
   },
 
