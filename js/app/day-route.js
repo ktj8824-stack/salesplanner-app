@@ -61,6 +61,11 @@
 
   window.DayRoute = {
     km, minutes, nearestOrder, pathKm, stamp,
+    /** 주소 검색에서 고른 좌표를 기억 (일정표 동선이 다시 찾지 않게) */
+    remember(q, geo) { q = String(q || '').trim(); if (q && Array.isArray(geo)) { cache[q] = [Number(geo[0]), Number(geo[1])]; save(); } },
+    /** 체험 모드 주소 검색 (서버 없이 예시 좌표에서) */
+    demoSearch(q) { q = String(q || '').trim(); return q ? Object.keys(DEMO).filter(k => k.includes(q)).map(k => ({ name: k, address: k, geo: DEMO[k] })) : []; },
+    online,
     /** 이미 찾아 둔 좌표만 (기다리지 않음 · 버튼을 누른 그 순간 바로 내비를 열 때) */
     cached(q) { q = String(q || '').trim(); const c = cache[q]; return Array.isArray(c) ? c : (!online() && DEMO[q]) || null; },
     /** 장소 이름 · 주소의 좌표 (못 찾으면 null). 찾은 좌표는 폰에 저장, 못 찾은 곳은 6시간 뒤 다시 */

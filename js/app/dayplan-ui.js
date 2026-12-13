@@ -1,0 +1,232 @@
+/* =========================================================================
+   세일즈플래너 하루 일정 한 번에 짜기 — 화면 (2026-12-13)
+   갈 곳을 순서대로 고르고(고객 이름 · 장소 · 주소 검색), 약속 시간이나 머무는 시간을 넣으면
+   집 출발 · 이동 · 도착 · 끝나는 시각을 자동으로 계산해 한 번에 등록해요.
+   계산은 DayPlan(js/shared/dayplan.js), 좌표 · 길찾기는 DayRoute(js/app/day-route.js)
+   ========================================================================= */
+const DayPlanUI = {
+  STAYS: [15, 30, 45, 60, 90, 120, 150, 180, 240],
+  MAX: 6,
+
+  open(date) {
+    const p = App.profile();
+    const td = U.today();
+    this.st = {
+      date: date && date >= td ? date : td, mode: 'car', firstStart: '10:00',
+      home: p.homeAddr ? { name: p.homeName || '집', address: p.homeAddr, geo: Array.isArray(p.homeGeo) ? p.homeGeo : null } : null,
+      homeChanged: false,
+      stops: [{ place: null, fixed: '', stay: 60 }, { place: null, fixed: '', stay: 60 }],
+      result: null,
+    };
+    this.m = App.modal(`<h3>하루 일정 한 번에 짜기</h3>
+      <p class="muted small" style="margin:0">갈 곳을 순서대로 넣고 <b>약속 시간</b>이나 <b>머무는 시간</b>을 적으면, 출발 · 도착 시각을 자동으로 계산해요.</p>
+      <div class="dp">
+        <div class="dp-top"><label>날짜<input type="date" name="dpdate" value="${this.st.date}" min="${td}"></label>
+          <label>이동<select name="dpmode"><option value="car">자가용</option><option value="taxi">택시</option></select></label></div>
+        <div class="dp-home"><span class="dp-lab">${Icon.svg('home', 15)} 출발지 (집)</span><div class="dp-slot" data-slot="home"></div></div>
+        <ol class="dp-stops"></ol>
+        <button type="button" class="dp-add" data-dpadd>${Icon.svg('plus', 15)} 갈 곳 추가</button>
+        <label class="dp-first" hidden>약속 시간이 하나도 없어요 · 첫 장소 도착<input type="time" name="dpfirst" value="10:00"></label>
+        <div class="dp-result" aria-live="polite"></div>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn" data-close>취소</button><button type="button" class="btn primary" data-dpsave disabled>일정 등록</button></div>`);
+    this.m.firstElementChild.classList.add('dp-modal');
+    this.bind();
+    this.paint();
+  },
+
+  /* ── 그리기 ── */
+  slot(place, key) {
+    if (place) return `<div class="dp-pick on"><span class="dp-pn"><b>${U.esc(place.label || place.name)}</b>${place.address && place.address !== (place.label || place.name) ? `<small>${U.esc(place.address)}</small>` : ''}${place.geo ? '' : '<small>위치 찾는 중…</small>'}</span><button type="button" class="dp-chg" data-dpclear="${key}">바꾸기</button></div>`;
+    return `<div class="dp-pick"><div class="dp-q"><input type="search" data-dpq="${key}" placeholder="${key === 'home' ? '집 주소 검색 (예: 수원시 팔달구 …)' : '고객 이름 · 장소 · 주소 검색'}" autocomplete="off"><button type="button" class="dp-find" data-dpfind="${key}">검색</button></div><div class="dp-res" data-dpres="${key}"></div></div>`;
+  },
+  paint() {
+    const s = this.st, m = this.m;
+    m.querySelector('[data-slot=home]').innerHTML = this.slot(s.home, 'home') + (s.home ? '' : '<small class="dp-hint">집 주소가 없으면 첫 이동은 30분으로 어림해요</small>');
+    m.querySelector('.dp-stops').innerHTML = s.stops.map((x, i) => `<li class="dp-stop" data-i="${i}">
+        <div class="dp-sh"><span class="dp-n">${i + 1}</span><div class="dp-slot">${this.slot(x.place, i)}</div></div>
+        <div class="dp-tm"><label><span>약속 시간 <em>(선택)</em></span><input type="time" data-dpfixed="${i}" value="${U.esc(x.fixed)}"></label>
+          <label><span>머무는 시간</span><select data-dpstay="${i}"><option value="">모름</option>${this.STAYS.map(v => `<option value="${v}" ${Number(x.stay) === v ? 'selected' : ''}>${U.durLabel(v)}</option>`).join('')}</select></label></div>
+        <div class="dp-mv"><button type="button" data-dpup="${i}" ${i === 0 ? 'disabled' : ''} aria-label="위로">▲ 위로</button><button type="button" data-dpdown="${i}" ${i === s.stops.length - 1 ? 'disabled' : ''} aria-label="아래로">▼ 아래로</button>${s.stops.length > 1 ? `<button type="button" data-dpdel="${i}">빼기</button>` : ''}</div>
+        <p class="dp-err" data-dperr="${i}"></p></li>`).join('');
+    m.querySelector('[data-dpadd]').hidden = s.stops.length >= this.MAX;
+    this.calc();
+  },
+
+  /* ── 장소 검색: 고객 → 서버(카카오 장소 · 주소) / 체험 모드는 예시 좌표 ── */
+  customers() { try { return (typeof Sales !== 'undefined' && Sales._kit.S().customers) || []; } catch { return []; } },
+  async search(q) {
+    q = q.trim(); if (q.length < 2) return [];
+    const out = [];
+    this.customers().filter(c => (c.name || '').includes(q) || (c.org || '').includes(q)).slice(0, 4)
+      .forEach(c => out.push({ kind: 'cust', custId: c.id, name: c.name, label: c.name + (c.org ? ' · ' + c.org : ''), address: c.address || '', geo: c.address ? DayRoute.cached(c.address) : null }));
+    if (DayRoute.online()) {
+      for (const service of ['kakao_local', 'kakao_address']) {
+        try {
+          const { data, error } = await Store.client.functions.invoke('sp-route', { body: { service, keyword: q } });
+          const docs = !error && data && Array.isArray(data.documents) ? data.documents : [];
+          docs.slice(0, 6).forEach(d => {
+            const addr = d.road_address_name || (d.road_address && d.road_address.address_name) || d.address_name || '';
+            out.push({ kind: 'place', name: d.place_name || addr, label: d.place_name || addr, address: addr, geo: d.x && d.y ? [Number(d.y), Number(d.x)] : null });
+          });
+          if (docs.length) break;
+        } catch { /* 다음 방법 */ }
+      }
+    } else DayRoute.demoSearch(q).forEach(x => out.push({ kind: 'place', ...x, label: x.name }));
+    return out.slice(0, 8);
+  },
+  async find(key) {
+    const box = this.m.querySelector(`[data-dpres="${key}"]`), inp = this.m.querySelector(`[data-dpq="${key}"]`);
+    if (!box || !inp) return;
+    const q = inp.value;
+    if (q.trim().length < 2) { box.innerHTML = '<p class="dp-none">두 글자 이상 넣어 주세요</p>'; return; }
+    box.innerHTML = '<p class="dp-none">찾는 중…</p>';
+    const seq = (this._fseq = (this._fseq || 0) + 1);
+    const list = await this.search(q);
+    if (seq !== this._fseq || !box.isConnected) return;
+    this._found = this._found || {};
+    this._found[key] = list;
+    box.innerHTML = list.length ? list.map((x, j) => `<button type="button" class="dp-hit" data-dphit="${key}:${j}">${x.kind === 'cust' ? '<span class="dp-tag">고객</span>' : Icon.svg('pin', 14)}<span><b>${U.esc(x.label)}</b><small>${U.esc(x.address || (x.kind === 'cust' ? '고객 카드에 주소가 없어요 — 이름으로 위치를 찾아볼게요' : ''))}</small></span></button>`).join('')
+      : '<p class="dp-none">찾지 못했어요. 도로명 주소나 건물 이름으로 다시 검색해 보세요</p>';
+  },
+  async pick(key, x) {
+    const place = { ...x };
+    if (key === 'home') { this.st.home = { ...place, name: '집', label: place.label || place.address }; this.st.homeChanged = true; }
+    else this.st.stops[key].place = place;
+    this.paint();
+    if (!place.geo) {
+      const geo = await DayRoute.geocode(place.address || place.name);
+      if (geo) { place.geo = geo; if (key === 'home') this.st.home.geo = geo; this.paint(); }
+    } else DayRoute.remember(place.address || place.name, place.geo);
+  },
+
+  /* ── 계산 ── */
+  stopsIn() { return this.st.stops.map(x => ({ fixed: x.fixed, stay: x.stay ? Number(x.stay) : null })); },
+  async leg(i, departMin) {
+    const s = this.st, a = i === 0 ? s.home : s.stops[i - 1].place, b = s.stops[i].place;
+    if (!a || !b || !a.geo || !b.geo) return null;
+    const d = DayRoute.km(a.geo, b.geo);
+    if (d < 0.3) return { min: 3, km: Math.round(d * 10) / 10, src: 'est' };
+    const depart = new Date(`${s.date}T${DayPlan.hm(departMin)}:00`);
+    const r = await DayRoute.drive(a.geo, b.geo, depart);
+    if (r) return { min: r.min, km: r.km, src: r.live ? 'live' : 'future' };
+    return { min: DayRoute.minutes(d, s.mode), km: Math.round(d * 1.35 * 10) / 10, src: 'est' };
+  },
+  guess() {
+    const s = this.st;
+    return s.stops.map((x, i) => {
+      const a = i === 0 ? s.home : s.stops[i - 1].place, b = x.place;
+      return a && b && a.geo && b.geo ? DayRoute.minutes(DayRoute.km(a.geo, b.geo), s.mode) : 30;
+    });
+  },
+  calc() {
+    clearTimeout(this._t);
+    this._t = setTimeout(() => this._calc(), 250);
+  },
+  async _calc() {
+    const s = this.st, m = this.m; if (!m || !m.isConnected) return;
+    const stops = this.stopsIn(), anyFixed = stops.some(x => DayPlan.toMin(x.fixed) != null);
+    m.querySelector('.dp-first').hidden = anyFixed;
+    const opts = { mode: s.mode, category: 'external', prepMin: App.profile().prepMin || 60, firstStart: s.firstStart, guess: this.guess() };
+    const seq = (this._cseq = (this._cseq || 0) + 1);
+    const box = m.querySelector('.dp-result');
+    box.classList.add('busy');
+    const r = await DayPlan.build(stops, (i, d) => this.leg(i, d), opts);
+    if (seq !== this._cseq || !m.isConnected) return;
+    box.classList.remove('busy');
+    s.result = r;
+    m.querySelectorAll('[data-dperr]').forEach(el => { el.textContent = ''; });
+    r.errors.forEach(e => { const el = m.querySelector(`[data-dperr="${e.i}"]`); if (el) el.textContent = e.msg; });
+    const missing = s.stops.findIndex(x => !x.place);
+    if (missing >= 0) { const el = m.querySelector(`[data-dperr="${missing}"]`); if (el && !el.textContent) el.textContent = '장소를 골라 주세요'; }
+    box.innerHTML = r.ok ? this.resultHtml(r) : (r.errors.find(e => e.i < 0) ? `<p class="dp-none">${U.esc(r.errors[0].msg)}</p>` : '');
+    m.querySelector('[data-dpsave]').disabled = !(r.ok && missing < 0);
+    m.querySelector('[data-dpsave]').textContent = `일정 ${s.stops.length}개 등록`;
+  },
+  srcChip(l) {
+    if (!l) return '<span class="tl-live est">어림</span>';
+    return l.src === 'live' ? '<span class="tl-live">실시간 교통</span>' : l.src === 'future' ? '<span class="tl-live fut">출발 시각 교통 예상</span>' : '<span class="tl-live est">거리로 어림</span>';
+  },
+  resultHtml(r) {
+    const s = this.st, H = DayPlan.hm, g = r.margins;
+    const ex = Store.byDate(s.date).filter(x => x.status !== 'cancelled');
+    const name = i => U.esc((s.stops[i].place && (s.stops[i].place.label || s.stops[i].place.name)) || `${i + 1}번 장소`);
+    const move = i => { const l = r.legs[i], row = r.rows[i]; return `<li class="dp-mvl">${Icon.svg('car', 14)} 이동 <b>${U.durLabel(row.travel)}</b>${l && l.km ? ` · ${l.km}km` : ''} ${this.srcChip(l)}</li>`; };
+    let html = `<h4>이렇게 움직이면 돼요</h4>${ex.length ? `<p class="dp-note warn" style="margin:0 0 6px">이 날 이미 있는 일정 ${ex.length}개: ${ex.slice(0, 3).map(x => `${x.start} ${U.esc(x.title)}`).join(' · ')}${ex.length > 3 ? ' …' : ''} — 등록하면 일정표에서 앞뒤 이동을 다시 계산해요</p>` : ''}<ol class="dp-tl">`;
+    html += `<li class="dp-ev"><span class="t">${H(r.wake)}</span><span>기상 <small>준비 ${U.durLabel(App.profile().prepMin || 60)}</small></span></li>`;
+    html += `<li class="dp-ev go"><span class="t">${H(r.leaveHome)}</span><span>${s.home ? '집에서 출발' : '출발 <small>집 주소를 넣으면 정확해져요</small>'}</span></li>`;
+    r.rows.forEach((row, i) => {
+      if (i > 0) {
+        if (row.late) html += `<li class="dp-warn">이동 시간이 <b>${U.durLabel(row.late)}</b> 모자라요 — ${i + 1}번 약속을 ${H(row.start + row.late)} 뒤로 옮기거나 ${i}번 머무는 시간을 줄여 주세요</li>`;
+        else html += `<li class="dp-ev go"><span class="t">${H(row.leave)}</span><span>${name(i - 1)}에서 출발${row.slack >= 10 ? ` <small>끝나고 ${U.durLabel(row.slack)} 여유</small>` : ''}</span></li>`;
+      }
+      html += move(i);
+      const clash = ex.filter(x => DayPlan.toMin(x.start) < row.end && DayPlan.toMin(x.end || x.start) > row.start - g.early);
+      html += `<li class="dp-stopl"><span class="t">${H(row.start)}</span><div><b>${i + 1}. ${name(i)}</b> <small>${H(row.start)}–${H(row.end)} · ${U.durLabel(row.stay)}${row.assumed ? '으로 잡음' : ''}${row.fixed ? ' · 약속' : ''}</small>
+        ${clash.length ? `<small class="dp-clash">이미 있는 일정과 겹쳐요: ${clash.map(x => `${U.esc(x.title)} ${x.start}`).join(', ')}</small>` : ''}</div></li>`;
+    });
+    html += `<li class="dp-ev end"><span class="t">${H(r.rows[r.rows.length - 1].end)}</span><span>마지막 일정 끝</span></li></ol>`;
+    if (r.warns.some(w => w.kind === 'early')) html += `<p class="dp-note warn">기상이 ${H(r.wake)}로 너무 일러요. 첫 약속을 늦추거나 장소를 빼 보세요</p>`;
+    html += `<p class="dp-note">도착은 시작 ${g.early}분 전, ${s.mode === 'car' ? '주차' : '택시 호출'} ${g.extra}분 · 길 막힘 여유 ${g.buffer}분을 넣어 계산했어요</p>`;
+    return html;
+  },
+
+  /* ── 등록 ── */
+  async save() {
+    const s = this.st, r = s.result;
+    if (!r || !r.ok || s.stops.some(x => !x.place)) return;
+    const btn = this.m.querySelector('[data-dpsave]'); btn.disabled = true;
+    const t = typeof Sales !== 'undefined' && Sales._kit.tpl ? Sales._kit.tpl() : null;
+    const visit = t && window.Templates ? Templates.word(t, 'visit') : '방문';
+    const now = new Date().toISOString();
+    const list = s.stops.map((x, i) => {
+      const row = r.rows[i], c = x.place.custId ? Sales.customer(x.place.custId) : null;
+      const loc = (x.place.address || x.place.name || '').slice(0, 80);
+      if (x.place.geo) DayRoute.remember(loc, x.place.geo);
+      return {
+        title: c ? `${c.name} ${visit}` : (x.place.name || `장소 ${i + 1}`).slice(0, 60), category: 'external', date: s.date,
+        start: DayPlan.hm(row.start), end: DayPlan.hm(row.end), location: loc,
+        origin: i === 0 ? (s.home ? '집' : '') : (s.stops[i - 1].place.label || s.stops[i - 1].place.name || '').slice(0, 60),
+        mode: s.mode, travelMin: row.travel, bufferMin: 10, visibility: 'normal', status: 'scheduled', ackAt: now,
+        briefing: c ? { customerId: c.id, who: c.name, purpose: '하루 일정 짜기' } : { purpose: '하루 일정 짜기' },
+      };
+    });
+    try {
+      if (s.homeChanged && s.home) await Store.saveProfile({ homeAddr: s.home.address, homeName: s.home.label || '', homeGeo: s.home.geo || null }).catch(() => {});
+      await Store.upsertMany(list);
+      this.m.remove();
+      if (s.date !== App.day) App.day = s.date;
+      App.render();
+      U.toast(`${list.length}곳 일정을 넣었어요 · ${DayPlan.hm(r.leaveHome)} 출발`);
+    } catch (e) { btn.disabled = false; U.toast('저장하지 못했어요: ' + (e.message || e)); }
+  },
+
+  /* ── 누르기 · 입력 ── */
+  bind() {
+    const m = this.m, s = this.st;
+    const keyOf = v => (v === 'home' ? 'home' : Number(v));
+    m.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const d = b.dataset;
+      if (d.dpfind != null) return this.find(keyOf(d.dpfind));
+      if (d.dphit) { const [k, j] = d.dphit.split(':'); const x = (this._found || {})[keyOf(k)]; if (x && x[j]) this.pick(keyOf(k), x[j]); return; }
+      if (d.dpclear != null) { const k = keyOf(d.dpclear); if (k === 'home') { s.home = null; s.homeChanged = true; } else s.stops[k].place = null; this.paint(); const inp = m.querySelector(`[data-dpq="${k}"]`); if (inp) inp.focus(); return; }
+      if (d.dpadd != null) { s.stops.push({ place: null, fixed: '', stay: 60 }); this.paint(); return; }
+      if (d.dpdel != null) { s.stops.splice(Number(d.dpdel), 1); this.paint(); return; }
+      if (d.dpup != null || d.dpdown != null) { const i = Number(d.dpup ?? d.dpdown), j = d.dpup != null ? i - 1 : i + 1; [s.stops[i], s.stops[j]] = [s.stops[j], s.stops[i]]; this.paint(); return; }
+      if (d.dpsave != null) return this.save();
+    });
+    m.addEventListener('input', e => {
+      const el = e.target, d = el.dataset;
+      if (d.dpq != null) { clearTimeout(this._qt); this._qt = setTimeout(() => this.find(keyOf(d.dpq)), 450); return; }
+      if (d.dpfixed != null) { s.stops[Number(d.dpfixed)].fixed = el.value; return this.calc(); }
+      if (d.dpstay != null) { s.stops[Number(d.dpstay)].stay = el.value ? Number(el.value) : null; return this.calc(); }
+      if (el.name === 'dpdate') { s.date = el.value || U.today(); return this.calc(); }
+      if (el.name === 'dpmode') { s.mode = el.value; return this.calc(); }
+      if (el.name === 'dpfirst') { s.firstStart = el.value || '10:00'; return this.calc(); }
+    });
+    m.addEventListener('change', e => { if (e.target.matches('select,input[type=time],input[type=date]')) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+    m.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.dpq != null) { e.preventDefault(); this.find(keyOf(e.target.dataset.dpq)); } });
+  },
+};
+window.DayPlanUI = DayPlanUI;
