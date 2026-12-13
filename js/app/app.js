@@ -411,7 +411,7 @@ const App = {
       return `${gap}<span class="tl-t ${past ? 'past' : ''} ${isNext ? 'next' : ''}">${s.start}</span>${item}`;
     }).join('');
     return head + (rows ? `<div class="tl">${rows}</div>` : '<div class="empty-day">이 날은 일정이 없어요.</div>') +
-      `<button class="add-private" data-addprivate>${Icon.svg('plus', 16)} 개인 일정 추가</button>`;
+      `${typeof DayPlanUI !== 'undefined' ? `<button class="add-day" data-dayplan>${Icon.svg('route', 17)} 하루 일정 한 번에 짜기<small>갈 곳만 순서대로 넣으면 출발 · 도착 시각 자동 계산</small></button>` : ''}<button class="add-private" data-addprivate>${Icon.svg('plus', 16)} 개인 일정 추가</button>`;
   },
 
   /** 겹침: 두 일정 사이에 빨간 줄 하나 + 조정 요청 */
@@ -1062,6 +1062,7 @@ const App = {
       U.toast('팀장에게 조정을 요청했어요');
     }));
     on('[data-addprivate]', () => this.addPrivate());
+    on('[data-dayplan]', () => DayPlanUI.open(this.day));
     on('[data-visitnote]', el => { if (typeof Sales !== 'undefined') Sales._kit.noteSheet(el.dataset.visitnote, 0, { visit: true }); });
     on('[data-gotab]', b => this.go(b.dataset.gotab));
     on('[data-report]', () => this.openReport());
