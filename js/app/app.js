@@ -907,12 +907,41 @@ const App = {
       chat();
       if (bd) { bd.think(); setTimeout(() => { if (bd.el.dataset.s === 'think') bd.idle(); }, 1800); }
       add0('v-said', U.esc(text));
+      // 여러 곳 하루 일정 (2026-12-13): "내일 수원 고객 한 시간, 2시 강남 두 시간, 그다음 시청" → 하루 일정 짜기 화면을 채워서 엶
+      try {
+        const dp = typeof DayPlanUI !== 'undefined' && window.DayPlan ? DayPlan.parse(text, { now: new Date(), customers: typeof Sales !== 'undefined' && SalesStore.loaded ? Sales._kit.mine() : [] }) : null;
+        if (dp) {
+          const say = `${dp.stops.length}곳 하루 일정을 짜 볼게요. 시간을 계산한 화면을 열어 드릴게요`;
+          add('v-bot', U.esc(say) + `<br><small class="muted">${dp.stops.map((x, i) => `${i + 1}. ${U.esc(x.q)}${x.fixed ? ' ' + x.fixed : ''}${x.stay ? ' · ' + U.durLabel(x.stay) : ''}`).join('<br>')}</small>`);
+          if (bd) { bd.pose('thumb', 1600); bd.say(say); }
+          renderEx({ kind: 'plan' });
+          setTimeout(() => {
+            try { rec && rec.abort(); } catch { /* */ }
+            if (typeof ServerVoice !== 'undefined') ServerVoice.cancel();
+            if (bd) bd.destroy();
+            back.remove(); DayPlanUI.open(dp.date || this.day, dp);
+          }, 1800);
+          return;
+        }
+      } catch (e) { console.error(e); }
       // 고객 말 먼저 (2026-12-10): "남궁진 통화했고 다음 주 화요일 다시 연락" · "오늘 누구한테 연락해?" · "표지원한테 안부 문자"
       try {
         const ci = window.CustAI && typeof Sales !== 'undefined' && typeof SalesStore !== 'undefined' && SalesStore.loaded && SalesStore.data.templateId ? CustAI.parse(text, Sales._kit.mine()) : null;
         if (ci) { renderEx({ kind: ci.kind, name: ci.c && ci.c.name }); return this.custAsk(ci, add, back); }
       } catch (e) { console.error(e); }
       const r = Assistant.interpret(text, { schedules: Store.list(), now: new Date(), profile: this.profile() });
+      // 2026-12-14 점검: "내일 3시 남궁진 상담"이 고객 카드에 주소가 있어도 '장소 없음'으로 들어갔어요 → 고객 주소로 채움
+      try {
+        const mine = typeof Sales !== 'undefined' && SalesStore.loaded ? Sales._kit.mine() : [];
+        if (r.kind === 'action') r.changes.forEach(ch => {
+          const sc = ch.schedule; if (!sc || sc.location || Store.get(sc.id) || ch.op === 'cancel') return;
+          const c = mine.filter(x => x.address && x.name && x.name.length >= 2 && (sc.title || '').includes(x.name)).sort((a, b) => b.name.length - a.name.length)[0];
+          if (!c) return;
+          Object.assign(sc, { location: c.address.slice(0, 80), mode: 'car', travelMin: 30, briefing: { ...(sc.briefing || {}), customerId: c.id, who: c.name } });
+          r.lines = r.lines.map(l => /^장소 없음|^장소:/.test(l) ? `${c.address} (고객 카드 주소) · 자가용 · 이동 시간은 길찾기로 계산` : l);
+          r.choices = [];
+        });
+      } catch (e) { console.error(e); }
       renderEx({ kind: 'plan' });
       if (r.kind !== 'action') return add('v-bot', U.esc(r.say));
       const op = (r.changes[0] || {}).op;
