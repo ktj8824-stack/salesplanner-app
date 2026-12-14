@@ -688,23 +688,86 @@ const Sales = (() => {
     return Store.list().filter(v => v.briefing && v.briefing.customerId === c.id && v.status !== 'cancelled' && v.date >= today())
       .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).slice(0, 3);
   }
+  /** 2026-12-14 점검: 이동 시간을 손으로 30분 넣고, 날짜도 늘 '내일 10시'였음
+      → 그날 빈 시간을 골라 주고, 이동 시간은 앞 일정(없으면 집)에서 길찾기로 자동 계산 (직접 고치면 그 값 그대로) */
   function planVisit(id) {
     const t = tpl(), c = S().customers.find(x => x.id === id); if (!c) return;
     const word = T.word(t, 'visit');
+    const P = typeof DayPlan !== 'undefined' ? DayPlan : null, R = typeof window !== 'undefined' ? window.DayRoute : null;
+    const A = typeof App !== 'undefined' ? App : null;
+    const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+    const busyOf = d => Store.byDate(d).filter(x => x.status !== 'cancelled' && x.start).map(x => ({ id: x.id, title: x.title, start: x.start, end: x.end || x.start, place: (A && A.placeOf && A.placeOf(x)) || x.location || '' }));
+    const slotsOf = d => P ? P.freeSlots(busyOf(d), { dur: 60, need: 40, after: d === today() ? nowMin : null, count: 4 }) : [];
+    let date = today(), slots = slotsOf(date);
+    if (!slots.length) { date = U.addDays(today(), 1); slots = slotsOf(date); }
     const m = modal(`<h2>${esc(c.name)} · ${esc(word)} 일정</h2>
       <p class="sp-muted">저장하면 출발 시간을 거꾸로 계산해서 알람을 걸어 드려요</p>
       <form>
-        <label class="sp-field"><span>날짜</span><input name="date" type="date" required value="${U.addDays(today(), 1)}"></label>
-        <label class="sp-field"><span>시간</span><input name="start" type="time" required value="10:00"></label>
+        <label class="sp-field"><span>날짜</span><input name="date" type="date" required min="${today()}" value="${date}"></label>
+        <label class="sp-field"><span>시간</span><input name="start" type="time" required value="${slots[0] || '10:00'}"></label>
+        <div class="sp-slots" aria-live="polite"></div>
         <label class="sp-field"><span>장소</span><input name="location" placeholder="예: 성수동 ○○빌딩 3층" maxlength="80" value="${esc((c.address || '').slice(0, 80))}"></label>
         <label class="sp-field"><span>이동</span><select name="mode"><option value="car">자가용</option><option value="taxi">택시</option><option value="walk">도보</option><option value="none">이동 없음</option></select></label>
-        <label class="sp-field"><span>이동 시간(분)</span><input name="travel" type="number" min="0" max="600" value="30"></label>
+        <label class="sp-field"><span>이동 시간(분) <em class="sp-auto">자동 계산</em></span><input name="travel" type="number" min="0" max="600" value="30"></label>
+        <p class="sp-travel" aria-live="polite"></p>
         <div class="sp-err" aria-live="polite"></div>
         <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">일정 저장</button></div>
       </form>`);
-    m.querySelector('form').onsubmit = e => {
+    const f = m.querySelector('form'), info = m.querySelector('.sp-travel'), slotBox = m.querySelector('.sp-slots');
+    let manual = false, seq = 0, timer = null;
+    const say = txt => { info.textContent = txt; };
+    function paintSlots() {
+      const d = f.date.value, list = slotsOf(d), ex = busyOf(d);
+      const st = P ? P.toMin(f.start.value) : null;
+      const clash = st == null ? [] : ex.filter(b => P.toMin(b.start) < st + 60 && P.toMin(b.end) > st);
+      slotBox.innerHTML = (list.length ? `<span>빈 시간</span>${list.map(x => `<button type="button" class="${x === f.start.value ? 'on' : ''}" data-slot="${x}">${x}</button>`).join('')}` : ex.length ? '<span>이 날은 9시~6시에 1시간 비는 곳이 없어요</span>' : '')
+        + (clash.length ? `<b>이 시간엔 '${esc(clash[0].title)}'(${clash[0].start}) 일정이 있어요</b>` : '');
+    }
+    async function auto() {
+      const my = ++seq;
+      if (manual) return;
+      const mode = f.mode.value, loc = f.location.value.trim();
+      if (mode === 'none') { f.travel.value = 0; return say(''); }
+      if (!R || !P) return say('');
+      if (!loc) return say('장소를 넣으면 이동 시간을 계산해요');
+      say('이동 시간 계산 중…');
+      const dest = await R.geocode(loc).catch(() => null);
+      if (my !== seq) return;
+      if (!dest) { f.travel.value = 30; return say('주소 위치를 못 찾아 30분으로 잡았어요 · 맞으면 그대로 두세요'); }
+      const d = f.date.value, st = f.start.value;
+      const prev = busyOf(d).filter(b => b.place && b.end <= st).sort((x, y) => x.end.localeCompare(y.end)).pop();
+      let from = null, fromName = '';
+      if (prev) { from = await R.geocode(prev.place).catch(() => null); fromName = `'${prev.title}'`; }
+      const pf = A ? A.profile() : {};
+      if (!from && Array.isArray(pf.homeGeo)) { from = pf.homeGeo; fromName = '집'; }
+      else if (!from && pf.homeAddr) { from = await R.geocode(pf.homeAddr).catch(() => null); fromName = '집'; }
+      if (my !== seq) return;
+      if (!from) { f.travel.value = 30; return say('출발지(집 주소)를 몰라 30분으로 잡았어요 · 집 주소는 \'하루 일정 한 번에 짜기\'에서 넣을 수 있어요'); }
+      const km = R.km(from, dest), g = P.margins(mode, 'external');
+      let min = R.minutes(km, mode), src = '거리로 어림';
+      if ((mode === 'car' || mode === 'taxi') && km >= 0.3) {
+        const depart = new Date(`${d}T${st}:00`); depart.setMinutes(depart.getMinutes() - min - g.extra - g.buffer - g.early);
+        const r = await R.drive(from, dest, depart).catch(() => null);
+        if (my !== seq) return;
+        if (r) { min = r.min; src = r.live ? '실시간 교통' : '출발 시각 교통 예상'; }
+      }
+      if (manual) return;
+      f.travel.value = min;
+      const leave = P.toMin(st) - g.early - min - g.extra - g.buffer;
+      say(`${fromName}에서 약 ${min}분 (${src}) · ${P.hm(leave)}쯤 출발`);
+    }
+    const later = () => { clearTimeout(timer); timer = setTimeout(auto, 350); };
+    f.addEventListener('input', e => {
+      if (e.target.name === 'travel') { manual = true; m.querySelector('.sp-auto').textContent = '직접 넣음'; return say(''); }
+      if (e.target.name === 'date' || e.target.name === 'start') paintSlots();
+      later();
+    });
+    f.addEventListener('change', e => { if (e.target.name === 'mode' || e.target.name === 'date') { paintSlots(); later(); } });
+    slotBox.addEventListener('click', e => { const b = e.target.closest('[data-slot]'); if (!b) return; f.start.value = b.dataset.slot; paintSlots(); later(); });
+    paintSlots(); auto();
+    f.onsubmit = e => {
       e.preventDefault();
-      const f = e.target, travel = Math.max(0, Math.min(600, Number(f.travel.value) || 0));
+      const travel = Math.max(0, Math.min(600, Number(f.travel.value) || 0));
       const [h, mi] = f.start.value.split(':').map(Number), endMin = Math.min(h * 60 + mi + 60, 23 * 60 + 59);
       const end = String(Math.floor(endMin / 60)).padStart(2, '0') + ':' + String(endMin % 60).padStart(2, '0');
       act(async () => {
@@ -774,9 +837,13 @@ const Sales = (() => {
     const fs = t.fields.filter(f => !/^__/.test(f.key)).map((f, i) => [PRI.includes(f.key) ? PRI.indexOf(f.key) : 50 + i, f]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
     const top = fs.slice(0, 3), more = fs.slice(3);
     const bday = ty === 'personal' ? `<label class="sp-field"><span>생일</span><input name="_birthday" placeholder="MM-DD (예: 03-15)" inputmode="numeric" maxlength="5"></label>` : '';
-    return `${main}${stageSel}${bday}${top.map(f => fieldInput(f, '')).join('')}
-      <label class="sp-field"><span>기억할 것 (선택)</span><input name="_memo" maxlength="200" placeholder="${ty === 'personal' ? '예: 아이 둘 · 보험료 부담 · 점심시간 통화 편함' : ty === 'b2b' ? '예: 예산 3월 확정 · 결정권자는 상무님' : '예: 사장님 오후 3시 이후 · 화요일 휴무'}"></label>
-      <details class="sp-more-fields"><summary>더 적기 (${[...CARD_KEYS.filter(x => !base.includes(x[0])).map(x => label[x[0]] || x[1]), ...more.map(f => f.label)].slice(0, 4).join(' · ')}…)</summary>${rest}${more.map(f => fieldInput(f, '')).join('')}</details>`;
+    // 2026-12-14 점검: 등록 창에 칸이 9개라 현장에서 길었음 → 처음엔 이름 · 연락처 · 주소 · 단계만, 나머지는 '더 적기' (명함에서 읽은 값이 있으면 펼침)
+    const folded = CARD_KEYS.filter(x => !base.includes(x[0]));
+    const open = folded.some(x => (v[x[0]] || '').trim() || unsure.includes(x[0]));
+    const names = [ty === 'personal' ? '생일' : '', ...top.map(f => f.label), '기억할 것', ...folded.map(x => label[x[0]] || x[1])].filter(Boolean);
+    return `${main}${stageSel}
+      <details class="sp-more-fields" ${open ? 'open' : ''}><summary>더 적기 (${esc(names.slice(0, 4).join(' · '))}…)</summary>${bday}${top.map(f => fieldInput(f, '')).join('')}
+      <label class="sp-field"><span>기억할 것 (선택)</span><input name="_memo" maxlength="200" placeholder="${ty === 'personal' ? '예: 아이 둘 · 보험료 부담 · 점심시간 통화 편함' : ty === 'b2b' ? '예: 예산 3월 확정 · 결정권자는 상무님' : '예: 사장님 오후 3시 이후 · 화요일 휴무'}"></label>${rest}${more.map(f => fieldInput(f, '')).join('')}</details>`;
   }
   function addCustomer(prefill, unsure) {
     const t = tpl();

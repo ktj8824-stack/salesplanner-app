@@ -32,7 +32,8 @@
      * 시간표 계산.
      * stops: [{ fixed: 'HH:MM' | '', stay: 분 | null }]  (순서대로)
      * travel: [집→1, 1→2, 2→3 ...] 이동 분 (집 주소가 없으면 첫 값은 어림)
-     * opts: { firstStart: 약속이 하나도 없을 때 첫 장소 시작, prepMin, mode, category }
+     * opts: { firstStart: 약속이 하나도 없을 때 첫 장소 시작, prepMin, mode, category,
+     *         busy: 그날 이미 있는 일정 [{ start, end, title }] }
      * 반환: { ok, errors: [{ i, msg }], rows: [{ start, end, stay, assumed, fixed, leave, slack, late }], leaveHome, wake, warns: [] }
      */
     solve(stops, travel, opts = {}) {
@@ -51,43 +52,60 @@
       const st = stay.map(x => x == null ? this.DEFAULT_STAY : x);
       const S = new Array(stops.length).fill(null);
 
+      // 그날 이미 있는 일정 (2026-12-14): 시간이 정해지지 않은 곳은 이 일정을 피해서 뒤로 밀고, 약속 시간이 정해진 곳은 겹치면 알려 줌
+      const busy = (opts.busy || []).map((b, j) => { const bs = toMin(b.start), be = toMin(b.end); return bs == null ? null : { ...b, j, s: bs, e: be != null && be > bs ? be : bs + 30 }; })
+        .filter(Boolean).sort((a, b) => a.s - b.s);
+      const hits = (start, i) => busy.find(b => start - gap(i) < b.e && start + st[i] + gap(i) > b.s);   // 앞뒤 이동까지 넣어 겹치는 일정
+      const pushPast = (start, i) => { for (let n = 0; n <= busy.length; n++) { const b = hits(start, i); if (!b) break; start = up5(b.e + gap(i)); } return start; };
+
       let k = fixed.findIndex(f => f != null);
-      if (k < 0) { k = 0; S[0] = toMin(opts.firstStart) ?? toMin(this.DEFAULT_START); } else S[k] = fixed[k];
+      if (k < 0) { k = 0; S[0] = pushPast(toMin(opts.firstStart) ?? toMin(this.DEFAULT_START), 0); } else S[k] = fixed[k];
       for (let i = k - 1; i >= 0; i--) S[i] = down5(S[i + 1] - gap(i + 1) - st[i]);   // 기준 약속 앞: 거꾸로
 
       const rows = [];
       for (let i = 0; i < stops.length; i++) {
         if (i > k) {
           const earliest = S[i - 1] + st[i - 1] + gap(i);
-          if (fixed[i] != null) S[i] = fixed[i]; else S[i] = up5(earliest);
+          if (fixed[i] != null) S[i] = fixed[i]; else S[i] = pushPast(up5(earliest), i);
         }
         const row = { start: S[i], end: S[i] + st[i], stay: st[i], assumed: stay[i] == null, fixed: fixed[i] != null, travel: T[i] };
         row.leave = S[i] - g.early - T[i] - g.extra - g.buffer;   // 앞 장소(또는 집)에서 떠날 시각
-        if (i > 0) {
-          row.slack = row.leave - rows[i - 1].end;                  // 앞 장소 끝나고 남는 시간 (음수면 늦음)
+        const prevEnd = i > 0 ? rows[i - 1].end : -Infinity;
+        const after = busy.filter(b => b.s >= prevEnd && b.e <= S[i]).pop();   // 바로 앞에 끼어 있는 기존 일정 → 거기서 출발
+        if (after) row.after = after;
+        if (i > 0 || after) {
+          row.slack = row.leave - (after ? after.e : prevEnd);       // 앞 일정 끝나고 남는 시간 (음수면 늦음)
           if (row.slack < 0) { row.late = -row.slack; warns.push({ i, kind: 'late', min: -row.slack }); }
+        }
+        const clash = busy.filter(b => b.s < row.end && b.e > row.start - g.early);
+        if (clash.length) { row.clash = clash; warns.push({ i, kind: 'clash', with: clash }); }
+        else {
+          const nextB = busy.find(b => b.s >= row.end && b.s < row.end + gap(i));   // 끝나고 바로 기존 일정이 있으면 빠듯
+          if (nextB && !(i + 1 < stops.length && S[i + 1] != null && S[i + 1] <= nextB.s)) { row.tight = nextB; warns.push({ i, kind: 'tight', with: nextB }); }
         }
         rows.push(row);
       }
+      const first = busy.length && busy[0].s < rows[0].start ? busy[0] : null;   // 하루가 기존 일정으로 시작하면 기상 · 집 출발은 그 일정 몫
       const leaveHome = rows[0].leave;
       const wake = leaveHome - Number(opts.prepMin ?? (B() ? B().DEFAULT_PREP_MIN : 60));
       if (rows[rows.length - 1].end > 24 * 60) errors.push({ i: rows.length - 1, msg: '자정을 넘어가요. 머무는 시간을 줄이거나 장소를 빼 주세요' });
-      if (leaveHome < 0) errors.push({ i: 0, msg: '출발이 전날로 넘어가요. 약속 시간을 늦춰 주세요' });
+      if (first) { /* 기상 · 집 출발은 기존 첫 일정이 따로 계산 */ }
+      else if (leaveHome < 0) errors.push({ i: 0, msg: '출발이 전날로 넘어가요. 약속 시간을 늦춰 주세요' });
       else if (wake < 5 * 60) warns.push({ i: 0, kind: 'early', min: wake });
-      return { ok: !errors.length, errors, rows, leaveHome, wake, warns, margins: g };
+      return { ok: !errors.length, errors, rows, leaveHome, wake, warns, margins: g, busy, first };
     },
 
     /**
      * 실제 이동 시간을 넣어 다시 계산 (길찾기는 출발 시각에 따라 달라서 두 번까지 맞춤)
-     * leg(i, departMin) → Promise<{ min, km, src }>  i=0 은 집 → 첫 장소
+     * leg(i, departMin, row) → Promise<{ min, km, src }>  i=0 은 집 → 첫 장소 (row.after 가 있으면 그 기존 일정 → 이 장소)
      */
     async build(stops, leg, opts = {}) {
       let travel = (opts.guess || []).slice();
       let r = this.solve(stops, travel, opts), legs = [];
       if (!r.ok) return { ...r, legs };
       for (let round = 0; round < 2; round++) {
-        const departs = r.rows.map((row, i) => i === 0 ? r.leaveHome : r.rows[i - 1].end);
-        legs = await Promise.all(departs.map((d, i) => leg(i, d).catch(() => null)));
+        const departs = r.rows.map((row, i) => row.after ? row.after.e : i === 0 ? r.leaveHome : r.rows[i - 1].end);
+        legs = await Promise.all(departs.map((d, i) => leg(i, d, r.rows[i]).catch(() => null)));
         const next = legs.map((l, i) => (l && l.min > 0 ? l.min : travel[i]) || 0);
         const same = next.every((m, i) => Math.abs(m - (travel[i] || 0)) < 3);
         travel = next;
@@ -95,6 +113,23 @@
         if (!r.ok || same) break;
       }
       return { ...r, legs };
+    },
+
+    /**
+     * 빈 시간 찾기 (고객 카드 '방문 일정'의 추천 시각 · 2026-12-14)
+     * busy: 그날 일정 [{ start, end }], opts: { dur 머무는 분, need 앞뒤 이동+여유 분, from, to, step, count, after: 이 시각 이후만 }
+     * → ['10:00', '14:30', ...]  (앞뒤 일정과 이동 시간까지 겹치지 않는 시작 시각)
+     */
+    freeSlots(busy, opts = {}) {
+      const dur = opts.dur || 60, need = opts.need ?? 40, step = opts.step || 30, count = opts.count || 4;
+      const from = Math.max(toMin(opts.from || '09:00'), opts.after != null ? Math.ceil((opts.after + need) / step) * step : 0);
+      const to = toMin(opts.to || '18:00');
+      const B2 = (busy || []).map(b => { const bs = toMin(b.start), be = toMin(b.end); return bs == null ? null : [bs, be != null && be > bs ? be : bs + 30]; }).filter(Boolean);
+      const out = [];
+      for (let t = Math.ceil(from / step) * step; t + dur <= to && out.length < count; t += step) {
+        if (!B2.some(([bs, be]) => t - need < be && t + dur + need > bs)) out.push(hm(t));
+      }
+      return out;
     },
   };
 

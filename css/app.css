@@ -227,6 +227,7 @@ body.app { padding-bottom: calc(96px + var(--sab, env(safe-area-inset-bottom)));
 .hero-bell i { position: absolute; top: 10px; right: 11px; width: 8px; height: 8px; border-radius: 4px; background: #E0684E; }
 .next-card { background: var(--navy-2); border: 1px solid var(--navy-3); border-radius: 20px; padding: 16px; display: grid; gap: 14px; }
 .next-card.rest { gap: 4px; } .next-card.rest b { font-size: 18px; } .next-card.rest span { font-size: 14px; color: #9AA6B6; }
+.rest-plan { margin-top: 10px; align-self: flex-start; padding: 0 14px; }
 .nc-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 10px; }
 .nc-head > div { display: grid; gap: 4px; min-width: 0; flex: 1 1 140px; }
 .nc-head small { font-size: 12.5px; color: #C8AE7E; font-weight: 700; }
@@ -679,10 +680,11 @@ nav.tabs .mic-tab .mic img { width: 56px; height: 56px; display: block; pointer-
 nav.tabs .mic-tab.waking .mic::after { content: ''; position: absolute; top: 3px; right: 3px; width: 12px; height: 12px; border-radius: 6px; background: #2FBF71; border: 2px solid #fff; }
 
 /* ───────── 하루 일정 한 번에 짜기 (2026-12-13) ───────── */
-.add-day { width: 100%; margin-top: 10px; min-height: 60px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 10px 14px; border-radius: 14px; background: var(--navy); color: #fff; font-size: 15.5px; font-weight: 700; }
+.add-day { width: 100%; margin: 2px 0 12px; min-height: 60px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 10px 14px; border-radius: 14px; background: var(--navy); color: #fff; font-size: 15.5px; font-weight: 700; }
 .add-day svg { grid-row: span 2; }
 .add-day small { grid-column: 2; font-size: 12px; font-weight: 500; color: #C9D2DF; }
-.add-day + .add-private { margin-top: 8px; }
+.add-day.slim { min-height: 48px; padding: 8px 12px; background: #fff; color: var(--navy); border: 1.5px solid var(--navy); font-size: 14.5px; }
+.add-day.slim small { color: var(--slate); }
 .dp-modal { max-width: 520px; }
 .dp { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .dp-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
@@ -732,8 +734,18 @@ nav.tabs .mic-tab.waking .mic::after { content: ''; position: absolute; top: 3px
 .dp-stopl b { font-size: 14.5px; color: var(--ink); }
 .dp-stopl small { display: block; }
 .dp-clash { color: var(--amber) !important; font-weight: 700; }
+.dp-ex > div { border: 1px dashed #C4CAD3; border-radius: 10px; padding: 5px 10px; color: var(--slate); }
+.dp-ex .t { color: var(--slate) !important; }
+.dp-ex b { font-size: 13.5px; color: var(--ink-2); }
+.dp-ex small { display: block; }
+.dp-title { width: 100%; margin-top: 6px; min-height: 40px; border: 1px solid var(--line, #DDE1E7); border-radius: 10px; padding: 6px 10px; font-size: 14px; }
 .dp-warn { display: block !important; background: var(--signal-soft); color: #8E2F1E !important; font-weight: 700; font-size: 13px !important; border-radius: 10px; padding: 8px 10px !important; margin: 4px 0; }
 .dp-note { margin: 8px 0 0; font-size: 11.5px; color: var(--slate); }
 .dp-note.warn { color: var(--signal); font-weight: 700; font-size: 12.5px; }
 .dp-voice { margin: 0; background: var(--brass-soft); color: var(--brass-ink); font-size: 12.5px; font-weight: 700; border-radius: 10px; padding: 8px 10px; }
 .dp-guess { color: var(--brass-ink) !important; font-weight: 600; }
+/* '늦어요' 보내기 전 되돌리기 (2026-12-14) */
+#undo-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 1001; width: min(92vw, 420px); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 14px; background: var(--navy); color: #fff; font-size: 14.5px; box-shadow: 0 8px 24px rgba(16,24,40,.25); }
+#undo-bar span { flex: 1; min-width: 0; }
+#undo-bar b { color: #FFD48A; font-variant-numeric: tabular-nums; }
+#undo-bar button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 10px; background: #fff; color: var(--navy); font-weight: 800; font-size: 14.5px; }
