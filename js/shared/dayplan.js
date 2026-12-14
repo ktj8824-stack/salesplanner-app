@@ -98,6 +98,42 @@
     },
   };
 
+  /**
+   * 말 한 줄 → 하루 일정 짜기 입력 (2단계 · 2026-12-13)
+   * "내일 수원 고객 한 시간, 2시 강남 두 시간, 그다음 시청" → { date, stops: [{ q, custId, fixed, stay }] }
+   * 갈 곳이 두 곳 이상이고 시간 · 머무는 시간 단서가 있을 때만 (한 곳짜리는 원래 비서가 처리)
+   */
+  DayPlan.parse = function (text, ctx = {}) {
+    const A = root.Assistant || (typeof Assistant !== 'undefined' ? Assistant : null);
+    if (!A || !text) return null;
+    const now = ctx.now || new Date();
+    let t = A.normNum(String(text)).replace(/\s+/g, ' ').trim();
+    const ask = /(일정|동선|스케줄|하루)\s*(을|를)?\s*(좀\s*)?(짜|잡아|만들어|정리해|계획)/.test(t);
+    const date = A.date(t, now);
+    t = t.replace(/(다다음\s*주|다음\s*주|담주)?\s*[일월화수목금토]요일|오늘|내일|모레|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*일(?!\s*정)/g, ' ')
+      .replace(/(하루\s*)?(일정|동선|스케줄)?\s*(을|를)?\s*(좀\s*)?(짜|잡아|만들어|정리해|계획해?)\s*(줘|주세요|줄래|봐|줄\s*수\s*있어)?\s*[.?!]*(?=\s|$)/g, ' ');
+    const parts = t.split(/\s*(?:,|，|→|->|그\s*다음(?:에|으로)?|그리고|다음에|이후에?|(?:끝나고|만나고|보고|있다가|갔다가|들렀다가|머물고|들르고|가고)(?=\s|$))\s*/).map(x => x.trim()).filter(Boolean);
+    const custs = (ctx.customers || []).filter(c => c && c.name && c.name.length >= 2);
+    const stops = [];
+    for (let seg of parts) {
+      const dm = seg.match(/(\d+)\s*시간\s*(반)?(\s*(\d+)\s*분)?|(\d+)\s*분|반\s*시간/);
+      const stay = dm ? A.minutes(dm[0]) : null;
+      if (dm) seg = seg.replace(dm[0], ' ');
+      const fixed = /\d\s*시|\d{1,2}:\d{2}/.test(seg) ? A.time(seg) : null;
+      seg = seg.replace(/(오전|오후|아침|저녁|밤|낮|새벽)?\s*\d{1,2}\s*시\s*(반|\d{1,2}\s*분)?(에|쯤|경|까지)?|\d{1,2}:\d{2}(에)?/g, ' ');
+      const c = custs.find(x => seg.includes(x.name));
+      let q = seg.replace(/(^|\s)(먼저|처음|첫\s*번째로?|두\s*번째로?|세\s*번째로?|마지막으로?|그\s*다음|정도|약|쯤|동안|머물(러|기)?|있기|있을|거야|예정|들러서|들러|가서|와서|가)(?=\s|$)/g, ' ')
+        .replace(/(고객님?|손님|방문|미팅|상담|약속|만남|일정)(에서|으로|에|을|를|이랑|하고)?(?=\s|$)/g, ' ')
+        .replace(/(에서|까지|에)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();   // '로'는 지우지 않음: 테헤란로 · 세종대로 같은 도로 이름
+      if (c) q = c.name;
+      if (!q && fixed == null && stay == null) continue;
+      stops.push({ q, custId: c ? c.id : null, fixed: fixed || '', stay: stay || null });
+    }
+    const clues = stops.filter(x => x.fixed || x.stay).length;
+    if (stops.length < 2 || stops.some(x => !x.q) || (!ask && clues < 1) || stops.length > 6) return null;
+    return { date, stops };
+  };
+
   root.DayPlan = DayPlan;
   if (typeof module !== 'undefined') module.exports = DayPlan;
 })(typeof window !== 'undefined' ? window : globalThis);

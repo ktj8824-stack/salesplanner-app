@@ -8,9 +8,10 @@ const DayPlanUI = {
   STAYS: [15, 30, 45, 60, 90, 120, 150, 180, 240],
   MAX: 6,
 
-  open(date) {
+  open(date, pre) {
     const p = App.profile();
     const td = U.today();
+    this._note = '';
     this.st = {
       date: date && date >= td ? date : td, mode: 'car', firstStart: '10:00',
       home: p.homeAddr ? { name: p.homeName || '집', address: p.homeAddr, geo: Array.isArray(p.homeGeo) ? p.homeGeo : null } : null,
@@ -32,12 +33,32 @@ const DayPlanUI = {
       <div class="modal-foot"><button type="button" class="btn" data-close>취소</button><button type="button" class="btn primary" data-dpsave disabled>일정 등록</button></div>`);
     this.m.firstElementChild.classList.add('dp-modal');
     this.bind();
+    if (pre && pre.stops && pre.stops.length) this.prefill(pre);
     this.paint();
+  },
+
+  /** 세리가 알아들은 말로 채우기: 고객은 고객 카드 주소로, 장소는 검색 첫 결과로 (바꾸기 가능) */
+  prefill(pre) {
+    const s = this.st;
+    let assumed = 0;
+    s.stops = pre.stops.slice(0, this.MAX).map(x => {
+      if (!x.fixed && !x.stay) assumed++;
+      return { place: null, fixed: x.fixed || '', stay: x.stay || (x.fixed ? null : 60), q: x.q, custId: x.custId };
+    });
+    this._note = assumed ? `머무는 시간을 말씀 안 하신 ${assumed}곳은 1시간으로 넣었어요` : '';
+    s.stops.forEach(async (x, i) => {
+      const c = x.custId && typeof Sales !== 'undefined' ? Sales.customer(x.custId) : null;
+      if (c) return this.pick(i, { kind: 'cust', custId: c.id, name: c.name, label: c.name + (c.org ? ' · ' + c.org : ''), address: c.address || '', geo: c.address ? DayRoute.cached(c.address) : null });
+      const list = (await this.search(x.q)).filter(h => h.kind === 'place');
+      if (list[0] && !s.stops[i].place) { this.pick(i, { ...list[0], guessed: x.q }); return; }
+      const inp = this.m.querySelector(`[data-dpq="${i}"]`);   // 못 찾으면 검색칸에 말한 글자를 넣고 결과를 보여 줌
+      if (inp) { inp.value = x.q; this.find(i); }
+    });
   },
 
   /* ── 그리기 ── */
   slot(place, key) {
-    if (place) return `<div class="dp-pick on"><span class="dp-pn"><b>${U.esc(place.label || place.name)}</b>${place.address && place.address !== (place.label || place.name) ? `<small>${U.esc(place.address)}</small>` : ''}${place.geo ? '' : '<small>위치 찾는 중…</small>'}</span><button type="button" class="dp-chg" data-dpclear="${key}">바꾸기</button></div>`;
+    if (place) return `<div class="dp-pick on"><span class="dp-pn"><b>${U.esc(place.label || place.name)}</b>${place.address && place.address !== (place.label || place.name) ? `<small>${U.esc(place.address)}</small>` : ''}${place.geo ? '' : '<small>위치 찾는 중…</small>'}${place.guessed ? `<small class="dp-guess">'${U.esc(place.guessed)}' 검색 첫 결과예요 · 맞는지 확인해 주세요</small>` : ''}</span><button type="button" class="dp-chg" data-dpclear="${key}">바꾸기</button></div>`;
     return `<div class="dp-pick"><div class="dp-q"><input type="search" data-dpq="${key}" placeholder="${key === 'home' ? '집 주소 검색 (예: 수원시 팔달구 …)' : '고객 이름 · 장소 · 주소 검색'}" autocomplete="off"><button type="button" class="dp-find" data-dpfind="${key}">검색</button></div><div class="dp-res" data-dpres="${key}"></div></div>`;
   },
   paint() {
@@ -50,6 +71,7 @@ const DayPlanUI = {
         <div class="dp-mv"><button type="button" data-dpup="${i}" ${i === 0 ? 'disabled' : ''} aria-label="위로">▲ 위로</button><button type="button" data-dpdown="${i}" ${i === s.stops.length - 1 ? 'disabled' : ''} aria-label="아래로">▼ 아래로</button>${s.stops.length > 1 ? `<button type="button" data-dpdel="${i}">빼기</button>` : ''}</div>
         <p class="dp-err" data-dperr="${i}"></p></li>`).join('');
     m.querySelector('[data-dpadd]').hidden = s.stops.length >= this.MAX;
+    if (this._note && !m.querySelector('.dp-voice')) m.querySelector('.dp-stops').insertAdjacentHTML('beforebegin', `<p class="dp-voice">${U.esc(this._note)}</p>`);
     this.calc();
   },
 
