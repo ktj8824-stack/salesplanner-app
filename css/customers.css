@@ -386,3 +386,12 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .pk-call p { margin: 6px 0; font-size: 14px; }
 .pk-call[open] .pk-short { display: none; }
 .sp-modal .sp-btn:disabled { opacity: .4; cursor: not-allowed; }
+/* 방문 일정: 빈 시간 추천 · 이동 시간 자동 (2026-12-14) */
+.sp-slots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 10px; font-size: 12.5px; color: var(--slate); }
+.sp-slots:empty { display: none; }
+.sp-slots button { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sp-slots button.on { background: var(--navy, #1B2B44); border-color: var(--navy, #1B2B44); color: #fff; }
+.sp-slots b { flex-basis: 100%; color: #B45309; font-size: 13px; }
+.sp-auto { font-style: normal; font-size: 11.5px; color: #2F6B3B; background: #E8F3EA; border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
+.sp-travel { margin: -4px 0 10px; font-size: 13px; color: var(--slate); }
+.sp-travel:empty { display: none; }

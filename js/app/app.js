@@ -161,10 +161,25 @@ const App = {
   /** 이 일정의 고객 (고객 카드에서 잡은 일정 · 예시 일정) */
   custOf(s) { const id = s && s.briefing && s.briefing.customerId; return id && typeof Sales !== 'undefined' ? Sales.customer(id) : null; },
   /** 2026-12-05 실사용 점검: 늦을 때 기다리는 사람은 고객 → 고객에게 보낼 문자를 바로 열어요 (팀 소속이면 팀장에게도 알림) */
+  /** 되돌릴 수 있게 몇 초 기다렸다가 실행 (2026-12-14 점검: '늦어요'를 잘못 눌러도 팀장에게 바로 가던 것)
+      → true: 실행됨, false: 되돌림 */
+  undoable(msg, sec, fn) {
+    document.getElementById('undo-bar')?.remove();
+    const bar = document.createElement('div');
+    bar.id = 'undo-bar'; bar.setAttribute('role', 'status');
+    bar.innerHTML = `<span>${U.esc(msg)} <b>${sec}</b>초</span><button type="button">되돌리기</button>`;
+    document.body.appendChild(bar);
+    return new Promise(res => {
+      let left = sec;
+      const tick = setInterval(() => { left--; const b = bar.querySelector('b'); if (b) b.textContent = left; if (left <= 0) done(true); }, 1000);
+      const done = go => { clearInterval(tick); bar.remove(); if (go) Promise.resolve(fn()).then(() => res(true), e => { U.toast('보내지 못했어요: ' + (e.message || e)); res(false); }); else { U.toast('보내지 않았어요'); res(false); } };
+      bar.querySelector('button').addEventListener('click', () => done(false));
+    });
+  },
   async lateTell(s, min, extra) {
     const c = this.custOf(s), me = (this.profile().name || '').trim();
     const team = !this.solo();
-    if (team) await Store.send(extra || `'${s.title}' ${min}분 정도 늦을 것 같아요.`, { ref: s.id });
+    if (team && !(await this.undoable(`팀장에게 '${min}분 늦어요'를 보내요`, 5, () => Store.send(extra || `'${s.title}' ${min}분 정도 늦을 것 같아요.`, { ref: s.id })))) return;
     if (c && c.phone && typeof MsgDraft !== 'undefined') {
       const text = `${String(c.name).replace(/\s*님$/, '')}님, ${me ? me + '입니다. ' : ''}죄송해요, 길이 막혀서 ${s.start} 약속에 ${min}분 정도 늦을 것 같아요. 조금만 기다려 주세요.`;
       U.toast(team ? '팀장에게 알렸어요 · 고객 문자 창을 열게요' : '고객 문자 창을 열게요');
@@ -334,7 +349,7 @@ const App = {
     const top = `<div class="hero-top"><div class="hello"><small>${this.longDate(U.today())}</small><b>${U.esc(p.name || '영업')}님, ${this.greet()}</b></div>
       <button class="hero-bell" data-bell aria-label="공지사항${fresh ? ` (새 공지 ${fresh}개)` : ''}">${Icon.svg('bell', 20)}${fresh ? '<i></i>' : ''}</button></div>`;
     const n = this.next();
-    if (!n) return `<header class="hero">${top}<div class="next-card rest"><b>남은 일정이 없어요</b><span>고객 카드에서 방문 일정을 잡으면 출발 시간을 거꾸로 계산해 여기에 보여요.</span></div></header>`;
+    if (!n) return `<header class="hero">${top}<div class="next-card rest"><b>남은 일정이 없어요</b><span>고객 카드에서 방문 일정을 잡으면 출발 시간을 거꾸로 계산해 여기에 보여요.</span>${typeof DayPlanUI !== 'undefined' ? `<button class="na light rest-plan" data-dayplan="${U.addDays(U.today(), new Date().getHours() >= 15 ? 1 : 0)}">${Icon.svg('route', 16)} ${new Date().getHours() >= 15 ? '내일' : '오늘'} 일정 한 번에 짜기</button>` : ''}</div></header>`;
     const { s, p: pl } = n;
     const priv = s.visibility === 'private';
     const steps = this.steps(s, pl);
@@ -410,8 +425,11 @@ const App = {
       const item = this.openId === s.id ? this.card(s, p, isNext) : past ? this.rowPast(s) : this.row(s, isNext);
       return `${gap}<span class="tl-t ${past ? 'past' : ''} ${isNext ? 'next' : ''}">${s.start}</span>${item}`;
     }).join('');
-    return head + (rows ? `<div class="tl">${rows}</div>` : '<div class="empty-day">이 날은 일정이 없어요.</div>') +
-      `${typeof DayPlanUI !== 'undefined' ? `<button class="add-day" data-dayplan>${Icon.svg('route', 17)} 하루 일정 한 번에 짜기<small>갈 곳만 순서대로 넣으면 출발 · 도착 시각 자동 계산</small></button>` : ''}<button class="add-private" data-addprivate>${Icon.svg('plus', 16)} 개인 일정 추가</button>`;
+    // 2026-12-14 점검: 버튼이 일정 목록 맨 아래라 일정이 많으면 안 보였음 → 목록 바로 위로
+    const planBtn = typeof DayPlanUI !== 'undefined' && this.day >= U.today()
+      ? `<button class="add-day${rows ? ' slim' : ''}" data-dayplan>${Icon.svg('route', 17)} ${rows ? '이 날 갈 곳 더 넣어 한 번에 짜기' : '하루 일정 한 번에 짜기'}<small>${rows ? '이미 있는 일정은 피해서 출발 · 도착 시각 계산' : '갈 곳만 순서대로 넣으면 출발 · 도착 시각 자동 계산'}</small></button>` : '';
+    return head + planBtn + (rows ? `<div class="tl">${rows}</div>` : '<div class="empty-day">이 날은 일정이 없어요.</div>') +
+      `<button class="add-private" data-addprivate>${Icon.svg('plus', 16)} 개인 일정 추가</button>`;
   },
 
   /** 겹침: 두 일정 사이에 빨간 줄 하나 + 조정 요청 */
@@ -858,7 +876,7 @@ const App = {
       <div class="v-head"><span class="v-ava"></span><span class="v-state"><i></i><span id="vState">${SR ? '듣고 있어요' : '적어 주시면 일정을 바꿔 드려요'}</span></span>
         <span class="v-head-r">${window.Buddy ? `<button class="v-snd" data-snd aria-label="목소리 켜고 끄기"></button>` : ''}<button class="v-close" data-close aria-label="닫기">${Icon.svg('x', 20)}</button></span></div>
       ${window.Buddy ? '<div class="v-stage"></div>' : ''}
-      <div class="v-log" id="aiLog"><p class="v-bot">세리예요. 무엇을 도와드릴까요? 바꾸기 전에 꼭 한 번 여쭤볼게요.${Store.mode === 'demo' ? '<br><small>데모라 정해진 말투만 알아들어요</small>' : ''}</p></div>
+      <div class="v-log" id="aiLog"><p class="v-bot">세리예요. 무엇을 도와드릴까요?${Store.mode === 'demo' ? '<br><small>데모라 정해진 말투만 알아들어요</small>' : ''}</p></div>
       <div class="v-bottom">
         <div class="v-ex" id="aiEx"></div>
         <form id="aiForm" class="v-type" ${SR ? 'hidden' : ''}><input name="q" placeholder="예: 남궁진 통화했고 다음 주 화요일 다시 연락" autocomplete="off" aria-label="AI 비서에게 적기"><button aria-label="보내기">${Icon.svg('send', 18)}</button></form>
@@ -1091,7 +1109,7 @@ const App = {
       U.toast('팀장에게 조정을 요청했어요');
     }));
     on('[data-addprivate]', () => this.addPrivate());
-    on('[data-dayplan]', () => DayPlanUI.open(this.day));
+    on('[data-dayplan]', el => DayPlanUI.open(el.dataset.dayplan || this.day));
     on('[data-visitnote]', el => { if (typeof Sales !== 'undefined') Sales._kit.noteSheet(el.dataset.visitnote, 0, { visit: true }); });
     on('[data-gotab]', b => this.go(b.dataset.gotab));
     on('[data-report]', () => this.openReport());

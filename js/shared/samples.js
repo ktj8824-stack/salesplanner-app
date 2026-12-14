@@ -299,9 +299,11 @@ const Samples = (() => {
     const word = (t.words && t.words.visit) || '방문';
     const h = now.getHours() + now.getMinutes() / 60;
     const slot = v => `${String(Math.floor(v)).padStart(2, '0')}:${v % 1 ? '30' : '00'}`;
-    const pick = type === 'route' ? [0, 2, 3, 6] : type === 'b2b' ? [2, 3, 9, 1] : [1, 3, 7, 10];
+    // 2026-12-14 점검: 수원 → 시청을 1시간 사이로 넣어 체험 첫 화면부터 빨간 '시간 부족'이 2개 → 가까운 고객끼리 (이동 30분 안)
+    const pick = type === 'route' ? [0, 1, 2, 3] : type === 'b2b' ? [2, 3, 9, 1] : [1, 3, 8, 9];
     // 2026-12-05 실사용 점검: 아침에 열면 앞 2건이 둘 다 07:00 으로 겹쳤어요 → 10:00 부터 (아침 팀 회의 · 이동 뒤), 앞 약속과 2시간씩 (상담 1시간 + 이동 · 여유)
-    const gap = type === 'route' ? 1 : 2;
+    // 순회형은 30분 머묾 + 이동 · 주차 · 여유 30분 이상 → 1시간 반씩
+    const gap = type === 'route' ? 1.5 : 2;
     let prev = -Infinity;
     const times = [h - 3.5, h - 1.5, h + 1, h + 2.5].map(x => { const v = Math.max(10, Math.round(x * 2) / 2, prev + gap); prev = v; return v; });
     for (let i = times.length - 1, cap = 21; i >= 0; i--) { times[i] = Math.min(times[i], cap); cap = times[i] - gap; }   // 밤늦게 열어도 21시 안에서 거꾸로 맞춤

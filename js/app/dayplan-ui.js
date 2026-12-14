@@ -11,9 +11,9 @@ const DayPlanUI = {
   open(date, pre) {
     const p = App.profile();
     const td = U.today();
-    this._note = '';
+    this._note = ''; this._firstSet = false;
     this.st = {
-      date: date && date >= td ? date : td, mode: 'car', firstStart: '10:00',
+      date: date && date >= td ? date : td, mode: 'car', firstStart: this.firstDefault(date && date >= td ? date : td),
       home: p.homeAddr ? { name: p.homeName || '집', address: p.homeAddr, geo: Array.isArray(p.homeGeo) ? p.homeGeo : null } : null,
       homeChanged: false,
       stops: [{ place: null, fixed: '', stay: 60 }, { place: null, fixed: '', stay: 60 }],
@@ -27,14 +27,22 @@ const DayPlanUI = {
         <div class="dp-home"><span class="dp-lab">${Icon.svg('home', 15)} 출발지 (집)</span><div class="dp-slot" data-slot="home"></div></div>
         <ol class="dp-stops"></ol>
         <button type="button" class="dp-add" data-dpadd>${Icon.svg('plus', 15)} 갈 곳 추가</button>
-        <label class="dp-first" hidden>약속 시간이 하나도 없어요 · 첫 장소 도착<input type="time" name="dpfirst" value="10:00"></label>
+        <label class="dp-first" hidden>약속 시간이 하나도 없어요 · 첫 장소 도착<input type="time" name="dpfirst" value="${this.st.firstStart}"></label>
         <div class="dp-result" aria-live="polite"></div>
       </div>
       <div class="modal-foot"><button type="button" class="btn" data-close>취소</button><button type="button" class="btn primary" data-dpsave disabled>일정 등록</button></div>`);
     this.m.firstElementChild.classList.add('dp-modal');
     this.bind();
+    this.loadBusy();
     if (pre && pre.stops && pre.stops.length) this.prefill(pre);
     this.paint();
+  },
+
+  /** 약속 시간이 없을 때 첫 장소 도착: 보통 10시, 오늘이면 지금부터 1시간 뒤 (30분 단위) */
+  firstDefault(date) {
+    if (date !== U.today()) return '10:00';
+    const n = new Date(), m = Math.ceil((n.getHours() * 60 + n.getMinutes() + 60) / 30) * 30;
+    return m <= 600 ? '10:00' : m >= 22 * 60 ? '10:00' : DayPlan.hm(m);
   },
 
   /** 세리가 알아들은 말로 채우기: 고객은 고객 카드 주소로, 장소는 검색 첫 결과로 (바꾸기 가능) */
@@ -65,7 +73,7 @@ const DayPlanUI = {
     const s = this.st, m = this.m;
     m.querySelector('[data-slot=home]').innerHTML = this.slot(s.home, 'home') + (s.home ? '' : '<small class="dp-hint">집 주소가 없으면 첫 이동은 30분으로 어림해요</small>');
     m.querySelector('.dp-stops').innerHTML = s.stops.map((x, i) => `<li class="dp-stop" data-i="${i}">
-        <div class="dp-sh"><span class="dp-n">${i + 1}</span><div class="dp-slot">${this.slot(x.place, i)}</div></div>
+        <div class="dp-sh"><span class="dp-n">${i + 1}</span><div class="dp-slot">${this.slot(x.place, i)}${x.place && x.place.kind !== 'cust' ? `<input class="dp-title" data-dptitle="${i}" maxlength="40" value="${U.esc(x.title || '')}" placeholder="일정 이름 (안 쓰면 장소 이름)">` : ''}</div></div>
         <div class="dp-tm"><label><span>약속 시간 <em>(선택)</em></span><input type="time" data-dpfixed="${i}" value="${U.esc(x.fixed)}"></label>
           <label><span>머무는 시간</span><select data-dpstay="${i}"><option value="">모름</option>${this.STAYS.map(v => `<option value="${v}" ${Number(x.stay) === v ? 'selected' : ''}>${U.durLabel(v)}</option>`).join('')}</select></label></div>
         <div class="dp-mv"><button type="button" data-dpup="${i}" ${i === 0 ? 'disabled' : ''} aria-label="위로">▲ 위로</button><button type="button" data-dpdown="${i}" ${i === s.stops.length - 1 ? 'disabled' : ''} aria-label="아래로">▼ 아래로</button>${s.stops.length > 1 ? `<button type="button" data-dpdel="${i}">빼기</button>` : ''}</div>
@@ -122,10 +130,23 @@ const DayPlanUI = {
     } else DayRoute.remember(place.address || place.name, place.geo);
   },
 
+  /** 그날 이미 있는 일정 (계산할 때 피함 · 장소가 있으면 거기서 다음 곳까지 길찾기) */
+  busy() {
+    return Store.byDate(this.st.date).filter(x => x.status !== 'cancelled' && x.start)
+      .map(x => { const q = (App.placeOf && App.placeOf(x)) || x.location || ''; return { id: x.id, title: x.title, start: x.start, end: x.end || x.start, q, geo: q ? DayRoute.cached(q) : null }; });
+  },
+  async loadBusy() {
+    const qs = this.busy().filter(b => b.q && !b.geo).map(b => b.q);
+    if (!qs.length) return;
+    await Promise.all(qs.slice(0, 6).map(q => DayRoute.geocode(q).catch(() => null)));
+    this.calc();
+  },
+
   /* ── 계산 ── */
   stopsIn() { return this.st.stops.map(x => ({ fixed: x.fixed, stay: x.stay ? Number(x.stay) : null })); },
-  async leg(i, departMin) {
-    const s = this.st, a = i === 0 ? s.home : s.stops[i - 1].place, b = s.stops[i].place;
+  async leg(i, departMin, row) {
+    const s = this.st, b = s.stops[i].place;
+    const a = row && row.after && row.after.geo ? { geo: row.after.geo } : i === 0 ? s.home : s.stops[i - 1].place;   // 사이에 기존 일정이 있으면 거기서 출발
     if (!a || !b || !a.geo || !b.geo) return null;
     const d = DayRoute.km(a.geo, b.geo);
     if (d < 0.3) return { min: 3, km: Math.round(d * 10) / 10, src: 'est' };
@@ -149,11 +170,11 @@ const DayPlanUI = {
     const s = this.st, m = this.m; if (!m || !m.isConnected) return;
     const stops = this.stopsIn(), anyFixed = stops.some(x => DayPlan.toMin(x.fixed) != null);
     m.querySelector('.dp-first').hidden = anyFixed;
-    const opts = { mode: s.mode, category: 'external', prepMin: App.profile().prepMin || 60, firstStart: s.firstStart, guess: this.guess() };
+    const opts = { mode: s.mode, category: 'external', prepMin: App.profile().prepMin || 60, firstStart: s.firstStart, guess: this.guess(), busy: this.busy() };
     const seq = (this._cseq = (this._cseq || 0) + 1);
     const box = m.querySelector('.dp-result');
     box.classList.add('busy');
-    const r = await DayPlan.build(stops, (i, d) => this.leg(i, d), opts);
+    const r = await DayPlan.build(stops, (i, d, row) => this.leg(i, d, row), opts);
     if (seq !== this._cseq || !m.isConnected) return;
     box.classList.remove('busy');
     s.result = r;
@@ -171,26 +192,37 @@ const DayPlanUI = {
   },
   resultHtml(r) {
     const s = this.st, H = DayPlan.hm, g = r.margins;
-    const ex = Store.byDate(s.date).filter(x => x.status !== 'cancelled');
-    const name = i => U.esc((s.stops[i].place && (s.stops[i].place.label || s.stops[i].place.name)) || `${i + 1}번 장소`);
+    const name = i => U.esc(this.titleOf(i) || `${i + 1}번 장소`);
     const move = i => { const l = r.legs[i], row = r.rows[i]; return `<li class="dp-mvl">${Icon.svg('car', 14)} 이동 <b>${U.durLabel(row.travel)}</b>${l && l.km ? ` · ${l.km}km` : ''} ${this.srcChip(l)}</li>`; };
-    let html = `<h4>이렇게 움직이면 돼요</h4>${ex.length ? `<p class="dp-note warn" style="margin:0 0 6px">이 날 이미 있는 일정 ${ex.length}개: ${ex.slice(0, 3).map(x => `${x.start} ${U.esc(x.title)}`).join(' · ')}${ex.length > 3 ? ' …' : ''} — 등록하면 일정표에서 앞뒤 이동을 다시 계산해요</p>` : ''}<ol class="dp-tl">`;
-    html += `<li class="dp-ev"><span class="t">${H(r.wake)}</span><span>기상 <small>준비 ${U.durLabel(App.profile().prepMin || 60)}</small></span></li>`;
-    html += `<li class="dp-ev go"><span class="t">${H(r.leaveHome)}</span><span>${s.home ? '집에서 출발' : '출발 <small>집 주소를 넣으면 정확해져요</small>'}</span></li>`;
+    const shown = new Set();
+    const exLi = b => { shown.add(b.j); return `<li class="dp-ex"><span class="t">${b.start}</span><div><b>${U.esc(b.title)}</b> <small>${b.start}–${b.end} · 이미 있는 일정</small></div></li>`; };
+    const exBefore = t => r.busy.filter(b => !shown.has(b.j) && b.s < t).map(exLi).join('');
+    let html = `<h4>이렇게 움직이면 돼요</h4>${r.busy.length ? `<p class="dp-note" style="margin:0 0 6px">이 날 이미 있는 일정 ${r.busy.length}개를 피해서 계산했어요 (회색)</p>` : ''}<ol class="dp-tl">`;
+    if (!r.first) {
+      html += `<li class="dp-ev"><span class="t">${H(r.wake)}</span><span>기상 <small>준비 ${U.durLabel(App.profile().prepMin || 60)}</small></span></li>`;
+      if (!r.rows[0].after) html += `<li class="dp-ev go"><span class="t">${H(r.leaveHome)}</span><span>${s.home ? '집에서 출발' : '출발 <small>집 주소를 넣으면 정확해져요</small>'}</span></li>`;
+    }
     r.rows.forEach((row, i) => {
-      if (i > 0) {
-        if (row.late) html += `<li class="dp-warn">이동 시간이 <b>${U.durLabel(row.late)}</b> 모자라요 — ${i + 1}번 약속을 ${H(row.start + row.late)} 뒤로 옮기거나 ${i}번 머무는 시간을 줄여 주세요</li>`;
-        else html += `<li class="dp-ev go"><span class="t">${H(row.leave)}</span><span>${name(i - 1)}에서 출발${row.slack >= 10 ? ` <small>끝나고 ${U.durLabel(row.slack)} 여유</small>` : ''}</span></li>`;
-      }
+      html += exBefore(row.after ? row.after.s + 1 : row.leave);
+      const from = row.after ? U.esc(row.after.title) : i > 0 ? name(i - 1) : '';
+      if (row.late) html += `<li class="dp-warn">이동 시간이 <b>${U.durLabel(row.late)}</b> 모자라요 — ${i + 1}번 약속을 ${H(row.start + row.late)} 뒤로 옮기거나 ${row.after ? `'${from}' 일정을` : `${i}번 머무는 시간을`} 줄여 주세요</li>`;
+      else if (from) html += `<li class="dp-ev go"><span class="t">${H(row.leave)}</span><span>${from}에서 출발${row.slack >= 10 ? ` <small>끝나고 ${U.durLabel(row.slack)} 여유</small>` : ''}</span></li>`;
       html += move(i);
-      const clash = ex.filter(x => DayPlan.toMin(x.start) < row.end && DayPlan.toMin(x.end || x.start) > row.start - g.early);
       html += `<li class="dp-stopl"><span class="t">${H(row.start)}</span><div><b>${i + 1}. ${name(i)}</b> <small>${H(row.start)}–${H(row.end)} · ${U.durLabel(row.stay)}${row.assumed ? '으로 잡음' : ''}${row.fixed ? ' · 약속' : ''}</small>
-        ${clash.length ? `<small class="dp-clash">이미 있는 일정과 겹쳐요: ${clash.map(x => `${U.esc(x.title)} ${x.start}`).join(', ')}</small>` : ''}</div></li>`;
+        ${row.clash ? `<small class="dp-clash">이미 있는 일정과 겹쳐요: ${row.clash.map(x => `${U.esc(x.title)} ${x.start}`).join(', ')}</small>` : ''}
+        ${row.tight ? `<small class="dp-clash">끝나고 '${U.esc(row.tight.title)}'(${row.tight.start})까지 이동 시간이 빠듯해요</small>` : ''}</div></li>`;
     });
-    html += `<li class="dp-ev end"><span class="t">${H(r.rows[r.rows.length - 1].end)}</span><span>마지막 일정 끝</span></li></ol>`;
+    html += exBefore(r.rows[r.rows.length - 1].end + 1);
+    html += `<li class="dp-ev end"><span class="t">${H(r.rows[r.rows.length - 1].end)}</span><span>마지막으로 넣은 곳 끝</span></li>`;
+    html += r.busy.filter(b => !shown.has(b.j)).map(exLi).join('') + '</ol>';
     if (r.warns.some(w => w.kind === 'early')) html += `<p class="dp-note warn">기상이 ${H(r.wake)}로 너무 일러요. 첫 약속을 늦추거나 장소를 빼 보세요</p>`;
     html += `<p class="dp-note">도착은 시작 ${g.early}분 전, ${s.mode === 'car' ? '주차' : '택시 호출'} ${g.extra}분 · 길 막힘 여유 ${g.buffer}분을 넣어 계산했어요</p>`;
     return html;
+  },
+  /** 일정 이름: 직접 쓴 이름 → 고객 이름 → 장소 이름 */
+  titleOf(i) {
+    const x = this.st.stops[i]; if (!x || !x.place) return '';
+    return (x.title || '').trim() || x.place.label || x.place.name || '';
   },
 
   /* ── 등록 ── */
@@ -206,9 +238,9 @@ const DayPlanUI = {
       const loc = (x.place.address || x.place.name || '').slice(0, 80);
       if (x.place.geo) DayRoute.remember(loc, x.place.geo);
       return {
-        title: c ? `${c.name} ${visit}` : (x.place.name || `장소 ${i + 1}`).slice(0, 60), category: 'external', date: s.date,
+        title: ((x.title || '').trim() || (c ? `${c.name} ${visit}` : x.place.name || `장소 ${i + 1}`)).slice(0, 60), category: 'external', date: s.date,
         start: DayPlan.hm(row.start), end: DayPlan.hm(row.end), location: loc,
-        origin: i === 0 ? (s.home ? '집' : '') : (s.stops[i - 1].place.label || s.stops[i - 1].place.name || '').slice(0, 60),
+        origin: (row.after ? row.after.title : i === 0 ? (s.home ? '집' : '') : this.titleOf(i - 1)).slice(0, 60),
         mode: s.mode, travelMin: row.travel, bufferMin: 10, visibility: 'normal', status: 'scheduled', ackAt: now,
         briefing: c ? { customerId: c.id, who: c.name, purpose: '하루 일정 짜기' } : { purpose: '하루 일정 짜기' },
       };
@@ -241,11 +273,17 @@ const DayPlanUI = {
     m.addEventListener('input', e => {
       const el = e.target, d = el.dataset;
       if (d.dpq != null) { clearTimeout(this._qt); this._qt = setTimeout(() => this.find(keyOf(d.dpq)), 450); return; }
+      if (d.dptitle != null) { s.stops[Number(d.dptitle)].title = el.value; return; }   // 다시 그리지 않음 (입력 중 커서 유지)
       if (d.dpfixed != null) { s.stops[Number(d.dpfixed)].fixed = el.value; return this.calc(); }
       if (d.dpstay != null) { s.stops[Number(d.dpstay)].stay = el.value ? Number(el.value) : null; return this.calc(); }
-      if (el.name === 'dpdate') { s.date = el.value || U.today(); return this.calc(); }
+      if (el.name === 'dpdate') {
+        s.date = el.value || U.today();
+        const f = m.querySelector('[name=dpfirst]');
+        if (f && !this._firstSet) { s.firstStart = this.firstDefault(s.date); f.value = s.firstStart; }   // 직접 고친 적 없으면 날짜에 맞춰
+        this.loadBusy(); return this.calc();
+      }
       if (el.name === 'dpmode') { s.mode = el.value; return this.calc(); }
-      if (el.name === 'dpfirst') { s.firstStart = el.value || '10:00'; return this.calc(); }
+      if (el.name === 'dpfirst') { this._firstSet = true; s.firstStart = el.value || '10:00'; return this.calc(); }
     });
     m.addEventListener('change', e => { if (e.target.matches('select,input[type=time],input[type=date]')) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
     m.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.dpq != null) { e.preventDefault(); this.find(keyOf(e.target.dataset.dpq)); } });
