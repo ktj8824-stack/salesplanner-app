@@ -992,7 +992,7 @@ const Sales = (() => {
         <textarea class="sp-msgbox" rows="9">${esc(texts[i])}</textarea>
         <p class="sp-muted small">고쳐서 보내도 돼요. 금액 · 조건 같은 숫자는 직접 확인해 넣어 주세요.</p>
         <div class="sp-actions sp-sendbtns">
-          <a class="sp-btn sp-dark" data-ch="sms" href="#">문자로 보내기</a>
+          <a class="sp-btn sp-dark" data-ch="sms" href="#">문자 보내기</a>
           <button type="button" class="sp-btn sp-gold" data-ch="kakao">카톡 · 복사</button>
           <button type="button" class="sp-btn" data-skip>건너뛰기</button>
         </div>
@@ -1063,11 +1063,12 @@ const Sales = (() => {
   function importPreview(r) {
     const t = tpl(), LAB = { name: '이름', phone: '전화', org: '회사', title: '직함', address: '주소', email: '이메일', memo: '메모', stage: '단계', birthday: '생일' };
     const ok = r.items.filter(x => !x.problem && !x.dup), dup = r.items.filter(x => x.dup).length, bad = r.items.filter(x => x.problem).length;
+    const bd = r.items.some(x => x.birthday);   // 2026-12-15 점검: 생일이 하나도 없으면 칸을 빼서 주소가 네 줄로 꺾이지 않게
     const m = modal(`<h2>${r.items.length}줄을 읽었어요</h2>
       <p class="sp-muted">맞춘 칸: ${Object.keys(r.map).map(k => `<b>${LAB[k]}</b>`).join(' · ')}${r.hasHead ? '' : ' (제목이 없어 내용으로 짐작했어요)'}</p>
       <div class="sp-impsum"><span class="ok">등록 ${ok.length}명</span>${dup ? `<span>같은 번호 ${dup}명 건너뜀</span>` : ''}${bad ? `<span class="bad">확인 필요 ${bad}줄 건너뜀</span>` : ''}${r.cut ? `<span class="bad">${ImportParse.MAX}명 넘는 ${r.total - ImportParse.MAX}줄은 다음에</span>` : ''}</div>
-      <div class="sp-imptable"><table><thead><tr><th>이름</th><th>전화</th><th>회사 · 주소</th><th>생일</th><th>단계</th></tr></thead><tbody>
-      ${r.items.slice(0, 30).map(x => `<tr class="${x.problem ? 'bad' : x.dup ? 'dup' : ''}"><td>${esc(x.name || '—')}</td><td>${esc(x.phone || '—')}</td><td>${esc([x.org, x.address].filter(Boolean).join(' · ') || '—')}</td><td>${esc(x.birthday || '—')}</td><td>${esc(x.problem || (x.dup ? '이미 있음' : x.stage || t.stages[0]))}</td></tr>`).join('')}
+      <div class="sp-imptable"><table><thead><tr><th>이름</th><th>전화</th><th>회사 · 주소</th>${bd ? '<th>생일</th>' : ''}<th>단계</th></tr></thead><tbody>
+      ${r.items.slice(0, 30).map(x => `<tr class="${x.problem ? 'bad' : x.dup ? 'dup' : ''}"><td>${esc(x.name || '—')}</td><td>${esc(x.phone || '—')}</td><td>${esc([x.org, x.address].filter(Boolean).join(' · ') || '—')}</td>${bd ? `<td>${esc(x.birthday || '—')}</td>` : ''}<td>${esc(x.problem || (x.dup ? '이미 있음' : x.stage || t.stages[0]))}</td></tr>`).join('')}
       </tbody></table>${r.items.length > 30 ? `<p class="sp-muted small">… 외 ${r.items.length - 30}줄</p>` : ''}</div>
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-save ${ok.length ? '' : 'disabled'}>${ok.length}명 등록</button></div>`);
     m.querySelector('[data-save]').onclick = e => {
