@@ -52,7 +52,7 @@
     lines.push(`${callName(o.name, o.honor)}, 안녕하세요. ${o.rep && o.rep.name ? o.rep.name + '입니다.' : ''}`.trim());
     lines.push(reasonLine(o.reason, o));
     if (o.lastNote && o.purpose !== 'ad' && (!o.reason || o.reason.kind !== 'birthday')) lines.push(`지난번에 말씀하신 '${clip(o.lastNote, 28)}' 부분도 계속 신경 쓰고 있어요.`);
-    if (o.request) lines.push(clip(o.request, 120));
+    if (o.request) { const q = clip(o.request, 120).trim(); lines.push(/[.!?~。…)]$|[ㄱ-ㅎㅏ-ㅣ]$/.test(q) ? q : q + '.'); }   // 덧붙인 말 끝에 마침표 (앞뒤 문장과 맞게)
     lines.push(o.reason && o.reason.kind === 'birthday' ? '늘 감사드려요.' : '편하실 때 답장 주시면 맞춰서 연락드릴게요.');
     const body = lines.join('\n');
     return o.purpose === 'ad' ? adWrap(body, o.rep) : body;
