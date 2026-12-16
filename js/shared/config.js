@@ -21,6 +21,9 @@
     PAY_URL: APP + 'payment.html',   // 아이폰 앱에서는 사파리로 이 결제 화면을 열어요
     LOGIN_DOMAIN: 'salesplanner.invalid', // 발급 아이디 kim → kim@salesplanner.invalid (스스로 가입 · 카카오/구글 없음)
     APP_URL: isDev ? './index.html' : APP,
+    // 본사 웹 서류함 · 구글 드라이브 직접 연결 — 구글 클라우드 'OAuth 클라이언트 ID(웹)'를 만들어 여기에 (공개해도 되는 값 · 비밀번호 아님)
+    // 비어 있으면 드라이브 직접 연결 버튼 대신 'G: 드라이브 폴더를 컴퓨터 폴더로 연결' 안내가 보여요
+    GOOGLE_CLIENT_ID: '',
     SECRETARY_URL: isDev ? DEV_SECRETARY : WEB,
     DRIVER_URL: isDev ? DEV_DRIVER : APP + 'driver.html',   // 배차 문자에 넣는 기사님 화면 주소
     // 기능 스위치 — 서버가 아직 안 올라간 기능은 꺼 두어 화면에 안 보이게 (스토어 심사: 안 되는 버튼이 없어야 함)
