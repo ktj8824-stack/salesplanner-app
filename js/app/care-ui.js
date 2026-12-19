@@ -226,8 +226,9 @@ const CareUI = (() => {
     if (ty === 'b2b') parts.push(b2bSecs(t, c));
     if (window.PackUI) parts.push(PackUI.cardSecs(c));   // 업종 서랍
     const recent = all.slice().sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6);
-    parts.push(`<section class="sp-sec"><h3>지나온 기록 <span class="sp-muted">입력은 거의 자동</span></h3>
-      ${recent.length ? recent.map(a => `<div class="sp-act"><b>${esc(md(a.date))}</b><span>${esc(K().actText(a))}</span><em class="${a.by}">${a.by === 'auto' ? '자동' : '직접'}</em></div>`).join('') : '<p class="sp-muted">아직 기록이 없어요</p>'}
+    // 기록이 하나도 없으면 칸을 통째로 숨김 — 빈 칸이 자리만 차지 (2026-12-19 점검)
+    if (recent.length) parts.push(`<section class="sp-sec"><h3>지나온 기록 <span class="sp-muted">입력은 거의 자동</span></h3>
+      ${recent.map(a => `<div class="sp-act"><b>${esc(md(a.date))}</b><span>${esc(K().actText(a))}</span><em class="${a.by}">${a.by === 'auto' ? '자동' : '직접'}</em></div>`).join('')}
       ${all.length > 6 ? `<p class="sp-muted small">전체 ${all.length}건</p>` : ''}
     </section>`);
     // 팀 소속: 누가 보는 고객인지 (회사 고객은 팀장도 봄 · 개인 고객은 나만)
