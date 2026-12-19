@@ -55,7 +55,29 @@
     chuseok: { label: '추석 인사', body: () => ['한가위를 앞두고 인사드려요.', '가족분들과 풍성하고 편안한 추석 보내세요.'], end: '늘 감사드려요.' },
   };
   /** 지금 철에 맞는 인사 (12 · 1월 연말 · 새해, 2월 설날, 9 · 10월 추석, 그 밖엔 없음) */
-  function seasonNow(ymd) { const m = Number(String(ymd || '').slice(5, 7)); return m === 12 || m === 1 ? 'newyear' : m === 2 ? 'seollal' : m === 9 || m === 10 ? 'chuseok' : ''; }
+  // 설날 · 추석 (음력이라 해마다 날짜가 다름 — 설날이 1월 말인 해도 있음. 표에 없는 해는 달로 어림)
+  const LUNAR = {
+    seollal: { 2026: '02-17', 2027: '02-07', 2028: '01-27', 2029: '02-13', 2030: '02-03', 2031: '01-23', 2032: '02-11', 2033: '01-31', 2034: '02-19', 2035: '02-08' },
+    chuseok: { 2026: '09-25', 2027: '09-15', 2028: '10-03', 2029: '09-22', 2030: '09-12', 2031: '10-01', 2032: '09-19', 2033: '09-08', 2034: '09-27', 2035: '09-16' },
+  };
+  const dayNo = ymd => { const [y, m, d] = String(ymd).split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+  /** 명절 14일 전 ~ 2일 뒤면 그 명절 */
+  function nearHoliday(k, ymd) {
+    const y = String(ymd).slice(0, 4), md = LUNAR[k][y];
+    if (!md) return null;
+    const gap = dayNo(`${y}-${md}`) - dayNo(ymd);
+    return gap <= 14 && gap >= -2;
+  }
+  /** 지금 철에 맞는 인사 — 12월은 연말 · 새해, 설날 · 추석 2주 전부터, 그 밖의 1월은 새해 */
+  function seasonNow(ymd) {
+    const s = String(ymd || ''), m = Number(s.slice(5, 7));
+    if (m === 12) return 'newyear';
+    const sl = nearHoliday('seollal', s), cs = nearHoliday('chuseok', s);
+    if (sl) return 'seollal';
+    if (cs) return 'chuseok';
+    if (sl === null && cs === null) return m === 1 ? 'newyear' : m === 2 ? 'seollal' : m === 9 || m === 10 ? 'chuseok' : '';   // 표에 없는 해
+    return m === 1 ? 'newyear' : '';
+  }
   const endDot = q => /[.!?~。…)]$|[ㄱ-ㅎㅏ-ㅣ]$/.test(q) ? q : q + '.';
 
   function draft(o) {
