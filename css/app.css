@@ -756,7 +756,9 @@ nav.tabs .mic-tab.waking .mic::after { content: ''; position: absolute; top: 3px
 .notif-help { margin: 0 0 16px; padding-left: 22px; display: grid; gap: 8px; font-size: 15px; line-height: 1.5; }
 .btn.block { display: flex; width: 100%; }
 /* 이날만 준비 시간 바꾸기 */
-.route .prep-day { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 12px; color: var(--navy); font-weight: 600; }
+.route { min-width: 0; }
+.route li.wake > span { min-width: 0; }
+.route .prep-day { display: inline-block; vertical-align: middle; margin-left: 4px; max-width: 100%; text-align: left; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; color: var(--navy); font-weight: 600; }
 .prep-days { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 /* 알림 켜기 전 설명 */
 .notif-why { margin: 6px 0 10px; padding-left: 18px; display: grid; gap: 6px; font-size: 15px; line-height: 1.5; }

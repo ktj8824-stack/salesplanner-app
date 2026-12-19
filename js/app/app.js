@@ -504,7 +504,9 @@ const App = {
     const now = new Date();
     const steps = go ? p.items.filter(it => !['start', 'end'].includes(it.kind)) : [];
     const route = steps.length ? `<ol class="route">${steps.map(it =>
-      `<li class="${it.kind} ${it.at < now ? 'done' : ''}"><b>${U.hm(it.at)}</b><span>${U.esc(it.title)}${it.detail ? ` <small>${U.esc(it.detail)}</small>` : ''}${it.kind === 'wake' && it.at > now ? ` <button class="prep-day" data-prepday="${s.date}">${this.prepDays()[s.date] ? '이날만 바꿈' : '이날만 바꾸기'}</button>` : ''}</span></li>`).join('')}</ol>` : '';
+      it.kind === 'wake' && it.at > now   // 기상: '준비 50분 · 바꾸기' 단추 하나로 (이날만 준비 시간 바꾸기)
+        ? `<li class="wake"><b>${U.hm(it.at)}</b><span>${U.esc(it.title)} <button class="prep-day" data-prepday="${s.date}" aria-label="이날만 준비 시간 바꾸기">${U.esc(it.detail || '')} · ${this.prepDays()[s.date] ? '이날만' : '바꾸기'}</button></span></li>`
+        : `<li class="${it.kind} ${it.at < now ? 'done' : ''}"><b>${U.hm(it.at)}</b><span>${U.esc(it.title)}${it.detail ? ` <small>${U.esc(it.detail)}</small>` : ''}</span></li>`).join('')}</ol>` : '';
     const badge = priv ? `<span class="tag">팀장에겐 '바쁨'</span>` : s.ackAt ? '<span class="badge ok">확인함</span>' : '<span class="badge warn">확인 대기</span>';
     const acts = [];
     if (!priv && !s.ackAt) acts.push(`<button class="primary" data-ack="${s.id}">확인</button>`);
