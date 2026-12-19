@@ -44,15 +44,42 @@
   }
 
   /**
-   * @param o { today(YYYY-MM-DD), name, honor, visit, reason:{kind, task, label, date}, lastNote, purpose:'care'|'ad', request, rep:{name, phone} }
+   * @param o { today(YYYY-MM-DD), name, honor, visit, reason:{kind, task, label, date}, lastNote, purpose:'care'|'ad'|'season:newyear'|'season:seollal'|'season:chuseok', request, rep:{name, phone} }
    * @returns 글 (광고면 표시 포함)
    */
+  /** 철 인사 (연말 · 새해 / 설날 / 추석) — 2026-12-15 점검: 생일 고객에게 연말 인사를 덧붙이면 생일 축하 글과 섞여 어색했음
+      → 개인 사정(생일 · 만기 · 지난 메모) 줄은 빼고 모두에게 같은 흐름의 인사 */
+  const SEASON = {
+    newyear: { label: '연말 · 새해 인사', body: (o, jan) => [jan ? '지난 한 해 보내주신 관심과 믿음에 진심으로 감사드려요.' : '올 한 해 보내주신 관심과 믿음에 진심으로 감사드려요.', '새해에도 건강하시고 좋은 일만 가득하시길 바랄게요.'], end: '새해 복 많이 받으세요!' },
+    seollal: { label: '설날 인사', body: () => ['설 명절을 앞두고 인사드려요.', '가족분들과 따뜻하고 넉넉한 설 보내세요.'], end: '새해 복 많이 받으시고, 올해도 잘 부탁드려요.' },
+    chuseok: { label: '추석 인사', body: () => ['한가위를 앞두고 인사드려요.', '가족분들과 풍성하고 편안한 추석 보내세요.'], end: '늘 감사드려요.' },
+  };
+  /** 지금 철에 맞는 인사 (12 · 1월 연말 · 새해, 2월 설날, 9 · 10월 추석, 그 밖엔 없음) */
+  function seasonNow(ymd) { const m = Number(String(ymd || '').slice(5, 7)); return m === 12 || m === 1 ? 'newyear' : m === 2 ? 'seollal' : m === 9 || m === 10 ? 'chuseok' : ''; }
+  const endDot = q => /[.!?~。…)]$|[ㄱ-ㅎㅏ-ㅣ]$/.test(q) ? q : q + '.';
+
   function draft(o) {
     const lines = [];
+    const sk = /^season:/.test(o.purpose || '') ? o.purpose.slice(7) : '';
+    if (SEASON[sk]) {
+      const S = SEASON[sk];
+      lines.push(`${callName(o.name, o.honor)}, 안녕하세요. ${o.rep && o.rep.name ? o.rep.name + '입니다.' : ''}`.trim());
+      lines.push(...S.body(o, String(o.today || '').slice(5, 7) === '01'));
+      if (o.request) lines.push(endDot(clip(o.request, 120).trim()));
+      lines.push(S.end);
+      return lines.join('\n');
+    }
+    if (o.purpose === 'met') {   // 명함 받은 직후 인사 (2026-12-19)
+      lines.push(`${callName(o.name, o.honor)}, 안녕하세요. 오늘 인사드린 ${o.rep && o.rep.name ? o.rep.name + '입니다' : '사람입니다'}.`);
+      lines.push('만나 뵙게 되어 반가웠어요. 주신 명함 번호로 제 연락처도 남겨 드려요.');
+      if (o.request) lines.push(endDot(clip(o.request, 120).trim()));
+      lines.push('필요하신 일 있으시면 언제든 편하게 연락 주세요.');
+      return lines.join('\n');
+    }
     lines.push(`${callName(o.name, o.honor)}, 안녕하세요. ${o.rep && o.rep.name ? o.rep.name + '입니다.' : ''}`.trim());
     lines.push(reasonLine(o.reason, o));
     if (o.lastNote && o.purpose !== 'ad' && (!o.reason || o.reason.kind !== 'birthday')) lines.push(`지난번에 말씀하신 '${clip(o.lastNote, 28)}' 부분도 계속 신경 쓰고 있어요.`);
-    if (o.request) { const q = clip(o.request, 120).trim(); lines.push(/[.!?~。…)]$|[ㄱ-ㅎㅏ-ㅣ]$/.test(q) ? q : q + '.'); }   // 덧붙인 말 끝에 마침표 (앞뒤 문장과 맞게)
+    if (o.request) lines.push(endDot(clip(o.request, 120).trim()));   // 덧붙인 말 끝에 마침표 (앞뒤 문장과 맞게)
     lines.push(o.reason && o.reason.kind === 'birthday' ? '늘 감사드려요.' : '편하실 때 답장 주시면 맞춰서 연락드릴게요.');
     const body = lines.join('\n');
     return o.purpose === 'ad' ? adWrap(body, o.rep) : body;
@@ -76,7 +103,7 @@
     return `sms:${n}${ios ? '&' : '?'}body=${encodeURIComponent(text)}`;
   }
 
-  const api = { draft, adWrap, adTimeOk, smsHref, callName, reasonLine };
+  const api = { draft, adWrap, adTimeOk, smsHref, callName, reasonLine, SEASON, seasonNow };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.MsgDraft = api;
 })(typeof window !== 'undefined' ? window : globalThis);

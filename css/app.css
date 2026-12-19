@@ -109,9 +109,10 @@ body.app { padding-bottom: calc(80px + var(--sab, env(safe-area-inset-bottom)));
 .quick { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
 .quick button:last-child { margin-right: 28px; }
 .quick button { white-space: nowrap; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+.quick button.rec { display: inline-flex; align-items: center; gap: 4px; background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
 .composer form { display: flex; gap: 8px; }
-.composer input { flex: 1; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
-.composer .btn { width: 46px; padding: 0; }
+.composer input { flex: 1; min-width: 0; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.composer .btn { flex: none; width: 46px; padding: 0; }   /* 2026-12-18 점검: 글씨 크게일 때 입력칸이 안 줄어 보내기 버튼이 화면 밖으로 */
 
 /* 목록형 (긴급 · 내 정보) */
 .list { background: var(--surface); border-radius: var(--r-l); box-shadow: var(--shadow); margin: 16px; overflow: hidden; }
@@ -749,3 +750,15 @@ nav.tabs .mic-tab.waking .mic::after { content: ''; position: absolute; top: 3px
 #undo-bar span { flex: 1; min-width: 0; }
 #undo-bar b { color: #FFD48A; font-variant-numeric: tabular-nums; }
 #undo-bar button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 10px; background: #fff; color: var(--navy); font-weight: 800; font-size: 14.5px; }
+
+/* 알림 다시 켜는 방법 */
+.notif-help-lead { margin: 4px 0 8px; color: var(--slate); font-size: 14px; line-height: 1.55; }
+.notif-help { margin: 0 0 16px; padding-left: 22px; display: grid; gap: 8px; font-size: 15px; line-height: 1.5; }
+.btn.block { display: flex; width: 100%; }
+/* 이날만 준비 시간 바꾸기 */
+.route .prep-day { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 12px; color: var(--navy); font-weight: 600; }
+.prep-days { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+/* 알림 켜기 전 설명 */
+.notif-why { margin: 6px 0 10px; padding-left: 18px; display: grid; gap: 6px; font-size: 15px; line-height: 1.5; }
+.notif-ex { margin: 0 0 10px; padding: 8px 12px; background: var(--surface-2, #f3f4f6); border-radius: 10px; font-size: 14px; }
+.notif-acts { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
