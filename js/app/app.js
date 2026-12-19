@@ -135,7 +135,26 @@ const App = {
   dayPlan(ymd) {
     const legs = ymd === U.today() ? this.routeLegs() : {};
     const list = Store.byDate(ymd).filter(s => s.status !== 'cancelled').map(s => legs[s.id] && s.mode !== 'none' ? { ...s, travelMin: legs[s.id].min } : s);
-    return Backtime.planDay(list, { prepMin: this.profile().prepMin, commuteMin: this.profile().commuteMin });
+    return Backtime.planDay(list, { prepMin: this.prepFor(ymd), commuteMin: this.profile().commuteMin });
+  },
+  /** 그날만 바꾼 아침 준비 시간 (없으면 내 정보의 평소 값) — 이 휴대폰에만 저장 (2026-12-19) */
+  prepDays() { try { return JSON.parse(localStorage.getItem('sp_prep_day') || '{}') || {}; } catch { return {}; } },
+  prepFor(ymd) { const d = this.prepDays()[ymd]; return d ? Number(d) : Number(this.profile().prepMin || 60); },
+  setPrepDay(ymd, min) {
+    const all = this.prepDays(), td = U.today();
+    Object.keys(all).forEach(k => { if (k < td) delete all[k]; });   // 지난 날은 지움
+    if (min) all[ymd] = Number(min); else delete all[ymd];
+    try { localStorage.setItem('sp_prep_day', JSON.stringify(all)); } catch { /* */ }
+  },
+  prepDaySheet(ymd) {
+    const base = Number(this.profile().prepMin || 60), cur = this.prepDays()[ymd];
+    const opts = [...new Set([...this.PREP, base])].sort((a, b) => a - b);
+    const m = this.modal(`<h3>${this.dateTitle(ymd)} 아침 준비 시간</h3><p class="muted small" style="margin:0 0 10px">이날만 바꿔요. 평소 값(${U.durLabel(base)})은 그대로예요.</p>
+      <div class="prep-days">${opts.map(v => `<button class="btn ${Number(cur || base) === v ? 'primary' : ''}" data-pd="${v}">${U.durLabel(v)}${v === base ? ' (평소)' : ''}</button>`).join('')}</div>`);
+    m.querySelectorAll('[data-pd]').forEach(b => b.addEventListener('click', () => {
+      const v = Number(b.dataset.pd); this.setPrepDay(ymd, v === base ? 0 : v); m.remove(); this.render(); this.scheduleAlerts();
+      U.toast(v === base ? '평소 준비 시간으로 돌렸어요' : `이날만 준비 ${U.durLabel(v)} — 기상 · 출발 알림도 바꿨어요`);
+    }));
   },
 
   /** 지금 이후 가장 가까운 일정 (오늘·내일) */
@@ -485,7 +504,7 @@ const App = {
     const now = new Date();
     const steps = go ? p.items.filter(it => !['start', 'end'].includes(it.kind)) : [];
     const route = steps.length ? `<ol class="route">${steps.map(it =>
-      `<li class="${it.kind} ${it.at < now ? 'done' : ''}"><b>${U.hm(it.at)}</b><span>${U.esc(it.title)}${it.detail ? ` <small>${U.esc(it.detail)}</small>` : ''}</span></li>`).join('')}</ol>` : '';
+      `<li class="${it.kind} ${it.at < now ? 'done' : ''}"><b>${U.hm(it.at)}</b><span>${U.esc(it.title)}${it.detail ? ` <small>${U.esc(it.detail)}</small>` : ''}${it.kind === 'wake' && it.at > now ? ` <button class="prep-day" data-prepday="${s.date}">${this.prepDays()[s.date] ? '이날만 바꿈' : '이날만 바꾸기'}</button>` : ''}</span></li>`).join('')}</ol>` : '';
     const badge = priv ? `<span class="tag">팀장에겐 '바쁨'</span>` : s.ackAt ? '<span class="badge ok">확인함</span>' : '<span class="badge warn">확인 대기</span>';
     const acts = [];
     if (!priv && !s.ackAt) acts.push(`<button class="primary" data-ack="${s.id}">확인</button>`);
@@ -601,6 +620,23 @@ const App = {
 
   // ───────── 비서톡 ─────────
   QUICK: ['확인했어요', '방문 끝났어요', '10분 늦어요', '견적 · 조건 확인 부탁드려요', '계약 진행해도 될까요?', '전화 주세요'],
+  /** 세일즈톡: 오늘 남긴 고객 기록 중 가장 최근 것 (아직 팀에 안 보낸 것) — 다시 칠 필요 없이 한 번에 보고 (2026-12-19) */
+  lastRecord() {
+    if (typeof SalesStore === 'undefined' || !SalesStore.data) return null;
+    let sent = ''; try { sent = localStorage.getItem('sp_rec_sent') || ''; } catch { /* */ }
+    const a = (SalesStore.data.activities || []).find(x => x.date === U.today() && x.by !== 'auto' && x.body && x.body.text && !x.body.message && ['visit', 'call', 'memo'].includes(x.kind));
+    if (!a || a.id === sent) return null;
+    const c = (SalesStore.data.customers || []).find(x => x.id === a.customerId);
+    return c ? { a, c } : null;
+  },
+  recText(r) {
+    const kind = r.a.kind === 'visit' ? '방문 기록' : r.a.kind === 'call' ? '통화 기록' : '메모';
+    return `[${kind}] ${r.c.name}${r.c.stage ? ' (' + r.c.stage + ')' : ''}\n${String(r.a.body.text).trim().slice(0, 600)}`;
+  },
+  recChip() {
+    const r = this.lastRecord();
+    return r ? `<button class="rec" data-rec="${U.esc(r.a.id)}">${Icon.svg('file', 14)} 방금 기록 보내기 · ${U.esc(r.c.name)}</button>` : '';
+  },
   chat() {
     const msgs = Store.messages();
     this.seenMsgs = msgs.length;
@@ -614,7 +650,7 @@ const App = {
       <div class="empty-note"><p>혼자 쓰는 중이라 대화할 팀이 없어요.</p><p class="muted small">회사에 들어가면 팀장님의 방문 루트 · 고객 배정 · 공지가 여기로 와요. 팀장님께 회사 코드를 받아 새 아이디로 가입해 주세요.</p></div>`;
     return `<header class="page-head"><h1>세일즈톡</h1><p>${U.esc(name)}</p></header>
       <div class="chat">${list}</div>
-      <div class="composer"><div class="quick">${this.QUICK.map(q => `<button data-quick="${U.esc(q)}">${U.esc(q)}</button>`).join('')}</div>
+      <div class="composer"><div class="quick">${this.recChip()}${this.QUICK.map(q => `<button data-quick="${U.esc(q)}">${U.esc(q)}</button>`).join('')}</div>
       <form id="chatForm"><input name="body" placeholder="메시지 입력" autocomplete="off" aria-label="메시지"><button class="btn primary" aria-label="보내기">${Icon.svg('send', 18)}</button></form></div>`;
   },
 
@@ -1069,9 +1105,33 @@ const App = {
   },
 
   async askNotif() {
-    if (this.notifState() === 'denied') return this.go('me');
-    await Notification.requestPermission();
-    this.render(); this.scheduleAlerts();
+    if (this.notifState() === 'denied') return this.notifHelp();
+    // 휴대폰 허용 창은 한 번 '허용 안 함'을 누르면 다시 못 띄움 → 무엇을 알려 주는지 먼저 보여 주고 묻기 (2026-12-19)
+    const n = this.next(), ex = n ? n.p.items.find(it => it.kind === 'wake') || n.p.items.find(it => it.kind === 'leave') : null;
+    const m = this.modal(`<h3>알림을 켜면 이렇게 알려 드려요</h3>
+      <ul class="notif-why"><li><b>기상</b> — 첫 일정에 맞춰 준비 시간만큼 먼저 깨워요</li><li><b>출발</b> — 길 막히는 것까지 계산해서 나갈 때를 알려요</li><li><b>길안내</b> — 알림을 누르면 바로 길안내가 떠요</li></ul>
+      ${ex ? `<p class="notif-ex">예: ${U.esc(this.dateTitle(n.s.date))} ${U.hm(ex.at)} ${U.esc(ex.title)} 알림 · ${U.esc(n.s.title)}</p>` : ''}
+      <p class="muted small" style="margin:0 0 12px">다음에 뜨는 휴대폰 창에서 <b>'허용'</b>을 눌러 주세요. '허용 안 함'을 누르면 휴대폰 설정에서 다시 켜야 해요.</p>
+      <div class="notif-acts"><button class="btn" data-close>나중에</button><button class="btn primary" data-notif-go>알림 켜기</button></div>`);
+    m.querySelector('[data-notif-go]').addEventListener('click', async () => {
+      m.remove();
+      const r = await Notification.requestPermission();
+      this.render(); this.scheduleAlerts();
+      U.toast(r === 'granted' ? '알림을 켰어요 · 기상 · 출발 때 알려 드려요' : r === 'denied' ? "알림이 막혔어요 — 내 정보에서 '방법 보기'를 눌러 주세요" : '알림을 아직 켜지 않았어요');
+    });
+  },
+
+  /** 알림이 막혀 있을 때 — 휴대폰 설정에서 다시 켜는 방법 (앱 안에서는 다시 물어볼 수 없음) */
+  notifHelp() {
+    const ua = navigator.userAgent || '';
+    const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const steps = ios
+      ? ['아이폰 <b>설정</b> 앱을 열어요', '아래로 내려 <b>세일즈플래너</b>를 눌러요 (홈 화면에 추가한 앱)', '<b>알림</b> → <b>알림 허용</b>을 켜요', '이 앱으로 돌아와 다시 열면 켜져 있어요']
+      : ['주소창 왼쪽 <b>자물쇠(또는 설정) 표시</b>를 눌러요', '<b>권한</b> 또는 <b>사이트 설정</b> → <b>알림</b>을 눌러요', '<b>허용</b>으로 바꿔요', '홈 화면 앱이면: 휴대폰 <b>설정 → 애플리케이션 → 세일즈플래너 → 알림</b>에서 켜요'];
+    this.modal(`<h3>알림 다시 켜는 방법</h3>
+      <p class="notif-help-lead">예전에 '허용 안 함'을 눌러서 막혀 있어요. 앱 안에서는 다시 물어볼 수 없어서 휴대폰 설정에서 켜 주셔야 해요.</p>
+      <ol class="notif-help">${steps.map(t => `<li>${t}</li>`).join('')}</ol>
+      <button class="btn primary block" data-close>알겠어요</button>`);
   },
 
   // ───────── 이벤트 ─────────
@@ -1119,6 +1179,13 @@ const App = {
     on('[data-ai]', () => this.openAI());
     on('[data-delprivate]', safe(async el => { if (confirm('이 개인 일정을 삭제할까요?')) { await Store.remove(el.dataset.delprivate); U.toast('삭제했어요'); } }));
     on('[data-quick]', safe(async el => { await Store.send(el.dataset.quick); }));
+    on('[data-prepday]', el => this.prepDaySheet(el.dataset.prepday));
+    on('[data-rec]', safe(async () => {
+      const r = this.lastRecord(); if (!r) return;
+      await Store.send(this.recText(r));
+      try { localStorage.setItem('sp_rec_sent', r.a.id); } catch { /* */ }
+      this.render();
+    }));
     on('[data-goto]', el => { const s = Store.get(el.dataset.goto); if (!s) return; this.day = s.date; this.openId = s.id; this.view = 'timeline'; this.go('home'); });
     // 긴급은 한 번 누르면 바로 전송 (입력창 없이)
     on('[data-urgent]', safe(async () => { await Store.send('지금 바로 연락 주세요', { urgent: true }); U.toast('긴급 요청을 보냈어요'); }));

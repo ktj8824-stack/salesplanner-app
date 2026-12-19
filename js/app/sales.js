@@ -385,6 +385,7 @@ const Sales = (() => {
         ${hasPlanner() ? `<button type="button" class="sp-btn" data-sp="visit" data-id="${c.id}">${esc(T.word(t, 'visit'))} 잡기</button>` : ''}
         ${c.address && window.AutoNav ? `<button type="button" class="sp-btn" data-sp="navgo" data-id="${c.id}">길안내</button>` : ''}
         <button type="button" class="sp-btn sp-dark" data-sp="note" data-id="${c.id}">말로 기록</button>
+        ${next ? `<button type="button" class="sp-btn sp-gold" data-sp="next" data-id="${c.id}">${esc(next)} 단계로 →</button>` : ''}
       </div>
       ${window.ListingUI && ListingUI.on() ? ListingUI.cardSection(c) : ''}
       ${visitsOf(c).length ? `<div class="sp-visits">${visitsOf(c).map(v => `<div><b>${esc(md(v.date))} ${esc(v.start)}</b><span>${esc(v.location || '장소 미정')}</span></div>`).join('')}</div>` : ''}
@@ -403,7 +404,6 @@ const Sales = (() => {
         <div class="sp-actions">
           <button type="button" class="sp-btn" data-sp="close">닫기</button>
           <button type="submit" class="sp-btn sp-dark">저장</button>
-          ${next ? `<button type="button" class="sp-btn sp-gold" data-sp="next" data-id="${c.id}">${esc(next)} 단계로 →</button>` : ''}
         </div>
       </form></details>`);
     m.querySelector('form').onsubmit = e => {
@@ -837,13 +837,14 @@ const Sales = (() => {
     const fs = t.fields.filter(f => !/^__/.test(f.key)).map((f, i) => [PRI.includes(f.key) ? PRI.indexOf(f.key) : 50 + i, f]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
     const top = fs.slice(0, 3), more = fs.slice(3);
     const bday = ty === 'personal' ? `<label class="sp-field"><span>생일</span><input name="_birthday" placeholder="MM-DD (예: 03-15)" inputmode="numeric" maxlength="5"></label>` : '';
+    // 2026-12-18 점검: 명함에서 읽은 회사 · 직함 · 이메일이 '더 적기' 맨 아래라 확인하려면 한참 내려야 했음 → 읽은 값이 있으면 맨 앞에
     // 2026-12-14 점검: 등록 창에 칸이 9개라 현장에서 길었음 → 처음엔 이름 · 연락처 · 주소 · 단계만, 나머지는 '더 적기' (명함에서 읽은 값이 있으면 펼침)
     const folded = CARD_KEYS.filter(x => !base.includes(x[0]));
     const open = folded.some(x => (v[x[0]] || '').trim() || unsure.includes(x[0]));
     const names = [ty === 'personal' ? '생일' : '', ...top.map(f => f.label), '기억할 것', ...folded.map(x => label[x[0]] || x[1])].filter(Boolean);
     return `${main}${stageSel}
-      <details class="sp-more-fields" ${open ? 'open' : ''}><summary>더 적기 (${esc(names.slice(0, 4).join(' · '))}…)</summary>${bday}${top.map(f => fieldInput(f, '')).join('')}
-      <label class="sp-field"><span>기억할 것 (선택)</span><input name="_memo" maxlength="200" placeholder="${ty === 'personal' ? '예: 아이 둘 · 보험료 부담 · 점심시간 통화 편함' : ty === 'b2b' ? '예: 예산 3월 확정 · 결정권자는 상무님' : '예: 사장님 오후 3시 이후 · 화요일 휴무'}"></label>${rest}${more.map(f => fieldInput(f, '')).join('')}</details>`;
+      <details class="sp-more-fields" ${open ? 'open' : ''}><summary>더 적기 (${esc(names.slice(0, 4).join(' · '))}…)</summary>${open ? rest : ''}${bday}${top.map(f => fieldInput(f, '')).join('')}
+      <label class="sp-field"><span>기억할 것 (선택)</span><input name="_memo" maxlength="200" placeholder="${ty === 'personal' ? '예: 아이 둘 · 보험료 부담 · 점심시간 통화 편함' : ty === 'b2b' ? '예: 예산 3월 확정 · 결정권자는 상무님' : '예: 사장님 오후 3시 이후 · 화요일 휴무'}"></label>${open ? '' : rest}${more.map(f => fieldInput(f, '')).join('')}</details>`;
   }
   function addCustomer(prefill, unsure) {
     const t = tpl();
@@ -879,9 +880,20 @@ const Sales = (() => {
       if (dup && !e.target.dataset.dupOk) { e.target.dataset.dupOk = '1'; err.textContent = `같은 번호로 ${dup.name} 님이 이미 있어요. 그래도 등록하려면 한 번 더 눌러 주세요.`; return; }
       act(async () => {
         const c = await saveNew(v, prefill ? 'card' : 'manual', !!(e.target.personal && e.target.personal.checked), extraOf(e.target, t));
-        tab = 0; closeModal(); toast(`${c.name} 님을 등록했어요${prefill ? ' · 내일 인사 문자 알림을 넣었어요' : ''}`);
+        tab = 0; closeModal();
+        if (prefill && c.phone) metAsk(c); else toast(`${c.name} 님을 등록했어요`);
       });
     };
+  }
+
+  /** 명함 등록 직후 — 기억이 생생할 때 바로 인사 문자 (안 보내면 내일 알림 그대로) */
+  function metAsk(c) {
+    const m = modal(`<h2>${esc(c.name)} 님을 등록했어요</h2>
+      <p class="sp-muted">헤어진 직후에 보내는 인사가 가장 기억에 남아요. 지금 보내지 않으면 내일 '인사 문자' 알림을 드려요.</p>
+      <div class="sp-actions"><button type="button" class="sp-btn" data-met="later">내일 할게요</button>
+        <button type="button" class="sp-btn sp-gold" data-met="now">지금 인사 문자 보내기</button></div>`);
+    m.querySelector('[data-met=later]').onclick = () => { closeModal(); toast('내일 인사 문자 알림을 넣었어요'); };
+    m.querySelector('[data-met=now]').onclick = () => { closeModal(); reviewSend([{ c, reason: null }], 'met', ''); };
   }
 
   // ---------- 고객에게 보내기 (1단계: AI 1:1 초안 → 내 폰 문자 · 카톡으로) ----------
@@ -918,8 +930,15 @@ const Sales = (() => {
     const groups = sendGroups(), noun = customerWord(tpl());
     let gi = Math.max(0, groups.findIndex(x => x.id === (pre || 'due')));
     if (!pre && !groups[gi].items.length) gi = Math.max(0, groups.findIndex(x => x.items.length));
+    // 보낼 글: 평소 연락(사람마다 다른 이유) 또는 철 인사(모두 같은 흐름). 지금 철 인사를 평소 연락 바로 옆에 (2026-12-15)
+    const now = MsgDraft.seasonNow ? MsgDraft.seasonNow(today()) : '';
+    const kinds = [['', '평소 연락'], ...Object.keys(MsgDraft.SEASON || {}).sort((a, b) => (b === now) - (a === now)).map(k => [k, MsgDraft.SEASON[k].label])];
+    let season = '';
+    const allIdx = groups.findIndex(x => x.id === 'all');
     const m = modal(`<h2>${esc(noun)}에게 메시지 보내기</h2>
       <p class="sp-muted">누구에게 보낼지 고르면 사람마다 기록에 맞춰 다른 글을 써 드려요. 한 명씩 확인하고 내 폰 문자 · 카톡으로 보내요.</p>
+      <div class="sp-kinds" data-kinds><span>보낼 글</span>${kinds.map(([k, l]) => `<button type="button" class="sp-chip ${k === '' ? 'on' : ''}" data-kind="${k}">${esc(l)}${k && k === now ? ' <em>지금</em>' : ''}</button>`).join('')}</div>
+      <p class="sp-muted small sp-kindnote" hidden></p>
       <div class="sp-chips" data-groups>${groups.map((x, i) => `<button type="button" class="sp-chip ${i === gi ? 'on' : ''}" data-g="${i}" ${x.items.length ? '' : 'disabled'}>${esc(x.label)} <b>${x.items.length}</b></button>`).join('')}</div>
       <fieldset class="sp-q" ${feat('adMessage') ? '' : 'hidden'}><legend>어떤 메시지인가요?</legend>
         <label class="sp-chk"><input type="radio" name="purpose" value="care" checked> <span><b>안부 · 일정 · 만기 안내</b><small>관계를 이어 가는 연락 — 누구에게나</small></span></label>
@@ -930,7 +949,7 @@ const Sales = (() => {
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-go>글 만들기</button></div>`);
     const cnt = m.querySelector('[data-count]');
     const pick = () => {
-      const ad = m.querySelector('[name=purpose]:checked').value === 'ad';
+      const ad = !season && m.querySelector('[name=purpose]:checked').value === 'ad';
       const all = groups[gi].items, noPhone = all.filter(x => !x.c.phone).length, noOk = ad ? all.filter(x => x.c.phone && !adOk(x.c)).length : 0;
       const ok = all.filter(x => x.c.phone && (!ad || adOk(x.c)));
       cnt.innerHTML = `<b>${ok.length}명</b>에게 보내요${noPhone ? ` · 번호 없음 ${noPhone}명 제외` : ''}${noOk ? ` · 광고 동의 없음 ${noOk}명 제외` : ''}${ad && !MsgDraft.adTimeOk() ? '<br><b>지금은 광고를 보낼 수 없는 시간이에요</b> (밤 9시~아침 8시). 글은 만들어 두고 아침에 보내세요.' : ''}`;
@@ -938,10 +957,21 @@ const Sales = (() => {
     };
     m.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => { gi = Number(b.dataset.g); m.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', x === b)); pick(); }));
     m.querySelectorAll('[name=purpose]').forEach(r => r.addEventListener('change', pick));
+    const fs = m.querySelector('fieldset.sp-q'), note = m.querySelector('.sp-kindnote'), req = m.querySelector('[name=req]');
+    m.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => {
+      season = b.dataset.kind;
+      m.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('on', x === b));
+      fs.hidden = !!season || !feat('adMessage');   // 철 인사는 광고가 아님
+      note.hidden = !season;
+      note.textContent = season ? `${MsgDraft.SEASON[season].label}는 생일 · 만기 같은 개인 사정 글 없이 모두에게 같은 흐름으로 써요. 받는 사람은 '전체'로 골라 뒀어요.` : '';
+      req.placeholder = season ? '예: 내년에도 필요하실 때 편하게 연락 주세요' : '예: 12월 말까지 방문 상담하시면 자료 드려요';
+      if (season && allIdx >= 0 && groups[allIdx].items.length) { gi = allIdx; m.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', Number(x.dataset.g) === gi)); }
+      pick();
+    }));
     pick();
     m.querySelector('[data-go]').onclick = () => {
       const ok = pick(); if (!ok.length) return toast('보낼 사람이 없어요');
-      reviewSend(ok.slice(0, 50), m.querySelector('[name=purpose]:checked').value, m.querySelector('[name=req]').value.trim());
+      reviewSend(ok.slice(0, 50), season ? 'season:' + season : m.querySelector('[name=purpose]:checked').value, req.value.trim());
     };
   }
   /** 외부 AI(Anthropic)로 보내기 전 한 번 동의 받기 — 앱스토어 5.1.2 · 개인정보 처리방침 6번. 거절하면 AI 없이 동작 */
@@ -979,14 +1009,15 @@ const Sales = (() => {
     const local = x => MsgDraft.draft({ today: today(), name: x.c.name, honor: T.word(t, 'honor'), visit: T.word(t, 'visit'), reason: x.reason, lastNote: lastNote(x.c), purpose, request, rep });
     // AI 초안은 AI 비서(결제 · 체험 · 출시 무료 기간)만 — 아니면 폰 안 기본 초안 (2026-12-10). 서버도 같은 규칙으로 막음
     const aiOk = typeof Plan === 'undefined' || Plan.can('ai');
-    const useAi = !preset && aiOk && feat('aiDraft') && DB.live() ? await aiConsent('메시지 초안') : false;
+    const seasonal = /^season:/.test(purpose || '');   // 철 인사는 모두 같은 흐름 → AI 없이 폰 안에서 바로
+    const useAi = !preset && !seasonal && purpose !== 'met' && aiOk && feat('aiDraft') && DB.live() ? await aiConsent('메시지 초안') : false;
     let m = modal('<h2>글 만드는 중…</h2><p class="sp-muted">기록을 읽고 사람마다 다른 글을 쓰고 있어요</p>');
     const ai = useAi ? await aiDrafts(items, purpose, request) : null;
     const texts = items.map(x => { if (preset && preset[x.c.id]) return preset[x.c.id]; const a = ai && ai[x.c.id]; return a ? (ad ? MsgDraft.adWrap(a, rep) : a) : local(x); });
     let i = 0, sent = 0;
     const show = () => {
       if (i >= items.length) { closeModal(); render(); return toast(sent ? `${sent}명에게 보냈어요 · 고객 카드에 기록했어요` : '보낸 메시지가 없어요'); }
-      const x = items[i], why = x.reason ? (x.reason.kind === 'birthday' ? '생일' : x.reason.task || '') : '';
+      const x = items[i], why = seasonal ? MsgDraft.SEASON[purpose.slice(7)].label : purpose === 'met' ? '명함 받은 분께 인사' : x.reason ? (x.reason.kind === 'birthday' ? '생일' : x.reason.task || '') : '';
       m = modal(`<div class="sp-sendhead"><b>${i + 1} / ${items.length}</b><span>${preset ? '준비된 글' : ai ? 'AI 초안' : !aiOk && feat('aiDraft') ? '기본 초안 · AI 초안은 AI 비서' : '초안'}${ad ? ' · 광고' : ''}</span></div>
         <h2>${esc(x.c.name)} <small class="sp-muted">${esc(x.c.stage)}${why ? ' · ' + esc(why) : ''}</small></h2>
         <textarea class="sp-msgbox" rows="9">${esc(texts[i])}</textarea>
@@ -1008,9 +1039,9 @@ const Sales = (() => {
           catch (e) { if (e && e.name === 'AbortError') return false; try { await navigator.clipboard.writeText(text); toast('복사했어요. 카카오톡에 붙여넣어 주세요'); } catch { toast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요'); return false; } }
         }
         const c = x.c;
-        await DB.addActivity(c, 'memo', { text: '메시지 보냄', message: { channel: ch, ad, text: text.slice(0, 1000) } }, 'user', today());
+        await DB.addActivity(c, 'memo', { text: seasonal ? `${MsgDraft.SEASON[purpose.slice(7)].label} 보냄` : purpose === 'met' ? '명함 인사 문자 보냄' : '메시지 보냄', message: { channel: ch, ad, text: text.slice(0, 1000) } }, 'user', today());
         c.lastActivityAt = today();
-        if (c.nextContact && c.nextContact.date <= today()) c.nextContact = null;
+        if (!seasonal && c.nextContact && (c.nextContact.date <= today() || (purpose === 'met' && /인사 문자/.test(c.nextContact.task || '')))) c.nextContact = null;   // 철 인사는 '다시 연락할 일'을 끝낸 게 아님
         await DB.updateCustomer(c);
         sent++; return true;
       };
@@ -1039,8 +1070,8 @@ const Sales = (() => {
     const m = modal(`<h2>엑셀로 ${esc(customerWord(t))} 가져오기</h2>
       <p class="sp-muted">엑셀에서 고객 목록 칸을 <b>복사</b>해 아래에 <b>붙여넣기</b> 하세요. 첫 줄에 '이름 · 전화 · 회사 · 주소' 같은 제목이 있으면 칸을 자동으로 맞춰요.</p>
       <textarea class="sp-paste" rows="6" placeholder="이름&#9;전화&#9;회사&#10;김민수&#9;010-1234-5678&#9;한빛물산"></textarea>
-      <div class="sp-actions"><label class="sp-btn sp-file">CSV 파일 고르기<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label><button type="button" class="sp-btn sp-dark" data-go>미리보기</button></div>
-      <p class="sp-muted small">.xlsx 파일은 엑셀에서 '다른 이름으로 저장 → CSV UTF-8'로 저장하거나, 칸을 복사해 붙여넣어 주세요. 한 번에 ${ImportParse.MAX}명까지.</p>
+      <div class="sp-actions"><label class="sp-btn sp-file">엑셀 · CSV 파일 고르기<input type="file" accept=".xlsx,.csv,.tsv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label><button type="button" class="sp-btn sp-dark" data-go>미리보기</button></div>
+      <p class="sp-muted small">엑셀 파일(.xlsx)이나 CSV 파일을 그대로 골라도 돼요 (첫 번째 시트를 읽어요). 아주 오래된 .xls 파일은 엑셀에서 '다른 이름으로 저장 → .xlsx'로 바꿔 주세요. 한 번에 ${ImportParse.MAX}명까지.</p>
       <div class="sp-err" aria-live="polite"></div>`);
     const ta = m.querySelector('textarea'), err = m.querySelector('.sp-err');
     const go = text => {
@@ -1053,8 +1084,18 @@ const Sales = (() => {
     m.querySelector('[data-go]').onclick = () => go(ta.value);
     m.querySelector('input[type=file]').onchange = async e => {
       const f = e.target.files && e.target.files[0]; if (!f) return;
-      if (f.size > 2e6) { err.textContent = '파일이 너무 커요 (2MB까지).'; return; }
+      if (f.size > 5e6) { err.textContent = '파일이 너무 커요 (5MB까지).'; return; }
       const buf = await f.arrayBuffer();
+      // 2026-12-15 점검: 엑셀 파일을 그대로 (예전엔 CSV로 다시 저장해야 했음)
+      if (typeof XlsxRead !== 'undefined' && XlsxRead.isXlsx(f.name, buf) || /\.xls$/i.test(f.name)) {
+        err.textContent = '엑셀 파일 읽는 중…';
+        try { const text = await XlsxRead.toText(buf); err.textContent = ''; return go(text); }
+        catch (x) {
+          err.textContent = /old_xls/.test(x && x.message) || /\.xls$/i.test(f.name) ? "오래된 엑셀 형식(.xls)이에요. 엑셀에서 '다른 이름으로 저장 → Excel 통합 문서(.xlsx)'로 저장한 뒤 다시 골라 주세요."
+            : '엑셀 파일을 읽지 못했어요. 엑셀에서 칸을 복사해 위에 붙여넣어 주세요.';
+          return;
+        }
+      }
       let text = new TextDecoder('utf-8').decode(buf);
       if (text.includes('\uFFFD')) { try { text = new TextDecoder('euc-kr').decode(buf); } catch { /* 그대로 */ } }   // 옛 엑셀 CSV (한글 깨짐)
       go(text);

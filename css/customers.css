@@ -395,3 +395,11 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .sp-auto { font-style: normal; font-size: 11.5px; color: #2F6B3B; background: #E8F3EA; border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
 .sp-travel { margin: -4px 0 10px; font-size: 13px; color: var(--slate); }
 .sp-travel:empty { display: none; }
+/* 메시지 보내기: 보낼 글 (평소 연락 · 철 인사) 2026-12-15 */
+.sp-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; padding: 10px; border-radius: 12px; background: var(--porcelain, #F4F5F7); }
+.sp-kinds > span { flex-basis: 100%; font-size: 12.5px; font-weight: 700; color: var(--slate); }
+.sp-kinds .sp-chip.on { background: var(--navy, #1B2B44); border-color: var(--navy, #1B2B44); color: #fff; }
+.sp-kinds em { font-style: normal; font-size: 11px; color: #B45309; margin-left: 2px; }
+.sp-kinds .sp-chip.on em { color: #FFD48A; }
+.sp-kindnote { margin: 6px 0 0; }
+.sp-quick [data-sp=next] { grid-column: 1 / -1; }

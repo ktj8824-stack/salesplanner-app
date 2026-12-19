@@ -170,7 +170,7 @@ const DayPlanUI = {
     const s = this.st, m = this.m; if (!m || !m.isConnected) return;
     const stops = this.stopsIn(), anyFixed = stops.some(x => DayPlan.toMin(x.fixed) != null);
     m.querySelector('.dp-first').hidden = anyFixed;
-    const opts = { mode: s.mode, category: 'external', prepMin: App.profile().prepMin || 60, firstStart: s.firstStart, guess: this.guess(), busy: this.busy() };
+    const opts = { mode: s.mode, category: 'external', prepMin: App.prepFor ? App.prepFor(s.date) : (App.profile().prepMin || 60), firstStart: s.firstStart, guess: this.guess(), busy: this.busy() };
     const seq = (this._cseq = (this._cseq || 0) + 1);
     const box = m.querySelector('.dp-result');
     box.classList.add('busy');
@@ -199,7 +199,7 @@ const DayPlanUI = {
     const exBefore = t => r.busy.filter(b => !shown.has(b.j) && b.s < t).map(exLi).join('');
     let html = `<h4>이렇게 움직이면 돼요</h4>${r.busy.length ? `<p class="dp-note" style="margin:0 0 6px">이 날 이미 있는 일정 ${r.busy.length}개를 피해서 계산했어요 (회색)</p>` : ''}<ol class="dp-tl">`;
     if (!r.first) {
-      html += `<li class="dp-ev"><span class="t">${H(r.wake)}</span><span>기상 <small>준비 ${U.durLabel(App.profile().prepMin || 60)}</small></span></li>`;
+      html += `<li class="dp-ev"><span class="t">${H(r.wake)}</span><span>기상 <small>준비 ${U.durLabel(App.prepFor ? App.prepFor(s.date) : (App.profile().prepMin || 60))}</small></span></li>`;
       if (!r.rows[0].after) html += `<li class="dp-ev go"><span class="t">${H(r.leaveHome)}</span><span>${s.home ? '집에서 출발' : '출발 <small>집 주소를 넣으면 정확해져요</small>'}</span></li>`;
     }
     r.rows.forEach((row, i) => {
