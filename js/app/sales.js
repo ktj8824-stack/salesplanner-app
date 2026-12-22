@@ -120,20 +120,47 @@ const Sales = (() => {
   function recentIds() { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch { return []; } }
   function pushRecent(id) { try { localStorage.setItem(RECENT, JSON.stringify([id, ...recentIds().filter(x => x !== id)].slice(0, 8))); } catch { /* */ } }
   const norm = v => String(v || '').toLowerCase().replace(/[\s-]/g, '');
-  /** 이름 · 번호(끝 4자리만 쳐도) · 회사 · 칸 값 · 메모에서 찾기 — 초성은 아직 */
+  /** 이름 · 번호(끝 4자리만 쳐도) · 회사 · 칸 값 · 메모 · 남긴 기록(말로 기록 · 방문 · 통화)에서 찾기 — 초성은 아직
+   *  띄어 쓴 여러 단어는 모두 들어 있으면 찾음 ('설계안 비교' → '설계안 두 가지 비교 원함') (2026-12-22 점검) */
   function search(list, text) {
     const w = norm(text); if (!w) return [];
+    const words = String(text).toLowerCase().split(/\s+/).map(norm).filter(Boolean);
+    const notes = {};
+    (S().activities || []).forEach(a => { const tx = a.body && !a.body.message && a.body.text; if (tx) notes[a.customerId] = (notes[a.customerId] || '') + ' ' + tx; });
     const score = c => {
       const name = norm(c.name), ph = norm(c.phone);
       if (name === w) return 100; if (name.startsWith(w)) return 80; if (name.includes(w)) return 60;
       if (/^\d{3,}$/.test(w) && ph.includes(w)) return 50;
       const rest = norm([c.org, c.title, c.address, c.memo, ...Object.values(c.fields || {}).filter(v => typeof v === 'string' || typeof v === 'number')].join(' '));
-      return rest.includes(w) ? 20 : 0;
+      if (rest.includes(w)) return 20;
+      const all = name + ' ' + rest + ' ' + norm(notes[c.id]);
+      if (words.every(x => all.includes(x))) return 10;
+      return 0;
     };
     return list.map(c => [score(c), c]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 30).map(x => x[1]);
   }
+  /** 이름 · 번호가 아니라 메모 · 기록에서 찾은 고객: 걸린 글 한 줄 (2026-12-22) */
+  function whyFound(t, c) {
+    const words = q.toLowerCase().split(/\s+/).filter(x => norm(x)), all = words.map(norm);
+    const nm = norm(c.name), ph = norm(c.phone), w = norm(q);
+    if (nm.includes(w) || (/^\d{3,}$/.test(w) && ph.includes(w))) return '';
+    const KIND = { memo: '메모', visit: '방문 기록', call: '통화 기록' };
+    const src = [
+      ...(S().activities || []).filter(a => a.customerId === c.id && a.body && !a.body.message && a.body.text).sort((a, b) => (a.date < b.date ? 1 : -1)).map(a => [`${KIND[a.kind] || '기록'} ${md(a.date)}`, a.body.text]),
+      ['메모', c.memo], ['회사', [c.org, c.title].filter(Boolean).join(' ')], ['주소', c.address],
+      ...t.fields.map(f => [f.label, (c.fields || {})[f.key]]),
+    ].filter(x => typeof x[1] === 'string' || typeof x[1] === 'number').map(([k, v]) => [k, String(v).replace(/\s+/g, ' ').trim()]);
+    const hit = src.find(([, v]) => norm(v).includes(w)) || src.find(([, v]) => all.every(x => norm(v).includes(x))) || src.find(([, v]) => all.some(x => norm(v).includes(x)));
+    if (!hit) return '';
+    let v = hit[1]; const at = Math.max(0, ...[words.map(x => v.toLowerCase().indexOf(x)).filter(i => i >= 0).sort((a, b) => a - b)[0] || 0]);
+    if (at > 14) v = '…' + v.slice(at - 10);
+    if (v.length > 60) v = v.slice(0, 60) + '…';
+    const re = new RegExp(words.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
+    let html = '', p = 0; for (const x of v.matchAll(re)) { html += esc(v.slice(p, x.index)) + `<mark>${esc(x[0])}</mark>`; p = x.index + x[0].length; }
+    return `<small class="sp-why"><b>${esc(hit[0])}</b> ${html}${esc(v.slice(p))}</small>`;
+  }
   function found(t, list) {
-    const row = c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}</b><small>${esc([c.stage, c.phone, summary(t, c)].filter(Boolean).join(' · '))}</small></span></button>`;
+    const row = c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}</b><small>${esc([c.stage, c.phone, summary(t, c)].filter(Boolean).join(' · '))}</small>${q.trim() ? whyFound(t, c) : ''}</span></button>`;
     if (q.trim()) {
       const hits = search(list, q);
       return `<div class="sp-list sp-found">${hits.length ? `<p class="sp-muted">${hits.length}${T.type(t).id === 'personal' ? '명' : '곳'} 찾았어요</p>${hits.map(row).join('')}`
@@ -1059,14 +1086,16 @@ const Sales = (() => {
   function exportList() {
     const t = tpl(), all = mine(), list = all.filter(c => !Samples.isSample(c)), u = unitOf(t);
     if (!list.length) return toast(`내보낼 ${customerWord(t)}이 없어요${all.length ? ' · 예시는 빼고 내보내요' : ''}`);
-    const name = ImportParse.fileName(S().industryName || t.name, today());
-    ImportParse.download(name, ImportParse.toCsv(t, list, { acts: S().activities }))
-      .then(r => { if (r === 'download') toast(`${list.length}${u}을 엑셀 파일(CSV)로 내려받았어요`); })
+    // 2026-12-22: 진짜 엑셀 파일(.xlsx)로 (예전엔 CSV)
+    const label = S().industryName || t.name, name = ImportParse.fileName(label, today(), 'xlsx');
+    ImportParse.download(name, XlsxRead.write(ImportParse.toRows(t, list, { acts: S().activities }), customerWord(t)))
+      .then(r => { if (r === 'download') toast(`${list.length}${u}을 엑셀 파일로 내려받았어요`); })
       .catch(e => toast('내보내지 못했어요: ' + (e && e.message || e)));
   }
   /** 엑셀 · CSV 가져오기: 붙여넣기 또는 파일 → 칸 자동 맞춤 → 미리보기 → 등록 */
   function importSheet() {
     const t = tpl();
+    document.querySelectorAll('.sp-toast').forEach(x => x.remove());   // 방금 뜬 안내 글이 미리보기 표를 가리지 않게
     const m = modal(`<h2>엑셀로 ${esc(customerWord(t))} 가져오기</h2>
       <p class="sp-muted">엑셀에서 고객 목록 칸을 <b>복사</b>해 아래에 <b>붙여넣기</b> 하세요. 첫 줄에 '이름 · 전화 · 회사 · 주소' 같은 제목이 있으면 칸을 자동으로 맞춰요.</p>
       <textarea class="sp-paste" rows="6" placeholder="이름&#9;전화&#9;회사&#10;김민수&#9;010-1234-5678&#9;한빛물산"></textarea>
@@ -1104,18 +1133,37 @@ const Sales = (() => {
   function importPreview(r) {
     const t = tpl(), LAB = { name: '이름', phone: '전화', org: '회사', title: '직함', address: '주소', email: '이메일', memo: '메모', stage: '단계', birthday: '생일' };
     const ok = r.items.filter(x => !x.problem && !x.dup), dup = r.items.filter(x => x.dup).length, bad = r.items.filter(x => x.problem).length;
+    const fill = ImportParse.blanks(r.items, mine()), fillOf = new Map(fill.map(f => [digits(f.c.phone), f]));   // 이미 있는 고객의 빈 칸 (2026-12-22)
     const bd = r.items.some(x => x.birthday);   // 2026-12-15 점검: 생일이 하나도 없으면 칸을 빼서 주소가 네 줄로 꺾이지 않게
+    // 채울 고객 줄에는 실제로 들어갈 칸만 보여 줌 (이미 적혀 있어 안 바뀌는 칸은 빼고)
+    const shown = x => { const f = !x.problem && x.dup && fillOf.get(digits(x.phone)); return f ? Object.assign({ name: x.name, phone: x.phone, fills: true }, f.patch) : x; };
     const m = modal(`<h2>${r.items.length}줄을 읽었어요</h2>
       <p class="sp-muted">맞춘 칸: ${Object.keys(r.map).map(k => `<b>${LAB[k]}</b>`).join(' · ')}${r.hasHead ? '' : ' (제목이 없어 내용으로 짐작했어요)'}</p>
-      <div class="sp-impsum"><span class="ok">등록 ${ok.length}명</span>${dup ? `<span>같은 번호 ${dup}명 건너뜀</span>` : ''}${bad ? `<span class="bad">확인 필요 ${bad}줄 건너뜀</span>` : ''}${r.cut ? `<span class="bad">${ImportParse.MAX}명 넘는 ${r.total - ImportParse.MAX}줄은 다음에</span>` : ''}</div>
+      <div class="sp-impsum"><span class="ok">등록 ${ok.length}명</span>${dup ? `<span>같은 번호 ${dup}명 ${fill.length ? '이미 있음' : '건너뜀'}</span>` : ''}${bad ? `<span class="bad">확인 필요 ${bad}줄 건너뜀</span>` : ''}${r.cut ? `<span class="bad">${ImportParse.MAX}명 넘는 ${r.total - ImportParse.MAX}줄은 다음에</span>` : ''}</div>
+      ${fill.length ? `<label class="sp-chk sp-impfill"><input type="checkbox" data-fill checked><span><b>이미 있는 ${fill.length}명의 빈 칸 채우기</b><small>주소 · 생일처럼 비어 있던 칸만 넣어요. 적혀 있는 내용은 안 바뀌어요.</small></span></label>` : ''}
       <div class="sp-imptable"><table><thead><tr><th>이름</th><th>전화</th><th>회사 · 주소</th>${bd ? '<th>생일</th>' : ''}<th>단계</th></tr></thead><tbody>
-      ${r.items.slice(0, 30).map(x => `<tr class="${x.problem ? 'bad' : x.dup ? 'dup' : ''}"><td>${esc(x.name || '—')}</td><td>${esc(x.phone || '—')}</td><td>${esc([x.org, x.address].filter(Boolean).join(' · ') || '—')}</td>${bd ? `<td>${esc(x.birthday || '—')}</td>` : ''}<td>${esc(x.problem || (x.dup ? '이미 있음' : x.stage || t.stages[0]))}</td></tr>`).join('')}
+      ${r.items.slice(0, 30).map(shown).map(x => `<tr class="${x.problem ? 'bad' : x.fills ? 'fill' : x.dup ? 'dup' : ''}"><td>${esc(x.name || '—')}</td><td>${esc(x.phone || '—')}</td><td>${esc([x.org, x.title && x.fills ? x.title : '', x.address].filter(Boolean).join(' · ') || '—')}</td>${bd ? `<td>${esc(x.birthday || '—')}</td>` : ''}<td>${esc(x.problem || (x.fills ? '채움' : x.dup ? '이미 있음' : x.stage || t.stages[0]))}</td></tr>`).join('')}
       </tbody></table>${r.items.length > 30 ? `<p class="sp-muted small">… 외 ${r.items.length - 30}줄</p>` : ''}</div>
-      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-save ${ok.length ? '' : 'disabled'}>${ok.length}명 등록</button></div>`);
-    m.querySelector('[data-save]').onclick = e => {
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-save></button></div>`);
+    const sv = m.querySelector('[data-save]'), fc = m.querySelector('[data-fill]');
+    const label = () => {
+      const f = fc && fc.checked ? fill.length : 0;
+      sv.disabled = !ok.length && !f;
+      sv.textContent = [ok.length || !f ? `${ok.length}명 등록` : '', f ? `${f}명 빈 칸 채우기` : ''].filter(Boolean).join(' · ');
+    };
+    if (fc) fc.onchange = () => { label(); m.querySelectorAll('tr.fill, tr.fill-off').forEach(tr => { tr.className = fc.checked ? 'fill' : 'fill-off'; tr.lastElementChild.textContent = fc.checked ? '채움' : '이미 있음'; }); };
+    label();
+    sv.onclick = e => {
+      const todo = fc && fc.checked ? fill : [];
       e.target.disabled = true;
       act(async () => {
-        let n = 0;
+        let n = 0, k = 0;
+        for (const { c, patch } of todo) {
+          const old = {}; Object.keys(patch).forEach(x => { old[x] = c[x]; });
+          Object.assign(c, patch);
+          try { await DB.updateCustomer(c); } catch (x) { Object.assign(c, old); throw x; }   // 저장 못 하면 화면도 되돌림
+          k++; e.target.textContent = `빈 칸 채우는 중… ${k}/${todo.length}`;
+        }
         for (const x of ok) {
           const c = await DB.addCustomer({ templateId: S().templateId, name: x.name, phone: x.phone, stage: x.stage || t.stages[0],
             stageAt: today(), lastActivityAt: today(), fields: {}, birthday: x.birthday, ...ownerOf(false), source: 'excel',
@@ -1123,7 +1171,7 @@ const Sales = (() => {
           if (x.memo) await DB.addActivity(c, 'memo', { text: x.memo }, 'auto', today());
           n++; e.target.textContent = `등록 중… ${n}/${ok.length}`;
         }
-        tab = 0; closeModal(); toast(`${n}명을 가져왔어요`);
+        tab = 0; closeModal(); toast([n ? `${n}명을 가져왔어요` : '', k ? `${k}명의 빈 칸을 채웠어요` : ''].filter(Boolean).join(' · '));
       });
     };
   }

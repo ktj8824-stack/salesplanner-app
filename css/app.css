@@ -468,15 +468,15 @@ nav.tabs .mic-tab .mic { top: -34px; width: 60px; height: 60px; border-radius: 3
 .notices .sheet-head h3 { margin: 0; font-size: 20px; }
 .notice-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 65vh; overflow-y: auto; }
 .notice-list details { background: var(--porcelain); border-radius: 14px; padding: 0 14px; }
-.notice-list summary { list-style: none; min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+.notice-list summary { list-style: none; min-height: 56px; padding: 8px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
 .notice-list summary::-webkit-details-marker { display: none; }
-.notice-list .t { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 15.5px; }
-.notice-list .t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice-list .t { display: flex; align-items: flex-start; gap: 6px; min-width: 0; font-size: 15.5px; }
+.notice-list .t b { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }   /* 2026-12-21 점검: 제목이 한 줄에서 잘려 무슨 공지인지 모름 → 두 줄까지 */
 .notice-list em, .notice-list .new { flex: none; font-style: normal; font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 6px; }
 .notice-list em { background: var(--navy); color: #fff; }
 .notice-list .new { background: var(--signal-soft); color: var(--signal); }
 .notice-list small { flex: none; font-size: 12.5px; color: var(--slate); }
-.notice-list p { margin: 0 0 14px; font-size: 14.5px; line-height: 1.65; color: var(--ink-2); }
+.notice-list p { margin: 0; padding-bottom: 14px;   /* 바깥 여백이 상자 밖으로 새서 마지막 줄이 상자 끝에 붙던 것 */ font-size: 14.5px; line-height: 1.65; color: var(--ink-2); }
 .notices { width: 100%; min-width: 0; box-sizing: border-box; }
 .notice-list { width: 100%; box-sizing: border-box; }
 .notice-list li, .notice-list details { min-width: 0; box-sizing: border-box; width: 100%; }

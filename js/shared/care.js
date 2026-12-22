@@ -226,8 +226,12 @@
     return { rows, total: known.reduce((a, r) => a + r.total, 0), missing: rows.length - known.length };
   }
   const won = n => Number(n || 0).toLocaleString('ko-KR');
+  /** 12월 15일 (화) */
+  const dayLabel = d => (isYmd(d) ? `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일 (${'일월화수목금토'[new Date(d + 'T00:00:00Z').getUTCDay()]})` : '');
   function orderConfirm(name, o, priced) {
-    const when = [o.dateText || (o.date ? `${Number(o.date.slice(5, 7))}월 ${Number(o.date.slice(8))}일` : ''), o.time].filter(Boolean).join(' ');
+    // '내일'만 쓰면 문자를 늦게 본 사장님이 헷갈림 → 날짜 · 요일을 같이 (2026-12-22)
+    const near = /^(오늘|내일|모레)$/.test(o.dateText || '') ? o.dateText + ' ' : '';
+    const when = [o.date ? near + dayLabel(o.date) : o.dateText, o.time].filter(Boolean).join(' ');
     const list = priced.rows.map(r => `${r.label} ${r.qty}${r.unit}${r.odd ? `(평소 ${r.odd.avg}${r.unit}인데 맞으실까요?)` : ''}`).join(' · ');
     return `${plain(name).replace(/\s*(사장님|원장님)$/, '')} 사장님, ${when ? when + ' ' : ''}${list}${priced.total ? ` 합계 ${won(priced.total)}원` : ''} 보내 드릴게요.`.replace('사장님 사장님', '사장님');
   }
@@ -422,7 +426,7 @@
   const Care = {
     winOf,
     temp, memos, talk, careSteps, familyChances, referrals, referralLift, SHIP, ship, shipText,
-    grade, visitMix, routeToday, VISIT_TAGS, lastVisit, parseOrder, priceOrder, orderConfirm,
+    grade, visitMix, routeToday, VISIT_TAGS, lastVisit, parseOrder, priceOrder, orderConfirm, dayLabel,
     arOpen, arAdd, arPay, receivables, arMessage, parseMeeting, meetingPlan, dealWarn, pipeline,
     week, weekStart, picks, won, plain, _d: { add, diff, isYmd },
   };

@@ -130,9 +130,9 @@
    * @param t          업종 템플릿 (단계 · 업종 칸 제목)
    * @param customers  내보낼 고객
    * @param opts       { acts: 활동 기록(메모를 붙임), extra: [{ label, get(c) }] 맨 앞에 더할 칸 (본사: 담당) }
-   * @returns CSV 글자 (첫 글자 BOM — 엑셀이 한글을 깨뜨리지 않게)
+   * @returns [[제목…], [칸…], …]
    */
-  function toCsv(t, customers, opts) {
+  function toRows(t, customers, opts) {
     opts = opts || {};
     const acts = opts.acts || [], extra = opts.extra || [];
     const memos = {};
@@ -146,15 +146,34 @@
         day(c.nextContact && c.nextContact.date), c.nextContact && c.nextContact.task, day(c.lastActivityAt),
         ...fields.map(x => f[x.key]), m.join(' / ')];
     });
-    return '\uFEFF' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+    return [head, ...rows];
+  }
+  /** CSV 글자 (첫 글자 BOM — 엑셀이 한글을 깨뜨리지 않게) */
+  const toCsv = (t, customers, opts) => '\uFEFF' + toRows(t, customers, opts).map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+
+  /** 이미 있는 고객의 '비어 있는 칸'만 채울 것 찾기 (2026-12-22). 번호와 이름이 모두 같은 고객만 · 적혀 있는 칸은 안 건드림
+   *  @returns [{ c, patch: { address, birthday, … } }] */
+  const FILL = ['org', 'title', 'address', 'email', 'birthday'];
+  const same = v => String(v || '').replace(/\s+/g, '').toLowerCase();
+  function blanks(items, customers) {
+    const by = new Map();
+    for (const it of items) {
+      const d = digits(it.phone); if (!it.dup || it.problem || !d) continue;
+      const c = customers.find(x => digits(x.phone) === d && same(x.name) === same(it.name)); if (!c) continue;
+      const patch = by.get(c) || {};
+      FILL.forEach(k => { if (it[k] && !String(c[k] || '').trim() && !patch[k]) patch[k] = it[k]; });
+      if (Object.keys(patch).length) by.set(c, patch);
+    }
+    return [...by].map(([c, patch]) => ({ c, patch }));
   }
   /** 파일 이름: 세일즈플래너_고객_보험_2026-12-10.csv */
-  const fileName = (label, today) => `세일즈플래너_고객_${String(label || '').replace(/[\\/:*?"<>|·\s]+/g, '_').replace(/^_+|_+$/g, '')}_${today}.csv`;
+  const fileName = (label, today, ext) => `세일즈플래너_고객_${String(label || '').replace(/[\\/:*?"<>|·\s]+/g, '_').replace(/^_+|_+$/g, '')}_${today}.${ext || 'csv'}`;
   /** 폰은 공유 창(카톡 · 메일 · 드라이브), 컴퓨터는 바로 내려받기 */
-  function download(name, text) {
-    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+  function download(name, data) {
+    const type = /\.xlsx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv';
+    const blob = new Blob([data], { type: type === 'text/csv' ? 'text/csv;charset=utf-8' : type });
     try {
-      const file = new File([blob], name, { type: 'text/csv' });
+      const file = new File([blob], name, { type });
       if (root.matchMedia && root.matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
         return navigator.share({ files: [file], title: name }).then(() => 'share', e => (e && e.name === 'AbortError' ? 'cancel' : save()));
       }
@@ -167,7 +186,7 @@
     }
   }
 
-  const api = { parse, table, phone, birthday, MAX, toCsv, fileName, download };
+  const api = { parse, table, phone, birthday, MAX, toRows, toCsv, blanks, fileName, download };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ImportParse = api;
 })(typeof window !== 'undefined' ? window : globalThis);
