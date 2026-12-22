@@ -103,7 +103,55 @@
   /** 파일이 .xlsx 인지 (이름 또는 앞 두 바이트 'PK') */
   const isXlsx = (name, buf) => /\.xlsx$/i.test(name || '') || (buf && new Uint8Array(buf.slice ? buf.slice(0, 2) : buf)[0] === 0x50 && new Uint8Array(buf.slice ? buf.slice(0, 2) : buf)[1] === 0x4B);
 
-  const api = { rows, toText, isXlsx, serial };
+  // ───────── 엑셀 파일 만들기 (2026-12-22) — 시트 하나, 모든 칸을 '글자'로 (전화번호 앞 0 유지 · 수식으로 읽히지 않음) ─────────
+  let CRC = null;
+  function crc32(u) {
+    if (!CRC) CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+    let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  /** 압축 없이 묶기 [{ name, text }] → 파일 바이트 */
+  function pack(files) {
+    const te = new TextEncoder(), parts = [], dir = []; let off = 0;
+    for (const f of files) {
+      const n = te.encode(f.name), d = te.encode(f.text), crc = crc32(d);
+      const h = new DataView(new ArrayBuffer(30)), k = new DataView(new ArrayBuffer(46));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(12, 0x21, true);   // 날짜 1980-01-01
+      h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, n.length, true);
+      k.setUint32(0, 0x02014b50, true); k.setUint16(4, 20, true); k.setUint16(6, 20, true); k.setUint16(14, 0x21, true);
+      k.setUint32(16, crc, true); k.setUint32(20, d.length, true); k.setUint32(24, d.length, true); k.setUint16(28, n.length, true); k.setUint32(42, off, true);
+      parts.push(new Uint8Array(h.buffer), n, d); dir.push(new Uint8Array(k.buffer), n);
+      off += 30 + n.length + d.length;
+    }
+    const size = dir.reduce((s, x) => s + x.length, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+    const all = [...parts, ...dir, new Uint8Array(e.buffer)], out = new Uint8Array(off + size + 22);
+    let p = 0; for (const x of all) { out.set(x, p); p += x.length; }
+    return out;
+  }
+  const xesc = v => String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').slice(0, 32000)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const colName = i => { let s = ''; for (i++; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
+  /** [[제목…], [칸…]] → .xlsx 바이트. 첫 줄은 굵게 · 고정 */
+  function write(list, sheetName) {
+    const str = v => (Array.isArray(v) ? v.join(', ') : v == null || typeof v === 'object' ? '' : String(v));
+    const data = list.map(r => r.map(str)), X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PR = 'http://schemas.openxmlformats.org/package/2006';
+    const wide = s => [...s].reduce((n, ch) => n + (ch.charCodeAt(0) > 255 ? 2 : 1), 0);
+    const cols = (data[0] || []).map((_, i) => `<col min="${i + 1}" max="${i + 1}" width="${Math.min(40, Math.max(8, ...data.slice(0, 200).map(r => wide(r[i] || '') + 2)))}" customWidth="1"/>`).join('');
+    const body = data.map((r, y) => `<row r="${y + 1}">${r.map((v, x) => (v === '' ? '' : `<c r="${colName(x)}${y + 1}" s="${y ? 1 : 2}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`)).join('')}</row>`).join('');
+    const font = b => `<font>${b ? '<b/>' : ''}<sz val="11"/><name val="맑은 고딕"/></font>`;
+    return pack([
+      { name: '[Content_Types].xml', text: `${X}<Types xmlns="${PR}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+      { name: '_rels/.rels', text: `${X}<Relationships xmlns="${PR}/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { name: 'xl/workbook.xml', text: `${X}<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="${xesc(String(sheetName || '고객').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', text: `${X}<Relationships xmlns="${PR}/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>` },
+      // 칸 모양: 1 = 글자(엑셀에서 고쳐 써도 앞 0 이 안 지워짐), 2 = 굵은 제목
+      { name: 'xl/styles.xml', text: `${X}<styleSheet xmlns="${M}"><fonts count="2">${font(0)}${font(1)}</fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>` },
+      { name: 'xl/worksheets/sheet1.xml', text: `${X}<worksheet xmlns="${M}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${body}</sheetData></worksheet>` },
+    ]);
+  }
+
+  const api = { rows, toText, isXlsx, serial, write };
   root.XlsxRead = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

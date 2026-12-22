@@ -105,7 +105,7 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .sp-imptable table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .sp-imptable th, .sp-imptable td { padding: 6px 8px; border-bottom: 1px solid #f0f0f0; text-align: left; vertical-align: top; }
 .sp-imptable th { position: sticky; top: 0; background: #faf9f6; }
-.sp-imptable tr.dup td { color: #999; }
+.sp-imptable tr.dup td, .sp-imptable tr.fill-off td { color: #999; }
 .sp-imptable tr.bad td { color: #a5301f; }
 .small { font-size: 12px; }
 .sp-head { flex-wrap: wrap; row-gap: 10px; }
@@ -403,3 +403,10 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .sp-kinds .sp-chip.on em { color: #FFD48A; }
 .sp-kindnote { margin: 6px 0 0; }
 .sp-quick [data-sp=next] { grid-column: 1 / -1; }
+/* 2026-12-22: 찾은 이유 한 줄 · 이미 있는 고객 빈 칸 채우기 */
+.sp-rt .sp-why { margin-top: 3px; line-height: 1.4; }
+.sp-rt .sp-why b { font-size: inherit; font-weight: 600; margin-right: 2px; }
+.sp-why mark { background: #fbeecb; color: inherit; border-radius: 3px; padding: 0 1px; }
+.sp-impfill { margin: 4px 0 10px; }
+.sp-impfill small { display: block; color: var(--slate); margin-top: 2px; }
+.sp-imptable tr.fill td:last-child { color: #1d6b35; font-weight: 600; }

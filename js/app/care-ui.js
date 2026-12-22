@@ -467,7 +467,7 @@ const CareUI = (() => {
       out.innerHTML = `<h3>주문서 <span class="sp-muted">${pr.missing ? `단가 없는 품목 ${pr.missing}개` : '이 거래처 단가표'}</span></h3>
         <table class="sp-order"><tbody>${pr.rows.map(r => `<tr class="${r.odd ? 'odd' : ''}"><td>${esc(r.label)}</td><td>${r.qty}${esc(r.unit)}</td><td>${r.total != null ? won(r.total) : '—'}</td></tr>`).join('')}
           ${pr.total ? `<tr class="sum"><td>합계</td><td></td><td>${won(pr.total)}원</td></tr>` : ''}</tbody></table>
-        <p class="sp-muted small">배송 ${o.date ? `${md(o.date)}${o.time ? ' ' + o.time : ''}` : '날짜 못 찾음'}${o.dateText ? ` · "${esc(o.dateText)}"에서 읽음` : ''}</p>
+        <p class="sp-muted small">배송 <b data-when>${o.date ? `${Care.dayLabel(o.date)}${o.time ? ' ' + o.time : ''}` : '날짜 못 찾음'}</b><span data-from>${o.dateText ? ` · "${esc(o.dateText)}"에서 읽음` : ''}</span></p>
         ${pr.rows.filter(r => r.odd).map(r => `<p class="sp-alert">확인해 주세요 · 지난 ${r.odd.n}번은 ${esc(r.label)} <b>${r.odd.avg}${esc(r.unit)}</b>이었어요. 확인 문자에 함께 물어볼게요.</p>`).join('')}
         <label class="sp-field"><span>배송일</span><input type="date" name="d" value="${esc(o.date || U.addDays(today(), 1))}"></label>
         <label class="sp-chk"><input type="checkbox" name="credit" ${F(c).__creditStop ? 'disabled' : ''}> <span>외상 (받을 돈에 더하기)</span></label>
@@ -475,7 +475,15 @@ const CareUI = (() => {
         <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><a class="sp-btn sp-dark" href="#" data-save>${c.phone ? '주문 저장 + 문자' : '주문 저장'}</a></div>`;
       const a = out.querySelector('[data-save]'), msg = out.querySelector('[name=msg]');
       const sync = () => { a.href = c.phone ? MsgDraft.smsHref(c.phone, msg.value, /iPhone|iPad|iPod/.test(navigator.userAgent)) : '#'; };
-      msg.addEventListener('input', sync); sync();
+      let edited = false;
+      msg.addEventListener('input', () => { edited = true; sync(); }); sync();
+      // 배송일을 바꾸면 위 안내와 확인 문자의 날짜도 같이 (문자를 직접 고쳤으면 그대로 둠)
+      out.querySelector('[name=d]').addEventListener('change', e => {
+        const d = e.target.value; if (!D.isYmd(d)) return;
+        out.querySelector('[data-when]').textContent = `${Care.dayLabel(d)}${o.time ? ' ' + o.time : ''}`;
+        out.querySelector('[data-from]').hidden = d !== o.date;
+        if (!edited) { msg.value = Care.orderConfirm(c.name, Object.assign({}, o, { date: d, dateText: d === o.date ? o.dateText : '' }), pr); sync(); }
+      });
       a.addEventListener('click', e => {
         if (!c.phone) e.preventDefault();
         const d = out.querySelector('[name=d]').value, credit = out.querySelector('[name=credit]').checked;
