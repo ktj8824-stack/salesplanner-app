@@ -57,7 +57,7 @@
     const seen = new Set(), out = [];
     for (const a of actsOf(acts, c)) {
       const b = a.body || {};
-      if (b.message || b.todo || b.pk) continue;   // pk: 업종 서랍이 남긴 기록 (출석 · 샘플 · 사진 …)
+      if (b.message || b.todo || b.pk || b.paid || b.payUndo) continue;   // 입금 기록은 '기억할 것'이 아님   // pk: 업종 서랍이 남긴 기록 (출석 · 샘플 · 사진 …)
       let txt = a.kind === 'memo' ? b.text : a.kind === 'call' ? b.text : b.meeting ? b.meeting.text : '';
       txt = String(txt || '').replace(/\s+/g, ' ').trim();
       if (!txt || txt === '메시지 보냄' || seen.has(txt)) continue;
@@ -175,7 +175,7 @@
       const why = [];
       if (aLong && isYmd(last)) why.push(`${Math.floor(diff(today, last) / 7)}주째 못 감`);
       else if (n) why.push(`주기 ${F(c).cycle}${late > 0 ? ` · ${late}일 지남` : ''}`);
-      if (Number(F(c).unpaid) > 0) why.push(`미수 ${F(c).unpaid}만`);
+      if (Number(F(c).unpaid) > 0) why.push(`미수 ${Math.round(Number(F(c).unpaid) * 10) / 10}만`);
       out.push({ c, grade: g, late: late || 0, why, phone: g === 'C' });
     }
     return out.sort((a, b) => a.grade.localeCompare(b.grade) || b.late - a.late);
@@ -244,22 +244,48 @@
     const u = Number(F(c).unpaid) || 0;
     return u > 0 ? [{ d: F(c).__arSince || c.stageAt || c.lastActivityAt, a: u }] : [];
   }
-  const sum = l => Math.round(l.reduce((n, x) => n + Number(x.a || 0), 0) * 10) / 10;
+  // 저장은 만 원 단위 그대로 두고 소수 넷째 자리(= 1원)까지 (2026-12-24: 예전엔 천 원 단위로 반올림해 장부와 어긋났음)
+  const r4 = n => Math.round(Number(n || 0) * 10000) / 10000;
+  const sum = l => r4(l.reduce((n, x) => n + Number(x.a || 0), 0));
+  /** 만 원 → 원 (25.05 → 250500) · 글자 '250,500원' */
+  const toWon = m => Math.round(Number(m || 0) * 10000);
+  const wonText = m => won(toWon(m)) + '원';
   /** 외상 더하기 → 새 fields */
   function arAdd(fields, date, amount) {
     const f = Object.assign({}, fields), ar = arOpen({ fields: f, stageAt: date, lastActivityAt: date });
-    ar.push({ d: date, a: Math.round(Number(amount) * 10) / 10 });
+    ar.push({ d: date, a: r4(amount) });
     f.__ar = ar; f.unpaid = sum(ar); return f;
   }
-  /** 입금 → 오래된 외상부터 지움 */
-  function arPay(fields, amount, c) {
+  /** 입금 → 오래된 외상부터 지움. took(배열)을 주면 어느 날 외상에서 얼마를 지웠는지 담아 줌 (되돌리기용) */
+  function arPay(fields, amount, c, took) {
     const f = Object.assign({}, fields);
-    let left = Number(amount) || 0;
+    let left = r4(amount);
     const ar = arOpen(Object.assign({}, c, { fields: f })).map(x => Object.assign({}, x)).sort((a, b) => (a.d < b.d ? -1 : 1));
-    for (const x of ar) { const take = Math.min(x.a, left); x.a = Math.round((x.a - take) * 10) / 10; left -= take; if (left <= 0) break; }
+    for (const x of ar) { const take = Math.min(x.a, left); x.a = r4(x.a - take); left = r4(left - take); if (took && take > 0) took.push({ d: x.d, a: r4(take) }); if (left <= 0) break; }
     f.__ar = ar.filter(x => x.a > 0); f.unpaid = sum(f.__ar);
     if (!f.unpaid) { delete f.unpaid; f.__ar = []; }
     return f;
+  }
+  /** 입금 되돌리기 → 지웠던 외상을 원래 날짜로 다시 넣음 */
+  function arUndo(fields, took, c, today) {
+    const f = Object.assign({}, fields), ar = arOpen(Object.assign({}, c, { fields: f })).map(x => Object.assign({}, x));
+    for (const t of took || []) {
+      if (!(Number(t.a) > 0)) continue;
+      const d = isYmd(t.d) ? t.d : today, same = ar.find(x => x.d === d);
+      if (same) same.a = r4(same.a + Number(t.a)); else ar.push({ d, a: r4(t.a) });
+    }
+    f.__ar = ar.sort((a, b) => (a.d < b.d ? -1 : 1)); f.unpaid = sum(ar); return f;
+  }
+  /** 고객 칸에서 미수금을 직접 고쳤을 때: 줄면 오래된 것부터 지우고, 늘면 오늘 외상으로 더함 */
+  function arSet(fields, amount, c, today) {
+    const now = sum(arOpen(Object.assign({}, c, { fields }))), to = Math.max(0, r4(amount));
+    return to < now ? arPay(fields, r4(now - to), c) : to > now ? arAdd(fields, today, r4(to - now)) : Object.assign({}, fields);
+  }
+  /** 되돌릴 수 있는 최근 입금 (30일 안 · 이미 취소한 것 빼고) */
+  function payments(acts, today, id) {
+    const undone = new Set(acts.map(a => a.body && a.body.payUndo).filter(Boolean));
+    return acts.filter(a => a.body && a.body.paid && Array.isArray(a.body.took) && a.body.took.length && !undone.has(a.id) && (!id || a.customerId === id) && diff(today, a.date) <= 30)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   }
   /** 받을 돈 나이별 { total, b30, b60, over, n, list:[{c, total, oldest, days, risk}] } */
   function receivables(list, acts, today) {
@@ -273,10 +299,10 @@
         if (!oldest || x.d < oldest) oldest = x.d;
       }
       const days = isYmd(oldest) ? diff(today, oldest) : 0;
-      out.list.push({ c, total: Math.round(t * 10) / 10, oldest, days, risk: risk(c, acts, today, days) });
+      out.list.push({ c, total: r4(t), oldest, days, risk: risk(c, acts, today, days) });
       out.total += t; out.n++;
     }
-    ['total', 'b30', 'b60', 'over'].forEach(k => { out[k] = Math.round(out[k] * 10) / 10; });
+    ['total', 'b30', 'b60', 'over'].forEach(k => { out[k] = r4(out[k]); });
     out.list.sort((a, b) => b.risk.length - a.risk.length || b.days - a.days);
     return out;
   }
@@ -427,7 +453,7 @@
     winOf,
     temp, memos, talk, careSteps, familyChances, referrals, referralLift, SHIP, ship, shipText,
     grade, visitMix, routeToday, VISIT_TAGS, lastVisit, parseOrder, priceOrder, orderConfirm, dayLabel,
-    arOpen, arAdd, arPay, receivables, arMessage, parseMeeting, meetingPlan, dealWarn, pipeline,
+    arOpen, arAdd, arPay, arUndo, arSet, payments, toWon, wonText, receivables, arMessage, parseMeeting, meetingPlan, dealWarn, pipeline,
     week, weekStart, picks, won, plain, _d: { add, diff, isYmd },
   };
   root.Care = Care;

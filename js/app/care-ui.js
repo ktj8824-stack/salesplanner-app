@@ -137,15 +137,65 @@ const CareUI = (() => {
   }
 
   // ───────── 미수금 ─────────
+  /** 최근 입금 줄 — 잘못 적었으면 되돌리기 (2026-12-24) */
+  const payRow = (a, name) => `<div class="sp-stoprow"><span class="sp-rt"><b>${name ? esc(name) + ' · ' : ''}${Care.wonText(a.body.paid)}</b><small>${md(a.date)} 입금${a.body.late ? ' · 늦게 받음' : ''}</small></span><button class="sp-btn" data-sp="c-payundo" data-id="${esc(a.customerId)}" data-a="${esc(a.id)}">되돌리기</button></div>`;
+  function payRecent() {
+    const by = new Map(list().map(c => [c.id, c])), p = Care.payments(acts(), today()).filter(a => by.has(a.customerId)).slice(0, 5);
+    return p.length ? `<section class="sp-card"><h2>최근 입금</h2>${p.map(a => payRow(a, by.get(a.customerId).name)).join('')}<p class="sp-muted small">금액을 잘못 적었으면 되돌리고 다시 넣으세요. 지웠던 외상이 원래 날짜로 돌아와요.</p></section>` : '';
+  }
+  /** 외상 금액과 기록을 함께 저장 — 기록이 실패하면 금액도 원래대로 */
+  async function saveMoney(c, fields, body) {
+    const old = c.fields; c.fields = fields;
+    try { await SalesStore.updateCustomer(c); } catch (x) { c.fields = old; throw x; }
+    try { await SalesStore.addActivity(c, 'memo', body, 'user', today()); }
+    catch (x) { c.fields = old; await SalesStore.updateCustomer(c).catch(() => { }); throw x; }
+  }
+  function paidSheet(c) {
+    const due = Care.toWon(Care.arOpen(c).reduce((n, x) => n + Number(x.a), 0));
+    const read = v => Number(String(v).replace(/[^0-9]/g, '')) || 0;
+    const say = n => { const m = Math.floor(n / 10000), w = n % 10000; return n ? `${m ? won(m) + '만' : ''}${m && w ? ' ' : ''}${w || !m ? won(w) : ''}${w ? '원' : ' 원'}` : ''; };
+    const m = formSheet(`${esc(c.name)} · 입금 확인`, `<label class="sp-field"><span>받은 금액 (원)</span><input name="a" type="text" inputmode="numeric" maxlength="15" autocomplete="off" required value="${won(due)}"></label>
+        <p class="sp-muted small" data-say></p>
+        <label class="sp-chk"><input type="checkbox" name="late"> <span>약속한 날보다 늦게 받음</span></label>`, f => {
+        const n = read(f.a.value); if (!(n > 0)) return '금액을 넣어 주세요';
+        // 금액이 이상하면 한 번 더 확인 — 잘못 적어도 외상이 조용히 다 지워졌음 (2026-12-24 점검)
+        if (f.dataset.sure !== String(n)) {
+          const ask = n > due ? `받을 돈은 ${won(due)}원인데 ${won(n)}원을 적었어요. 더 받은 게 맞으면` : n < 1000 && due >= 1000 ? `${won(n)}원이라고 적었어요. ${won(n)}만 원이면 ${won(n * 10000)}으로 고쳐 주세요. ${won(n)}원이 맞으면` : '';
+          if (ask) { f.dataset.sure = String(n); return ask + ' 저장을 한 번 더 눌러 주세요.'; }
+        }
+        const late = f.late.checked;
+        K().act(async () => {
+          const took = [], fields = Care.arPay(c.fields, n / 10000, c, took);
+          if (late) fields.__miss = (Number(fields.__miss) || 0) + 1;
+          await saveMoney(c, fields, { text: `입금 ${won(n)}원`, paid: n / 10000, took, late });
+          K().closeModal(); K().toast(`입금 ${won(n)}원 · 남은 돈 ${Care.wonText(F(c).unpaid)}`);
+        });
+      }, `받을 돈 ${won(due)}원 · 오래된 외상부터 지워요`);
+    const i = m.querySelector('[name=a]'), out = m.querySelector('[data-say]');
+    const show = () => { const n = read(i.value), end = i.value.length - i.selectionEnd; i.value = n ? won(n) : ''; const at = Math.max(0, i.value.length - end); if (document.activeElement === i) i.setSelectionRange(at, at); out.textContent = say(n); m.querySelector('.sp-err').textContent = ''; };
+    i.addEventListener('input', show); show(); i.select();
+  }
+  function payUndo(c, id) {
+    const a = Care.payments(acts(), today(), c.id).find(x => x.id === id); if (!a) return K().toast('이미 되돌린 입금이에요');
+    const back = a.body.took.reduce((n, x) => n + Number(x.a), 0), w = Care.wonText(a.body.paid);
+    if (!confirm(`${c.name} 입금 ${w}을 취소할까요? 받을 돈이 ${Care.wonText(back)} 다시 늘어나요.`)) return;
+    K().act(async () => {
+      const fields = Care.arUndo(c.fields, a.body.took, c, today());
+      if (a.body.late) fields.__miss = Math.max(0, (Number(fields.__miss) || 0) - 1);
+      await saveMoney(c, fields, { text: `입금 취소 ${w}`, payUndo: a.id });
+      if (document.querySelector('.sp-modal')) { K().closeModal(); K().openCard(c.id); }
+      K().toast(`입금을 되돌렸어요 · 받을 돈 ${Care.wonText(F(c).unpaid)}`);
+    });
+  }
   function arView() {
     const r = Care.receivables(list(), acts(), today());
-    if (!r.n) return '<section class="sp-card"><h2>받을 돈</h2><p class="sp-muted">외상 주문을 받으면 여기에 나이별로 모여요. 주문 받기에서 \'외상\'을 체크하세요.</p></section>';
+    if (!r.n) return '<section class="sp-card"><h2>받을 돈</h2><p class="sp-muted">외상 주문을 받으면 여기에 나이별로 모여요. 주문 받기에서 \'외상\'을 체크하세요.</p></section>' + payRecent();
     const m = today().slice(0, 7);
     const sales = acts().filter(a => a.kind === 'visit' && a.body && a.body.order && String(a.date).startsWith(m)).reduce((n, a) => n + (a.body.order.total ? a.body.order.total / 10000 : Number(a.body.order.amount) || 0), 0);
-    const bar = (v, cls) => `<span class="${cls}" style="flex:${v || 0.01}">${man(v)}만</span>`;
+    const bar = (v, cls) => v <= 0 ? '' : `<span class="${cls}" style="flex:${v}">${man(v)}만</span>`;
     const risky = r.list.filter(x => x.risk.length);
     return `
-      <section class="sp-card"><h2>받을 돈 <b class="sp-bigline">${man(r.total)}만 원</b></h2>
+      <section class="sp-card"><h2>받을 돈 <b class="sp-bigline">${Care.wonText(r.total)}</b></h2>
         <p class="sp-muted small">거래처 ${r.n}곳${sales && r.total <= sales ? ` · 이번 달 매출의 ${Math.round(r.total * 100 / sales)}%` : ''}</p>
         <div class="sp-mix ar">${bar(r.b30, 'a')}${bar(r.b60, 'b')}${bar(r.over, 'c')}</div>
         <p class="sp-muted small">30일 안 · 31~60일 · 60일 넘음</p>
@@ -155,11 +205,11 @@ const CareUI = (() => {
         <p class="sp-muted small">폐업 전 흔한 모습이에요. 외상을 멈추고 현금 · 카드로 바꾸는 걸 검토해 보세요.</p>
         <div class="sp-actions"><button class="sp-btn" data-sp="c-stop" data-id="${esc(x.c.id)}">${F(x.c).__creditStop ? '외상 멈춤 풀기' : '외상 멈춤 표시'}</button>${x.c.phone ? `<button class="sp-btn sp-dark" data-sp="c-armsg" data-id="${esc(x.c.id)}">사장님께 연락</button>` : ''}</div></section>`).join('')}
       <section class="sp-card"><h2>거래처별</h2>
-        ${r.list.map(x => `<div class="sp-stoprow"><span class="sp-rt"><button class="sp-namebtn" data-sp="open" data-id="${esc(x.c.id)}"><b>${esc(x.c.name)}</b>${F(x.c).__creditStop ? ' <i class="sp-grade C">외상 멈춤</i>' : ''}</button><small>${man(x.total)}만 원 · ${x.days}일째${x.risk.length ? ' · 위험 ' + x.risk.length : ''}</small></span>
+        ${r.list.map(x => `<div class="sp-stoprow"><span class="sp-rt"><button class="sp-namebtn" data-sp="open" data-id="${esc(x.c.id)}"><b>${esc(x.c.name)}</b>${F(x.c).__creditStop ? ' <i class="sp-grade C">외상 멈춤</i>' : ''}</button><small>${Care.wonText(x.total)} · ${x.days}일째${x.risk.length ? ' · 위험 ' + x.risk.length : ''}</small></span>
           <button class="sp-btn" data-sp="c-paid" data-id="${esc(x.c.id)}">입금 확인</button></div>`).join('')}
         <p class="sp-tipline">밀린 기간에 맞춰 말투가 달라져요 (첫 안내 → 정중한 재요청 → 결제일 약속 받기). 매일 독촉 문자를 직접 쓰지 않아도 돼요.</p>
         ${r.list.filter(x => x.c.phone).length > 1 ? `<button class="sp-btn sp-gold sp-wide" data-sp="c-arall">${r.list.filter(x => x.c.phone).length}곳에 한 번에 보내기</button>` : ''}
-      </section>`;
+      </section>${payRecent()}`;
   }
 
   // ───────── 이번 달 수주 (기업형) ─────────
@@ -274,9 +324,10 @@ const CareUI = (() => {
         <p class="sp-muted small">마지막 방문 ${lastV ? md(lastV) + ` (${D.diff(td, lastV)}일 전)` : '기록 없음'}</p>
         ${tags.length ? `<p class="sp-memlabel">최근 방문에서</p><ul class="sp-mem">${tags.map(a => `<li>${md(a.date)} ${esc(a.body.tags.join(' · '))}${a.body.text ? ' — ' + esc(a.body.text) : ''}</li>`).join('')}</ul>` : ''}
         <button class="sp-btn sp-dark sp-wide" data-sp="c-visit" data-id="${esc(c.id)}">다녀옴 · 10초 기록</button></section>
-      <section class="sp-sec"><h3>받을 돈 ${ar.length ? `<b class="late">${man(ar.reduce((n, x) => n + x.a, 0))}만 원</b>` : ''}</h3>
-        ${ar.length ? ar.map(x => `<div class="sp-todo"><b>${md(x.d)}</b><span>${man(x.a)}만 원 · ${D.diff(td, x.d)}일째</span></div>`).join('') : '<p class="sp-muted small">외상 없음</p>'}
-        <div class="sp-actions">${ar.length ? `<button class="sp-btn" data-sp="c-paid" data-id="${esc(c.id)}">입금 확인</button>` : ''}<button class="sp-btn" data-sp="c-stop" data-id="${esc(c.id)}">${F(c).__creditStop ? '외상 멈춤 풀기' : '외상 멈춤 표시'}</button>${ar.length && c.phone ? `<button class="sp-btn" data-sp="c-armsg" data-id="${esc(c.id)}">입금 요청 글</button>` : ''}</div></section>
+      <section class="sp-sec"><h3>받을 돈 ${ar.length ? `<b class="late">${Care.wonText(ar.reduce((n, x) => n + x.a, 0))}</b>` : ''}</h3>
+        ${ar.length ? ar.map(x => `<div class="sp-todo"><b>${md(x.d)}</b><span>${Care.wonText(x.a)} · ${D.diff(td, x.d)}일째</span></div>`).join('') : '<p class="sp-muted small">외상 없음</p>'}
+        <div class="sp-actions">${ar.length ? `<button class="sp-btn" data-sp="c-paid" data-id="${esc(c.id)}">입금 확인</button>` : ''}<button class="sp-btn" data-sp="c-stop" data-id="${esc(c.id)}">${F(c).__creditStop ? '외상 멈춤 풀기' : '외상 멈춤 표시'}</button>${ar.length && c.phone ? `<button class="sp-btn" data-sp="c-armsg" data-id="${esc(c.id)}">입금 요청 글</button>` : ''}</div>
+        ${Care.payments(acts(), td, c.id).slice(0, 3).map(a => payRow(a)).join('')}</section>
       <section class="sp-sec"><h3>단가표 <span class="sp-muted">주문서 금액에 써요</span></h3>
         ${Object.keys(prices).length ? `<div class="sp-prices">${Object.entries(prices).map(([k, v]) => `<span>${esc(k)} <b>${won(v)}원</b> <button class="sp-link" data-sp="c-pricedel" data-id="${esc(c.id)}" data-k="${esc(k)}">빼기</button></span>`).join('')}</div>` : '<p class="sp-muted small">품목별 단가를 넣어 두면 카톡 주문을 붙여넣을 때 금액까지 계산돼요</p>'}
         <button class="sp-link" data-sp="c-priceadd" data-id="${esc(c.id)}">+ 단가 넣기</button></section>`;
@@ -487,7 +538,7 @@ const CareUI = (() => {
       a.addEventListener('click', e => {
         if (!c.phone) e.preventDefault();
         const d = out.querySelector('[name=d]').value, credit = out.querySelector('[name=credit]').checked;
-        const total = cur.pr.total, amount = total ? Math.round(total / 1000) / 10 : null;
+        const total = cur.pr.total, amount = total ? total / 10000 : null;
         K().act(async () => {
           const items = cur.pr.rows.map(r => `${r.label} ${r.qty}${r.unit}`).join(' · ');
           let f = Object.assign({}, c.fields, { items: items.slice(0, 60) });
@@ -497,7 +548,7 @@ const CareUI = (() => {
           await SalesStore.addActivity(c, 'visit', { order: { items, list: cur.o.items, total: total || null, amount, delivery: d || null, credit } }, 'user', today());
           await SalesStore.updateCustomer(c);
           if (c.phone) await SalesStore.addActivity(c, 'memo', { text: '주문 확인 문자', message: { channel: 'sms', ad: false, text: msg.value.slice(0, 1000) } }, 'user', today());
-          setTimeout(() => { K().closeModal(); K().toast(`주문을 저장했어요${credit && amount ? ` · 받을 돈 +${man(amount)}만 원` : ''}`); }, c.phone ? 400 : 0);
+          setTimeout(() => { K().closeModal(); K().toast(`주문을 저장했어요${credit && amount ? ` · 받을 돈 +${Care.wonText(amount)}` : ''}`); }, c.phone ? 400 : 0);
         });
       });
     };
@@ -577,14 +628,8 @@ const CareUI = (() => {
       case 'c-stop': if (c) K().act(async () => { setF(c, { __creditStop: F(c).__creditStop ? null : today() }); await SalesStore.updateCustomer(c); K().toast(F(c).__creditStop ? '외상 멈춤으로 표시했어요 · 주문 받을 때 알려 드려요' : '외상 멈춤을 풀었어요'); if (document.querySelector('.sp-modal')) { K().closeModal(); K().openCard(c.id); } }); break;
       case 'c-armsg': if (c) { const ar = Care.arOpen(c), tot = ar.reduce((n, x) => n + x.a, 0), days = ar.length ? Math.max(...ar.map(x => D.diff(today(), x.d))) : 0; K().reviewSend([{ c, reason: null }], 'care', '', { [c.id]: Care.arMessage(c, tot, days) }); } break;
       case 'c-arall': { const r = Care.receivables(list(), acts(), today()).list.filter(x => x.c.phone); K().reviewSend(r.map(x => ({ c: x.c, reason: null })), 'care', '', Object.fromEntries(r.map(x => [x.c.id, Care.arMessage(x.c, x.total, x.days)]))); break; }
-      case 'c-paid': if (c) formSheet(`${esc(c.name)} · 입금 확인`, `<label class="sp-field"><span>받은 금액 (만 원)</span><input name="a" type="number" inputmode="decimal" min="0" step="0.1" required value="${man(Care.arOpen(c).reduce((n, x) => n + x.a, 0)).replace(/,/g, '')}"></label>
-          <label class="sp-chk"><input type="checkbox" name="late"> <span>약속한 날보다 늦게 받음</span></label>`, f => {
-          const a = Number(f.a.value); if (!(a > 0)) return '금액을 넣어 주세요';
-          // 받을 돈보다 많으면 한 번 더 확인 — 15.5를 155로 잘못 적어도 외상이 조용히 다 지워졌음 (2026-12-24 점검)
-          const due = Math.round(Care.arOpen(c).reduce((n, x) => n + Number(x.a), 0) * 10) / 10;
-          if (a > due && f.dataset.over !== String(a)) { f.dataset.over = String(a); return `받을 돈은 ${man(due)}만 원인데 ${man(a)}만 원을 적었어요. 더 받은 게 맞으면 저장을 한 번 더 눌러 주세요.`; }
-          K().act(async () => { c.fields = Care.arPay(c.fields, a, c); if (f.late.checked) setF(c, { __miss: (Number(F(c).__miss) || 0) + 1 }); await SalesStore.addActivity(c, 'memo', { text: `입금 ${a}만 원`, paid: a }, 'user', today()); await SalesStore.updateCustomer(c); K().closeModal(); K().toast(`입금 ${man(a)}만 원 · 남은 돈 ${man(F(c).unpaid || 0)}만 원`); });
-        }, '오래된 외상부터 지워요'); break;
+      case 'c-paid': if (c) paidSheet(c); break;
+      case 'c-payundo': if (c) payUndo(c, el.dataset.a); break;
       case 'c-priceadd': if (c) formSheet(`${esc(c.name)} · 단가 넣기`, `<label class="sp-field"><span>품목</span><input name="k" maxlength="30" required placeholder="예: 양파 (20kg)"></label><label class="sp-field"><span>단가 (원)</span><input name="v" type="number" min="0" required placeholder="24000"></label>`, f => {
           const key = f.k.value.trim(), v = Number(f.v.value); if (!key || !(v >= 0)) return '품목과 단가를 넣어 주세요';
           if (Object.keys(F(c).__prices || {}).length >= 40) return '단가는 40개까지 넣을 수 있어요';

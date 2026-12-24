@@ -381,7 +381,7 @@ const Sales = (() => {
   const RES = { good: '좋음', hold: '고민 중', later: '다시 연락', noans: '안 받음', no: '거절' };
   const actText = a => a.kind === 'memo' && a.body.message ? `메시지 (${a.body.message.channel === 'sms' ? '문자' : '카톡'}${a.body.message.ad ? ' · 광고' : ''}) — ${a.body.message.text.replace(/\s+/g, ' ').slice(0, 40)}…`
     : a.body.meeting ? `미팅${a.body.meeting.minutes ? ' ' + a.body.meeting.minutes + '분' : ''} — ${a.body.meeting.text.slice(0, 50)}`
-    : a.body.paid ? `입금 ${Number(a.body.paid).toLocaleString('ko-KR')}만 원`
+    : a.body.paid ? `입금 ${Care.wonText(a.body.paid)}${S().activities.some(x => x.body && x.body.payUndo === a.id) ? ' (취소함)' : ''}`
     : a.kind === 'stage' ? `${a.body.from || '처음'} → ${a.body.to}` : a.kind === 'memo' ? a.body.text
     : a.kind === 'visit' && a.body.order ? `주문 ${a.body.order.items || ''}${a.body.order.total ? ' · ' + Number(a.body.order.total).toLocaleString('ko-KR') + '원' : a.body.order.amount ? ' · ' + Number(a.body.order.amount).toLocaleString('ko-KR') + '만 원' : ''}${a.body.order.credit ? ' · 외상' : ''}`
     : a.kind === 'visit' ? `방문${a.body.tags && a.body.tags.length ? ' · ' + a.body.tags.join(' · ') : ''}${a.body.text ? ' — ' + a.body.text : ''}`
@@ -391,7 +391,7 @@ const Sales = (() => {
   function fieldInput(f, v) {
     const ctl = f.type === 'select'
       ? `<select name="${f.key}"><option value="">선택</option>${f.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-      : `<input name="${f.key}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}"${f.hint ? ` placeholder="${esc(f.hint)}"` : ''}>`;
+      : `<input name="${f.key}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}"${f.type === 'number' ? ' step="any"' : ''} value="${esc(v)}"${f.hint ? ` placeholder="${esc(f.hint)}"` : ''}>`;
     return `<label class="sp-field"><span>${esc(f.label)}</span>${ctl}</label>`;
   }
   function openCard(id) {
@@ -439,6 +439,11 @@ const Sales = (() => {
       for (const f of t.fields) {
         let v = fd.get(f.key); if (f.type === 'number' && v !== '') v = Number(v);
         if (!T.fieldOk(f, v)) bad.push(f.label); else if (v === '' || v == null) delete fields[f.key]; else fields[f.key] = v;
+      }
+      // 미수금 칸을 직접 고치면 날짜별 외상도 같이 맞춤 (예전엔 '받을 돈'이 그대로였음)
+      if (!bad.length && t.fields.some(f => f.key === 'unpaid') && Number(fields.unpaid || 0) !== Number((c.fields || {}).unpaid || 0)) {
+        const was = Object.assign({}, fields, { unpaid: (c.fields || {}).unpaid }), nx = Care.arSet(was, fields.unpaid || 0, c, today());
+        fields.__ar = nx.__ar; if (nx.unpaid) fields.unpaid = nx.unpaid; else delete fields.unpaid;
       }
       const b = String(fd.get('_birthday') || '').trim();
       if (b && !/^\d{2}-\d{2}$/.test(b)) bad.push('생일(MM-DD)');
@@ -936,7 +941,7 @@ const Sales = (() => {
     return { kind: r.on || 'other', task: f.task, date: r.on === 'field' ? c.fields[r.field] : f.date, label: fl ? fl.label : '' };
   }
   function lastNote(c) {
-    const a = S().activities.find(x => x.customerId === c.id && ((x.kind === 'memo' && !x.body.message && x.body.text) || (x.kind === 'call' && x.body.text)));
+    const a = S().activities.find(x => x.customerId === c.id && ((x.kind === 'memo' && !x.body.message && !x.body.paid && !x.body.payUndo && x.body.text) || (x.kind === 'call' && x.body.text)));
     return a ? a.body.text : '';
   }
   /** 보낼 대상 묶음 */
