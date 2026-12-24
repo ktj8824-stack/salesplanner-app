@@ -92,7 +92,7 @@ const Sales = (() => {
     // 2026-12-08 점검: 고객 화면을 열어도 고객이 안 보임(6줄 뒤) · 검색이 없음 → 머리를 줄이고 검색 칸을 맨 위에
     box.innerHTML = `
       <header class="sp-head">
-        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="change">업종 바꾸기</button>${window.PackUI ? ' <button class="sp-link" data-pk="tools">내 도구</button>' : ''} <button class="sp-link" data-sp="words">우리 말로</button> <button class="sp-link" data-sp="export">엑셀로 내보내기</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
+        <div><div class="sp-sub">${esc(T.group(t).name)} · <b>${esc(t.name)}</b>${DB.live() ? '' : ' · 데모'} <button class="sp-link" data-sp="setup">설정</button></div><h1>${esc(customerWord(t))} 관리 <small class="sp-count">${list.length}</small></h1></div>
         <div class="sp-headbtns"><button class="sp-btn sp-gold" data-sp="send">메시지 보내기</button><button class="sp-btn" data-sp="import">엑셀 가져오기</button><button class="sp-btn sp-dark" data-sp="add">+ ${esc(customerWord(t))} 등록</button></div>
       </header>
       <div class="sp-search"><input type="search" data-search value="${esc(q)}" placeholder="이름 · 전화번호 · ${T.type(t).id === 'personal' ? '메모' : '회사 · 담당자'}로 찾기" aria-label="${esc(customerWord(t))} 찾기" enterkeyhint="search" autocomplete="off"></div>
@@ -259,7 +259,7 @@ const Sales = (() => {
     const t = tpl(), lock = DB.locked(id), fields = (t.fields || []).filter(f => !String(f.key).startsWith('__')).slice(0, 6);
     const note = [...document.querySelectorAll('.sp-toast')].map(x => { const s = x.textContent; x.remove(); return s; }).join(' · ');   // 알림이 '네' 버튼을 가려서 창 안으로
     const m = modal(`${note ? `<p class="sp-flownote">${esc(note)}</p>` : ''}<h2>'${esc(t.name)}'은 이렇게 진행돼요</h2>
-      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어 · 순서예요.' : '부르는 말이나 순서가 우리 영업과 다르면 지금 바꿔 두세요. 나중에 고객 화면 위 \'우리 말로\'에서도 바꿀 수 있어요.'}</p>
+      <p class="sp-muted">${lock ? '본사가 정한 우리 회사 용어 · 순서예요.' : '부르는 말이나 순서가 우리 영업과 다르면 지금 바꿔 두세요. 나중에 고객 화면 위 \'설정\'에서도 바꿀 수 있어요.'}</p>
       <div class="sp-flow">${t.stages.map(s => `<span class="sp-flowstep">${esc(s)}</span>`).join('<span class="sp-flowarrow" aria-hidden="true">→</span>')}</div>
       <p class="sp-flowmeta">목록 <b>${esc(customerWord(t))}</b> · 부를 때 <b>${esc(T.word(t, 'customer'))}</b> · 만나는 일 <b>${esc(T.word(t, 'visit'))}</b>${fields.length ? `<br><span class="sp-muted">기록 칸: ${fields.map(f => esc(f.label)).join(' · ')}</span>` : ''}</p>
       <div class="sp-actions sp-stack">
@@ -1195,24 +1195,39 @@ const Sales = (() => {
     };
   }
 
+  /** 설정 (2026-12-24) — 매일 쓰지 않는 메뉴 네 개를 한 곳에 (두 줄을 차지하던 것) */
+  function setupSheet() {
+    const t = tpl(), w = customerWord(t);
+    const rows = [
+      window.PackUI && ['tools', '내 도구', '보장 표 · 서류 · 견적처럼 필요한 도구만 켜기'],
+      ['words', '우리 말로', '단계 이름 · 부르는 말을 우리 회사 말로'],
+      ['export', '엑셀로 내보내기', `내 ${w} 목록을 엑셀 파일로 저장`],
+      ['change', '업종 바꾸기', `지금은 '${t.name}'`],
+    ].filter(Boolean);
+    const m = modal(`<h2>${esc(w)} 화면 설정</h2><div class="sp-setup">${rows.map(([k, l, d]) => `<button type="button" ${k === 'tools' ? 'data-pk="tools"' : `data-set="${k}"`}><b>${esc(l)}</b><small>${esc(d)}</small></button>`).join('')}</div>
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button></div>`);
+    m.querySelectorAll('[data-set]').forEach(b => { b.onclick = () => {
+      const k = b.dataset.set; closeModal();
+      if (k === 'words') wordsSheet(); else if (k === 'export') exportList(); else { picking = true; render(); window.scrollTo(0, 0); }
+    }; });
+  }
+
   function onClick(e) {
     const el = e.target.closest('[data-sp]'); if (!el || !box.contains(el)) return;
     const k = el.dataset.sp;
-    if (k === 'ind') switchTo(el.dataset.id, null, n => toast(`'${T.get(el.dataset.id).name}'(으)로 시작해요${n ? ` · 고객 ${n}명도 옮겼어요` : " · 도구는 '내 도구'에서 바꿔요"}`));
+    if (k === 'ind') switchTo(el.dataset.id, null, n => toast(`'${T.get(el.dataset.id).name}'(으)로 시작해요${n ? ` · 고객 ${n}명도 옮겼어요` : " · 도구는 고객 화면 위 '설정'에서 바꿔요"}`));
     else if (k === 'move-hidden') {
       const other = S().customers.filter(c => c.templateId !== S().templateId && !Samples.isSample(c));
       if (other.length && confirm(`다른 업종 고객 ${other.length}${unitOf(tpl())}을 '${tpl().name}'(으)로 옮길까요? 단계는 이 업종에 맞춰 바뀌어요.`)) act(async () => { const n = await DB.moveCustomers(other, S().templateId); toast(`${n}${unitOf(tpl())}을 옮겼어요`); });
     }
     else if (k === 'custom') customSheet();
-    else if (k === 'change') { picking = true; render(); }
+    else if (k === 'setup') setupSheet();
     else if (k === 'cancelpick') { picking = false; render(); }
     else if (k === 'order') orderSheet(el.dataset.id);
     else if (k === 'tab') { tab = Number(el.dataset.i); render(); }
     else if (k === 'open') openCard(el.dataset.id);
     else if (k === 'add') addCustomer();
     else if (k === 'import') importSheet();
-    else if (k === 'export') exportList();
-    else if (k === 'words') wordsSheet();
     else if (k === 'send') sendSheet();
     else if (k === 'sample-add') act(async () => { const n = await insertSamples(S().templateId); tab = 0; view = 'temp'; toast(`예시 ${n}${typeOf().id === 'personal' ? '명' : '곳'}을 넣었어요 · 홈에서 오늘 할 일도 보여요`); });
     else if (k === 'sample-del') { if (confirm('예시 고객과 그 기록 · 예시 일정을 모두 지울까요? 직접 넣은 고객은 그대로예요.')) act(async () => { const n = await removeSamples(); toast(`예시 ${n}개를 지웠어요`); }); }

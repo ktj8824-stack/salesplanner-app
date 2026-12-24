@@ -410,3 +410,15 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .sp-impfill { margin: 4px 0 10px; }
 .sp-impfill small { display: block; color: var(--slate); margin-top: 2px; }
 .sp-imptable tr.fill td:last-child { color: #1d6b35; font-weight: 600; }
+/* 2026-12-24: 설정 한 곳 · 미루기 날짜 · 가족 관계 · 도구 저장 단추 붙박이 · 말로 기록 한 줄 */
+.sp-setup { margin: 10px 0 6px; }
+.sp-setup button { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 13px 2px; color: inherit; font: inherit; cursor: pointer; }
+.sp-setup button b { display: block; font-size: 15px; }
+.sp-setup button small { color: var(--slate); font-size: 12.5px; }
+.sp-later { display: grid; gap: 8px; margin: 12px 0; }
+.sp-later .sp-btn { display: flex; justify-content: space-between; align-items: center; min-height: 50px; padding: 0 16px; }
+.sp-later .sp-btn small { color: var(--slate); font-weight: 400; font-size: 13px; }
+.sp-rels { margin: 10px 0 6px; }
+.pk-tools > .sp-actions { position: sticky; bottom: -28px; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); margin: 10px -18px -28px; padding: 10px 18px calc(14px + env(safe-area-inset-bottom, 0px)); }
+.sp-quick [data-sp=note] { grid-column: 1 / -1; min-height: 48px; font-size: 14.5px; }
+.sp-wrap .sp-head .sp-headbtns .sp-btn { white-space: normal; word-break: keep-all; line-height: 1.25; padding: 6px 8px; }   /* 아주 큰 글씨에서 글이 잘리지 않게 두 줄로 */
