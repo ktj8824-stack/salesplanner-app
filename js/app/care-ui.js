@@ -580,6 +580,9 @@ const CareUI = (() => {
       case 'c-paid': if (c) formSheet(`${esc(c.name)} · 입금 확인`, `<label class="sp-field"><span>받은 금액 (만 원)</span><input name="a" type="number" inputmode="decimal" min="0" step="0.1" required value="${man(Care.arOpen(c).reduce((n, x) => n + x.a, 0)).replace(/,/g, '')}"></label>
           <label class="sp-chk"><input type="checkbox" name="late"> <span>약속한 날보다 늦게 받음</span></label>`, f => {
           const a = Number(f.a.value); if (!(a > 0)) return '금액을 넣어 주세요';
+          // 받을 돈보다 많으면 한 번 더 확인 — 15.5를 155로 잘못 적어도 외상이 조용히 다 지워졌음 (2026-12-24 점검)
+          const due = Math.round(Care.arOpen(c).reduce((n, x) => n + Number(x.a), 0) * 10) / 10;
+          if (a > due && f.dataset.over !== String(a)) { f.dataset.over = String(a); return `받을 돈은 ${man(due)}만 원인데 ${man(a)}만 원을 적었어요. 더 받은 게 맞으면 저장을 한 번 더 눌러 주세요.`; }
           K().act(async () => { c.fields = Care.arPay(c.fields, a, c); if (f.late.checked) setF(c, { __miss: (Number(F(c).__miss) || 0) + 1 }); await SalesStore.addActivity(c, 'memo', { text: `입금 ${a}만 원`, paid: a }, 'user', today()); await SalesStore.updateCustomer(c); K().closeModal(); K().toast(`입금 ${man(a)}만 원 · 남은 돈 ${man(F(c).unpaid || 0)}만 원`); });
         }, '오래된 외상부터 지워요'); break;
       case 'c-priceadd': if (c) formSheet(`${esc(c.name)} · 단가 넣기`, `<label class="sp-field"><span>품목</span><input name="k" maxlength="30" required placeholder="예: 양파 (20kg)"></label><label class="sp-field"><span>단가 (원)</span><input name="v" type="number" min="0" required placeholder="24000"></label>`, f => {

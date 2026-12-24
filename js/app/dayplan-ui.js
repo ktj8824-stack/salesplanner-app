@@ -208,9 +208,11 @@ const DayPlanUI = {
       if (row.late) html += `<li class="dp-warn">이동 시간이 <b>${U.durLabel(row.late)}</b> 모자라요 — ${i + 1}번 약속을 ${H(row.start + row.late)} 뒤로 옮기거나 ${row.after ? `'${from}' 일정을` : `${i}번 머무는 시간을`} 줄여 주세요</li>`;
       else if (from) html += `<li class="dp-ev go"><span class="t">${H(row.leave)}</span><span>${from}에서 출발${row.slack >= 10 ? ` <small>끝나고 ${U.durLabel(row.slack)} 여유</small>` : ''}</span></li>`;
       html += move(i);
+      html += exBefore(row.start);
       html += `<li class="dp-stopl"><span class="t">${H(row.start)}</span><div><b>${i + 1}. ${name(i)}</b> <small>${H(row.start)}–${H(row.end)} · ${U.durLabel(row.stay)}${row.assumed ? '으로 잡음' : ''}${row.fixed ? ' · 약속' : ''}</small>
         ${row.clash ? `<small class="dp-clash">이미 있는 일정과 겹쳐요: ${row.clash.map(x => `${U.esc(x.title)} ${x.start}`).join(', ')}</small>` : ''}
         ${row.tight ? `<small class="dp-clash">끝나고 '${U.esc(row.tight.title)}'(${row.tight.start})까지 이동 시간이 빠듯해요</small>` : ''}</div></li>`;
+      html += exBefore(row.end);   // 이 약속과 겹치는 기존 일정은 바로 아래에 (시간 순서대로)
     });
     html += exBefore(r.rows[r.rows.length - 1].end + 1);
     html += `<li class="dp-ev end"><span class="t">${H(r.rows[r.rows.length - 1].end)}</span><span>마지막으로 넣은 곳 끝</span></li>`;
