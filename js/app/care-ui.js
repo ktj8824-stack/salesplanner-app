@@ -35,6 +35,23 @@ const CareUI = (() => {
     const meet = new Set(typeof Store !== 'undefined' && Store.byDate ? Store.byDate(td).filter(s => s.status !== 'cancelled' && s.briefing && s.briefing.customerId && U.at(s.date, s.end || s.start) > new Date()).map(s => s.briefing.customerId) : []);
     return Care.picks(t, list().filter(c => !meet.has(c.id) && !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => !(route && f.ruleId === 'cycle')), window.PackUI && PackUI.pickReason ? PackUI.pickReason() : null);
   }
+  /** 미루기 (2026-12-24: 내일만 되던 것 → 3일 뒤 · 다음 주도). 그 사이에 약속 · 챙길 날이 있으면 그날 다시 보여 줌 */
+  function laterSheet(c) {
+    const td = today(), dow = new Date(td + 'T00:00:00Z').getUTCDay(), mon = U.addDays(td, ((8 - dow) % 7) || 7);
+    const route = T.type(tpl()).id === 'route';
+    const due = T.followups(tpl(), c, td).filter(f => !(route && f.ruleId === 'cycle') && f.date > td).sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+    const opts = [['내일', U.addDays(td, 1)], ['3일 뒤', U.addDays(td, 3)], ['다음 주 월요일', mon]].filter((o, i, all) => all.findIndex(x => x[1] === o[1]) === i);
+    const m = K().modal(`<h2>${esc(c.name)} · 언제 다시 볼까요?</h2><p class="sp-muted">오늘 목록에서 빼고 그날 다시 보여 드려요.</p>
+      <div class="sp-later">${opts.map(([l, d]) => `<button type="button" class="sp-btn" data-d="${d}"><b>${l}</b><small>${Care.dayLabel(d)}</small></button>`).join('')}</div>
+      ${due && due.date < opts[opts.length - 1][1] ? `<p class="sp-tipline">${Care.dayLabel(due.date)}에 '${esc(due.task)}'이 있어요. 더 뒤로 미뤄도 그날은 보여 드릴게요.</p>` : ''}
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button></div>`);
+    m.querySelectorAll('[data-d]').forEach(b => { b.onclick = () => K().act(async () => {
+      const d = due && due.date < b.dataset.d ? due.date : b.dataset.d, old = c.fields;
+      c.fields = Object.assign({}, c.fields, { __snooze: d });
+      try { await SalesStore.updateCustomer(c); } catch (x) { c.fields = old; throw x; }
+      K().closeModal(); App.render(); K().toast(`${c.name}님은 ${d === U.addDays(td, 1) ? '내일' : Care.dayLabel(d)} 다시 보여 드릴게요`);
+    }); });
+  }
   const tempChip = tp => `<span class="sp-temp ${tp.level}">${tp.label}</span>`;
   const av = c => `<span class="sp-av">${esc(String(c.name)[0])}</span>`;
 
@@ -416,10 +433,7 @@ const CareUI = (() => {
       const k = el.dataset.care, c = el.dataset.id && byId(el.dataset.id);
       if (k === 'call' && c) K().markCall(c.id);   // 전화 앱은 그대로 열림
       else if (k === 'msg' && c) K().reviewSend([{ c, reason: K().reasonOf(c) }], 'care', '');
-      else if (k === 'later' && c) K().act(async () => {
-        c.fields = Object.assign({}, c.fields, { __snooze: U.addDays(today(), 1) });
-        await SalesStore.updateCustomer(c); App.render(); K().toast(`${c.name}님은 내일 다시 보여 드릴게요`);
-      });
+      else if (k === 'later' && c) laterSheet(c);
       else if (k === 'view') { K().setView(el.dataset.v); App.go('customers'); }
       else if (k === 'sample') K().act(async () => { const n = await K().insertSamples(K().S().templateId); K().toast(`예시 ${n}${unit()}을 넣었어요`); App.render(); });
       else if (k === 'teamok') { try { localStorage.setItem('sp_team_note_v1', '1'); } catch { /* */ } App.render(); }
@@ -473,6 +487,14 @@ const CareUI = (() => {
     f.onsubmit = e => { e.preventDefault(); const err = onSave(f); if (typeof err === 'string') m.querySelector('.sp-err').textContent = err; };
     const first = f.querySelector('input,select,textarea'); if (first) first.focus();
     return m;
+  }
+  /** 가족 관계를 눌러서 고르기 (직접 써도 됨) */
+  function relChips(m) {
+    const i = m.querySelector('[name=rel]'); i.blur();   // 자판이 먼저 올라와 단추를 가리지 않게
+    i.closest('label').insertAdjacentHTML('beforebegin', `<div class="sp-chips sp-rels">${['배우자', '아들', '딸', '아버지', '어머니', '형제자매'].map(x => `<button type="button" class="sp-chip" data-rel="${x}">${x}</button>`).join('')}</div>`);
+    const sync = () => m.querySelectorAll('[data-rel]').forEach(b => { b.classList.toggle('on', b.dataset.rel === i.value.trim()); });
+    m.querySelectorAll('[data-rel]').forEach(b => { b.onclick = () => { i.value = b.dataset.rel; sync(); }; });
+    i.addEventListener('input', sync);
   }
   /** 고객 고치고 저장 → 카드 다시 열기 */
   function saveAndReopen(c, mut, msg) {
@@ -636,10 +658,10 @@ const CareUI = (() => {
           saveAndReopen(c, async () => setF(c, { __prices: Object.assign({}, F(c).__prices, { [key]: v }) }));
         }); break;
       case 'c-pricedel': if (c) saveAndReopen(c, async () => { const p = Object.assign({}, F(c).__prices); delete p[el.dataset.k]; setF(c, { __prices: p }); }); break;
-      case 'c-famadd': if (c) formSheet(`${esc(c.name)} · 가족 더하기`, `<label class="sp-field"><span>관계</span><input name="rel" maxlength="10" required placeholder="배우자 · 딸 · 아버지"></label><label class="sp-field"><span>이름 (선택)</span><input name="name" maxlength="20"></label><label class="sp-field"><span>가입 · 구매 (선택)</span><input name="has" maxlength="30" placeholder="예: 실손 · 비워 두면 '다음 기회'"></label>`, f => {
+      case 'c-famadd': if (c) relChips(formSheet(`${esc(c.name)} · 가족 더하기`, `<label class="sp-field"><span>관계</span><input name="rel" maxlength="10" required placeholder="배우자 · 딸 · 아버지"></label><label class="sp-field"><span>이름 (선택)</span><input name="name" maxlength="20"></label><label class="sp-field"><span>가입 · 구매 (선택)</span><input name="has" maxlength="30" placeholder="예: 실손 · 비워 두면 '다음 기회'"></label>`, f => {
           if (!f.rel.value.trim()) return '관계를 적어 주세요';
           saveAndReopen(c, async () => setF(c, { __family: (F(c).__family || []).concat([{ rel: f.rel.value.trim(), name: f.name.value.trim(), has: f.has.value.trim() || false }]).slice(0, 12) }));
-        }); break;
+        })); break;
       case 'c-famdel': if (c) saveAndReopen(c, async () => setF(c, { __family: (F(c).__family || []).filter((_, j) => j !== i) })); break;
       case 'c-claimstart': if (c) saveAndReopen(c, async () => setF(c, { __claim: { open: today() } }), '청구 도움을 시작했어요'); break;
       case 'c-claim': if (c) K().act(async () => {

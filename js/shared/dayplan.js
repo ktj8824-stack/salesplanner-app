@@ -96,6 +96,20 @@
     },
 
     /**
+     * 늦거나 겹치는 i번째 약속을 옮길 만한 가장 빠른 시각 'HH:MM' (2026-12-24) — 기존 일정과 그 앞뒤 이동까지 피함.
+     * 다음 약속보다 늦어지거나 밤 10시를 넘기면 null (이때는 순서나 장소를 바꿔야 함)
+     */
+    suggest(r, i) {
+      const row = r && r.ok && r.rows[i]; if (!row || !(row.late || (row.clash && row.fixed))) return null;
+      const g = r.margins, gap = g.early + g.extra + g.buffer + row.travel;
+      let t = up5(row.start + (row.late || 0));
+      for (let n = 0; n <= r.busy.length; n++) { const b = r.busy.find(x => t - gap < x.e && t + row.stay + (x.s >= t ? gap : 0) > x.s); if (!b) break; t = up5(b.e + gap); }
+      const next = r.rows.slice(i + 1).find(x => x.fixed);
+      if (t === row.start || t + row.stay > 22 * 60 || (next && t >= next.start)) return null;
+      return hm(t);
+    },
+
+    /**
      * 실제 이동 시간을 넣어 다시 계산 (길찾기는 출발 시각에 따라 달라서 두 번까지 맞춤)
      * leg(i, departMin, row) → Promise<{ min, km, src }>  i=0 은 집 → 첫 장소 (row.after 가 있으면 그 기존 일정 → 이 장소)
      */

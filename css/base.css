@@ -1,5 +1,5 @@
 /* 세일즈플래너 — 공통 토큰 (비서 웹 · CEO 앱) */
-@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css');
+/* 글씨체(Pretendard)는 각 화면 머리에서 따로 불러옴 — 여기서 불러오면 바깥 서버가 막힐 때 화면이 안 나옴 (2026-12-24) */
 
 :root {
   --navy: #0F1B2D;        /* 기본 잉크 · 사이드바 · 헤더 */
