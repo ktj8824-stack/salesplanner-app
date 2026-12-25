@@ -9,6 +9,10 @@
   'use strict';
   const AD_START = 8, AD_END = 21;   // 광고는 오전 8시 ~ 오후 9시 전에만 (그 밖은 야간 동의가 따로 필요)
 
+  /** 전화를 안 받았을 때 남기는 문자 (2026-12-25) */
+  function missed(name, honor, me) {
+    return `${callName(name, honor)}, 안녕하세요.${me ? ` ${me}입니다.` : ''}\n전화드렸는데 바쁘신 것 같아 문자로 남겨요. 편하실 때 연락 주시면 감사하겠습니다.`;
+  }
   /** 부르는 이름: '남궁진 님' · '성수 한식당 사장님' · '이재훈 과장님' · '청운건설 담당자님' */
   function callName(name, honor) {
     name = String(name || '').trim(); honor = String(honor || '님');
@@ -125,7 +129,7 @@
     return `sms:${n}${ios ? '&' : '?'}body=${encodeURIComponent(text)}`;
   }
 
-  const api = { draft, adWrap, adTimeOk, smsHref, callName, reasonLine, SEASON, seasonNow };
+  const api = { missed, draft, adWrap, adTimeOk, smsHref, callName, reasonLine, SEASON, seasonNow };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.MsgDraft = api;
 })(typeof window !== 'undefined' ? window : globalThis);

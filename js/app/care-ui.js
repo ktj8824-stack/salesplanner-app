@@ -507,13 +507,27 @@ const CareUI = (() => {
     const c = byId(id); if (!c) return;
     const m = K().modal(`<h2>${esc(c.name)} · 다녀왔어요</h2><p class="sp-muted">해당하는 것만 누르고 저장 — 10초면 끝나요</p>
       <div class="sp-chips">${Care.VISIT_TAGS.map(x => `<button type="button" class="sp-chip" data-tag="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+      <div class="sp-again" hidden><p class="sp-memlabel">언제 다시 갈까요?</p><div class="sp-chips">${Care.againDays(today()).map(([l, d]) => `<button type="button" class="sp-chip" data-again="${d}">${esc(l)}</button>`).join('')}<button type="button" class="sp-chip" data-again="">원래 주기대로</button></div></div>
       <label class="sp-field"><span>한마디 (선택)</span><input name="t" maxlength="80" placeholder="예: 경쟁사 신제품 샘플 두고 감"></label>
       <div class="sp-actions"><button class="sp-btn" data-sp="close">닫기</button>${type() === 'route' ? `<button class="sp-btn sp-gold" data-ord>주문도 받기</button>` : ''}<button class="sp-btn sp-dark" data-save>저장</button></div>`);
-    const on = new Set();
-    m.querySelectorAll('[data-tag]').forEach(b => b.onclick = () => { const v = b.dataset.tag; if (on.has(v)) on.delete(v); else on.add(v); b.classList.toggle('on', on.has(v)); });
+    const on = new Set(), days = Care.againDays(today()), box = m.querySelector('.sp-again');
+    let to = (days.find(x => !/토/.test(x[0])) || days[0])[1];
+    const paint = () => {
+      m.querySelectorAll('[data-tag]').forEach(b => b.classList.toggle('on', on.has(b.dataset.tag)));
+      m.querySelectorAll('[data-again]').forEach(b => b.classList.toggle('on', b.dataset.again === to));
+      box.hidden = !on.has('못 만남');
+    };
+    m.querySelectorAll('[data-tag]').forEach(b => b.onclick = () => {
+      const v = b.dataset.tag, not = { '만남': '못 만남', '못 만남': '만남' }[v];
+      if (on.has(v)) on.delete(v); else { on.add(v); if (not) on.delete(not); }   // 둘은 함께 고를 수 없음
+      paint();
+    });
+    m.querySelectorAll('[data-again]').forEach(b => b.onclick = () => { to = b.dataset.again; paint(); });
     const save = then => K().act(async () => {
       await SalesStore.addActivity(c, 'visit', { tags: [...on], text: m.querySelector('[name=t]').value.trim() }, 'user', today());
-      setF(c, { __snooze: null }); await SalesStore.updateCustomer(c); K().closeModal(); K().toast('방문을 기록했어요'); if (then) then();
+      const miss = on.has('못 만남') && to;
+      setF(c, { __snooze: null, __again: miss ? { from: today(), to } : null }); await SalesStore.updateCustomer(c); K().closeModal();
+      K().toast(miss ? `${Care.dayLabel(to)} '오늘 들를 곳'에 다시 넣어 드릴게요` : '방문을 기록했어요'); if (then) then();
     });
     m.querySelector('[data-save]').onclick = () => save();
     const o = m.querySelector('[data-ord]'); if (o) o.onclick = () => save(() => orderSheet(c.id));

@@ -422,3 +422,10 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .pk-tools > .sp-actions { position: sticky; bottom: -28px; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); margin: 10px -18px -28px; padding: 10px 18px calc(14px + env(safe-area-inset-bottom, 0px)); }
 .sp-quick [data-sp=note] { grid-column: 1 / -1; min-height: 48px; font-size: 14.5px; }
 .sp-wrap .sp-head .sp-headbtns .sp-btn { white-space: normal; word-break: keep-all; line-height: 1.25; padding: 6px 8px; }   /* 아주 큰 글씨에서 글이 잘리지 않게 두 줄로 */
+
+/* 창 아래 단추를 크게, 같은 모양으로 (2026-12-25) — 취소 · 닫기보다 저장이 넓게 */
+.sp-modal .sp-actions > .sp-btn { flex: 1 1 auto; min-height: 50px; justify-content: center; text-align: center; }
+.sp-modal .sp-actions > .sp-btn.sp-dark { flex-grow: 2; }
+.sp-modal > .sp-btn[data-savemsg] { margin-top: 8px; min-height: 50px; }
+.sp-modal [hidden], .sp-chip[data-fold] { display: none !important; }
+.sp-chip.sp-morechip { border-style: dashed; color: var(--slate); }
