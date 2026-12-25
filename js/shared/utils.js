@@ -6,6 +6,8 @@ const U = {
   ymd(d) { return `${d.getFullYear()}-${U.pad(d.getMonth() + 1)}-${U.pad(d.getDate())}`; },
   hm(d) { return d ? `${U.pad(d.getHours())}:${U.pad(d.getMinutes())}` : ''; },
   today() { return U.ymd(new Date()); },
+  /** 받침에 맞는 토씨: U.jo('고객사', '이', '가') → '고객사가' */
+  jo(w, a, b) { const n = String(w).charCodeAt(String(w).length - 1) - 0xAC00; return w + (n >= 0 && n < 11172 && n % 28 ? a : b); },
   addDays(ymd, n) {
     const [y, m, d] = ymd.split('-').map(Number);
     return U.ymd(new Date(y, m - 1, d + n));

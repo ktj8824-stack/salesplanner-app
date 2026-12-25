@@ -66,6 +66,7 @@ body.app { padding-bottom: calc(80px + var(--sab, env(safe-area-inset-bottom)));
 .card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .card-actions > * { flex: 1 1 0; min-width: 96px; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; color: var(--ink); }
 .card-actions .primary { background: var(--navy); border-color: var(--navy); color: #fff; }
+.card-actions .danger { color: var(--signal); }
 .card-actions button:disabled { color: var(--ok); background: var(--ok-soft); border-color: var(--ok-soft); opacity: 1; }
 .fold { justify-self: center; font-size: 13px; color: var(--slate); min-height: 32px; }
 

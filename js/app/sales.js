@@ -17,7 +17,7 @@ const Sales = (() => {
   const mine = () => S().customers.filter(c => c.templateId === S().templateId);
   const customerWord = t => T.type(t).noun;
   /** 받침에 맞는 토씨: jo('고객', '은', '는') → '고객은' */
-  const jo = (w, a, b) => { const n = String(w).charCodeAt(String(w).length - 1) - 0xAC00; return w + (n >= 0 && n < 11172 && n % 28 ? a : b); };
+  const jo = U.jo;
 
   /** 팀 소속이면 새 고객은 회사 고객 (팀장도 봄). personal=true 면 가족 · 지인처럼 나만 보는 개인 고객 */
   const teamId = () => (DB.live() && typeof Store !== 'undefined' && Store.companyId) || null;
@@ -73,7 +73,7 @@ const Sales = (() => {
   /** 고객이 없으면 '예시 넣기', 예시가 있으면 '예시 모두 지우기' */
   function sampleBar(t, list) {
     const n = list.filter(Samples.isSample).length, w = customerWord(t);
-    if (!list.length) return `<section class="sp-card sp-sample"><b>아직 ${esc(w)}이 없어요</b><p class="sp-muted">'${esc(t.name)}' 예시 ${esc(w)} 12${T.type(t).id === 'personal' ? '명' : '곳'}과 통화 · 방문 · 메시지 기록, 오늘 일정을 넣어 모든 기능을 바로 써 볼 수 있어요. 예시는 언제든 한 번에 지워져요.</p>
+    if (!list.length) return `<section class="sp-card sp-sample"><b>아직 ${esc(jo(w, '이', '가'))} 없어요</b><p class="sp-muted">'${esc(t.name)}' 예시 ${esc(w)} 12${T.type(t).id === 'personal' ? '명' : '곳'}과 통화 · 방문 · 메시지 기록, 오늘 일정을 넣어 모든 기능을 바로 써 볼 수 있어요. 예시는 언제든 한 번에 지워져요.</p>
       <button class="sp-btn sp-gold sp-wide" data-sp="sample-add">예시 넣고 둘러보기</button></section>`;
     if (!n) return '';
     return `<p class="sp-samplebar"><span>예시 ${esc(w)} ${n}${T.type(t).id === 'personal' ? '명' : '곳'}이 들어 있어요 (가상 이름 · 번호)</span><button class="sp-link" data-sp="sample-del">예시 모두 지우기</button></p>`;
@@ -113,7 +113,7 @@ const Sales = (() => {
       </div>
       <div class="sp-list">
         ${rows.length ? rows.map(c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}</b><small>${esc(summary(t, c))}</small></span><span class="sp-muted">${esc(md(c.stageAt))}~</span></button>`).join('')
-          : `<p class="sp-muted" style="text-align:center;padding:24px 0">'${esc(stage)}' 단계 ${esc(customerWord(t))}이 없어요</p>`}
+          : `<p class="sp-muted" style="text-align:center;padding:24px 0">'${esc(stage)}' 단계 ${esc(jo(customerWord(t), '이', '가'))} 없어요</p>`}
       </div>`}
       </div>`;
   }
@@ -167,7 +167,7 @@ const Sales = (() => {
     if (q.trim()) {
       const hits = search(list, q);
       return `<div class="sp-list sp-found">${hits.length ? `<p class="sp-muted">${hits.length}${T.type(t).id === 'personal' ? '명' : '곳'} 찾았어요</p>${hits.map(row).join('')}`
-        : `<p class="sp-muted" style="text-align:center;padding:18px 0">'${esc(q)}'(으)로 찾은 ${esc(customerWord(t))}이 없어요</p><button class="sp-btn sp-wide" data-sp="add">+ ${esc(customerWord(t))} 등록</button>`}</div>`;
+        : `<p class="sp-muted" style="text-align:center;padding:18px 0">'${esc(q)}'(으)로 찾은 ${esc(jo(customerWord(t), '이', '가'))} 없어요</p><button class="sp-btn sp-wide" data-sp="add">+ ${esc(customerWord(t))} 등록</button>`}</div>`;
     }
     const rec = recentIds().map(id => list.find(c => c.id === id)).filter(Boolean).slice(0, 5);
     return rec.length ? `<div class="sp-recent"><small>최근 본</small>${rec.map(c => `<button class="sp-chip" data-sp="open" data-id="${c.id}">${esc(c.name)}</button>`).join('')}</div>` : '';
@@ -1105,7 +1105,7 @@ const Sales = (() => {
   /** 엑셀로 내보내기 (2026-12-10) — 지금 업종 고객 전부(예시 빼고). 내보낸 파일은 '엑셀 가져오기'로 다시 넣을 수 있어요 */
   function exportList() {
     const t = tpl(), all = mine(), list = all.filter(c => !Samples.isSample(c)), u = unitOf(t);
-    if (!list.length) return toast(`내보낼 ${customerWord(t)}이 없어요${all.length ? ' · 예시는 빼고 내보내요' : ''}`);
+    if (!list.length) return toast(`내보낼 ${jo(customerWord(t), '이', '가')} 없어요${all.length ? ' · 예시는 빼고 내보내요' : ''}`);
     // 2026-12-22: 진짜 엑셀 파일(.xlsx)로 (예전엔 CSV)
     const label = S().industryName || t.name, name = ImportParse.fileName(label, today(), 'xlsx');
     ImportParse.download(name, XlsxRead.write(ImportParse.toRows(t, list, { acts: S().activities }), customerWord(t)))

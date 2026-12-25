@@ -99,7 +99,7 @@ const CareUI = (() => {
     return `
       ${cooling.length ? `<p class="sp-alert"><b>관심 있던 ${esc(T.type(t).noun)} ${cooling.length}${unit()}이 식고 있어요</b><br>${cooling.slice(0, 3).map(r => `${esc(r.c.name)} ${r.tp.idle}일`).join(' · ')}째 연락 없음</p>` : ''}
       <div class="sp-chips">${[['all', '전체', rows.length], ['hot', '뜨거움', n.hot], ['warm', '따뜻함', n.warm], ['cool', '식는 중', n.cool]].map(([k, l, x]) => `<button type="button" class="sp-chip ${tempFilter === k ? 'on' : ''}" data-sp="c-tf" data-v="${k}">${l} <b>${x}</b></button>`).join('')}</div>
-      <div class="sp-list">${grp || `<p class="sp-muted" style="text-align:center;padding:24px 0">아직 ${esc(T.type(t).noun)}이 없어요. 위의 등록 · 엑셀 가져오기로 시작하세요</p>`}</div>
+      <div class="sp-list">${grp || `<p class="sp-muted" style="text-align:center;padding:24px 0">아직 ${esc(U.jo(T.type(t).noun, '이', '가'))} 없어요. 위의 등록 · 엑셀 가져오기로 시작하세요</p>`}</div>
       <p class="sp-note">온도는 최근 연락 · 통화 반응(좋음/고민/안 받음) · 단계 · 남은 날짜로 매겨요. 직접 고칠 필요 없어요.</p>`;
   }
 
@@ -149,7 +149,7 @@ const CareUI = (() => {
           ${x.phone && x.c.phone ? `<a class="sp-btn" href="tel:${esc(x.c.phone.replace(/[^0-9+]/g, ''))}" data-sp="call" data-id="${esc(x.c.id)}">전화로</a>` : `<button class="sp-btn" data-sp="order" data-id="${esc(x.c.id)}">주문</button>`}
           <button class="sp-btn sp-dark" data-sp="c-visit" data-id="${esc(x.c.id)}">다녀옴</button></div>`).join('')
           : '<p class="sp-muted">오늘 꼭 들를 곳은 없어요. 거래처 카드에 방문 주기와 등급(A·B·C)을 넣으면 순서를 짜 드려요.</p>'}
-        <p class="sp-note">'다녀옴'을 누르면 10초 기록 — 무슨 일이 있었는지가 남아 다음 방문 브리핑과 팀장 보고에 그대로 쓰여요.</p>
+        <p class="sp-note">'다녀옴'을 누르면 10초 기록 — 무슨 일이 있었는지가 남아 다음 방문 브리핑과 마감 보고에 그대로 쓰여요.</p>
       </section>`;
   }
 
@@ -195,7 +195,7 @@ const CareUI = (() => {
   function payUndo(c, id) {
     const a = Care.payments(acts(), today(), c.id).find(x => x.id === id); if (!a) return K().toast('이미 되돌린 입금이에요');
     const back = a.body.took.reduce((n, x) => n + Number(x.a), 0), w = Care.wonText(a.body.paid);
-    if (!confirm(`${c.name} 입금 ${w}을 취소할까요? 받을 돈이 ${Care.wonText(back)} 다시 늘어나요.`)) return;
+    if (!confirm(`${c.name} 입금 ${U.jo(w, '을', '를')} 취소할까요? 받을 돈이 ${Care.wonText(back)} 다시 늘어나요.`)) return;
     K().act(async () => {
       const fields = Care.arUndo(c.fields, a.body.took, c, today());
       if (a.body.late) fields.__miss = Math.max(0, (Number(fields.__miss) || 0) - 1);
@@ -245,7 +245,7 @@ const CareUI = (() => {
       <section class="sp-card"><h2>주간 보고 <span class="sp-muted">자동 작성</span></h2>
         <pre class="sp-report">${esc(b2bReport())}</pre>
         <p class="sp-note">미팅 뒤 1분 기록이 모여서 써져요. 금요일 보고서를 따로 쓰지 않아도 돼요.</p>
-        <div class="sp-actions"><button class="sp-btn" data-sp="c-copyrep">복사</button><button class="sp-btn sp-dark" data-sp="c-sendrep">팀장에게 보내기</button></div>
+        <div class="sp-actions"><button class="sp-btn" data-sp="c-copyrep">복사</button><button class="sp-btn sp-dark" data-sp="c-sendrep">${solo() ? '공유하기' : '팀장에게 보내기'}</button></div>
       </section>`;
   }
   function b2bReport() {
@@ -387,7 +387,7 @@ const CareUI = (() => {
     }).join('');
     const typeCard = ty === 'route' ? routeHome(t, td) : ty === 'b2b' ? b2bHome(t, td) : personalHome(t, td);
     let teamNote = false; try { teamNote = !!K().teamId() && localStorage.getItem('sp_team_note_v1') !== '1'; } catch { /* */ }
-    return `${teamNote ? `<section class="sp-card sp-sample"><b>팀 안내</b><p class="sp-muted">내가 등록한 ${esc(noun)}은 기본으로 <b>팀장도 함께 봐요</b>. 가족 · 지인처럼 나만 볼 분은 등록할 때 '개인 고객'에 체크해 주세요. 회사를 그만두면 회사 고객은 팀장에게 넘어가요.</p><button class="sp-btn sp-wide" data-care="teamok">알겠어요</button></section>` : ''}
+    return `${teamNote ? `<section class="sp-card sp-sample"><b>팀 안내</b><p class="sp-muted">내가 등록한 ${esc(U.jo(noun, '은', '는'))} 기본으로 <b>팀장도 함께 봐요</b>. 가족 · 지인처럼 나만 볼 분은 등록할 때 '개인 고객'에 체크해 주세요. 회사를 그만두면 회사 고객은 팀장에게 넘어가요.</p><button class="sp-btn sp-wide" data-care="teamok">알겠어요</button></section>` : ''}
       <section class="sp-card sp-today"><h2>오늘 — 연락할 사람</h2>
         <p class="sp-hi">${first ? esc(first) + '님, ' : ''}오늘은 <b>${pk.length}${unit()}</b>${pk.length ? (unit() === '명' ? '에게' : '에') + ' 연락하면 돼요' : ' — 급한 연락은 없어요'}</p>
         <div class="sp-tri"><div><b>${pk.length}</b><small>연락</small></div><div><b>${visits}</b><small>${esc(T.word(t, 'visit'))}</small></div><div class="${cool ? 'late' : ''}"><b>${cool}</b><small>식는 중</small></div></div>
@@ -470,11 +470,13 @@ const CareUI = (() => {
       ${Object.keys(w.moves).length ? `<h3>단계별 움직임</h3><div class="sp-movebar">${st.filter(s => w.moves[s]).map(s => `<span><b>${w.moves[s]}</b>${esc(s)}</span>`).join('')}</div>` : ''}
       ${conv != null ? `<p class="sp-muted small">${esc(pre)} → ${esc(st[wi])} 넘어가는 비율 ${conv}% (이번 달)</p>` : ''}
       <p class="sp-tipline"><b>다음 주 한 가지만</b><br>${tip}</p>
-      <div class="sp-actions"><button class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark" data-wsend>팀장에게 주간 보고 보내기</button></div>
+      <div class="sp-actions"><button class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark" data-wsend>${solo() ? '공유하기' : '팀장에게 주간 보고 보내기'}</button></div>
       <p class="sp-muted small">이 숫자 그대로 · 따로 쓸 필요 없음</p>`);
     m.querySelector('[data-wsend]').onclick = () => sendReport(text);
   }
+  const solo = () => typeof App !== 'undefined' && App.solo();   // 혼자 쓰면 보낼 팀장이 없음 → 카카오톡 · 문자로 공유
   async function sendReport(text) {
+    if (solo()) return App.share(text);
     try { await Store.send(text.slice(0, 1000)); K().closeModal(); K().toast('세일즈톡으로 보냈어요'); }
     catch (e) { try { await navigator.clipboard.writeText(text); K().toast('보내지 못해서 복사해 뒀어요: ' + (e.message || e)); } catch { K().toast('보내지 못했어요'); } }
   }

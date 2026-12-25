@@ -26,7 +26,17 @@
     EXAMPLES: ['길 막혀서 15분 늦어', '다음 상담 30분 미뤄 줘', '내일 오후 2시 김민수 고객 상담 잡아 줘, 수원역에서', '내일 첫 출발 몇 시야?'],
 
     /** ctx: { schedules, now(Date), profile } */
-    interpret(text, ctx) {
+    /** 혼자 쓰는 사람은 알릴 팀장이 없음 → 알림을 빼고 말도 바꿈 (2026-12-25: 받을 사람이 없는데 '팀장에게 알렸어요'라고 하던 것) */
+    interpret(text, ctx) { const r = this.understand(text, ctx); return ctx && ctx.solo ? this.forSolo(r) : r; },
+    forSolo(r) {
+      if (r.kind !== 'action') return r;
+      const n = r.notify; r.notify = null;
+      if (!r.changes.length && !r.draft) return { kind: 'answer', say: '어디로 바꿀지 같이 말씀해 주세요. 예: "장소 소담으로 바꿔 줘"' };
+      if (!r.changes.length && n) r.say = r.say.replace('늦는다고 팀장에게 알릴게요', '늦는다고 보낼 문자를 만들까요?').replace('?.', '?');
+      r.lines = r.lines.map(l => l.replace('팀장에게 알림 + 상대방에게 보낼 문자 초안', '상대방에게 보낼 문자 초안').replace('다시 계산하고 팀장에게도 알려요', '다시 계산해요').replace('취소하면 팀장에게 알려요 · 상대방', '상대방')).filter(l => !/팀장/.test(l));
+      return r;
+    },
+    understand(text, ctx) {
       const t = String(text || '').trim();
       if (!t) return { kind: 'unknown', say: '말씀을 못 들었어요. 다시 한 번 말씀해 주세요.' };
       const now = ctx.now || new Date();

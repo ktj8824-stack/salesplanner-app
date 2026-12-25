@@ -201,6 +201,12 @@ const App = {
   actualOf(s) { return Learn.actual(s, Store.messages()); },
   /** 혼자 쓰는 영업사원 (회사 없음) → 팀장에게 보낼 곳이 없음 */
   solo() { return Store.mode === 'supabase' && !Store.companyId; },
+  /** 카카오톡 · 문자 등으로 내보내기 (혼자 쓰는 사람의 마감 보고 · 주간 보고). 공유 창이 없는 기기는 복사 */
+  async share(text) {
+    if (navigator.share) { try { await navigator.share({ text }); return true; } catch (e) { if (e && e.name === 'AbortError') return false; } }
+    try { await navigator.clipboard.writeText(text); U.toast('복사했어요 · 카카오톡이나 문자에 붙여 넣어 주세요'); return true; }
+    catch { U.toast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요'); return false; }
+  },
   /** 이 일정의 고객 (고객 카드에서 잡은 일정 · 예시 일정) */
   custOf(s) { const id = s && s.briefing && s.briefing.customerId; return id && typeof Sales !== 'undefined' ? Sales.customer(id) : null; },
   /** 2026-12-05 실사용 점검: 늦을 때 기다리는 사람은 고객 → 고객에게 보낼 문자를 바로 열어요 (팀 소속이면 팀장에게도 알림) */
@@ -337,7 +343,7 @@ const App = {
       html += `<p class="drv-line eta ${e.late > 0 ? 'late' : ''}">${Icon.svg('car', 15)} 출발 ${U.hm(e.depart)} · 도착 예상 <b>${U.hm(e.at)}</b>${e.learned ? `<small>${e.slotLabel || '지난 기록'} 평균 ${e.min}분</small>` : ''}</p>`;
       if (e.late > 0) {
         const sent = msgs.some(m => m.ref === s.id && /늦을 것 같아요/.test(m.body) && m.at >= e.depart.toISOString());
-        html += `<div class="late-box"><span>${Icon.svg('alert', 16)} 약 <b>${e.late}분</b> 늦을 것 같아요</span>${s.visibility === 'private' ? '' : sent ? '<small>팀장에게 알렸어요</small>' : `<button class="btn" data-latenote="${s.id}" data-min="${e.late}">${this.custOf(s) ? '고객에게 알리기' : '팀장에게 알리기'}</button>`}</div>`;
+        html += `<div class="late-box"><span>${Icon.svg('alert', 16)} 약 <b>${e.late}분</b> 늦을 것 같아요</span>${s.visibility === 'private' || (this.solo() && !this.custOf(s)) ? '' : sent ? '<small>팀장에게 알렸어요</small>' : `<button class="btn" data-latenote="${s.id}" data-min="${e.late}">${this.custOf(s) ? '고객에게 알리기' : '팀장에게 알리기'}</button>`}</div>`;
       }
     }
     return html;
@@ -427,7 +433,7 @@ const App = {
       if (s.briefing && s.briefing.who) acts.push(`<button class="na" data-brief="${s.id}">${Icon.svg('file', 16)} 브리핑</button>`);
     }
     else if (s.briefing && s.briefing.who) acts.push(`<button class="na light" data-brief="${s.id}">${Icon.svg('file', 16)} 미팅 브리핑</button>`);
-    else if (!priv) acts.push(`<button class="na light" data-tabgo="chat">${Icon.svg('chat', 16)} 세일즈톡</button>`);   // 회사 안 회의: 길안내 대신
+    else if (!priv && !this.solo()) acts.push(`<button class="na light" data-tabgo="chat">${Icon.svg('chat', 16)} 세일즈톡</button>`);   // 회사 안 회의: 길안내 대신
     const act = this.actualOf(s);
     const canArrive = !overdue && departed && !act.arriveAt && s.mode !== 'none' && !mode.trip && pl.startAt > now;
     if (overdue) acts.unshift(`<button class="na light" data-departed="${s.id}">${Icon.svg('check', 16)} 출발했어요</button>`);
@@ -514,9 +520,13 @@ const App = {
     return `<div class="tl-item past"><span class="n">${U.esc(s.title)}</span>${rec || `<span class="done">${done ? '기록함' : '끝남'}</span>`}</div>`;
   },
 
+  privTag() { return this.solo() ? '개인 일정' : "팀장에겐 '바쁨'"; },
+  /** 내가 잡은 일정 (팀장이 넣어 준 일정은 '변경 요청'으로) → 시간 바꾸기 · 약속 취소를 바로 */
+  mineSch(s) { return s.visibility !== 'private' && s.createdBy !== 'secretary' && U.at(s.date, s.end || s.start) > new Date(); },
+
   row(s, isNext) {
     const priv = s.visibility === 'private';
-    if (priv) return `<div class="tl-item private" data-open="${s.id}"><span class="n">${Icon.svg('lock', 14)} ${U.esc(s.title)}</span><span class="tag">팀장에겐 '바쁨'</span></div>`;
+    if (priv) return `<div class="tl-item private" data-open="${s.id}"><span class="n">${Icon.svg('lock', 14)} ${U.esc(s.title)}</span><span class="tag">${this.privTag()}</span></div>`;
     const bits = [s.location ? U.esc(s.location) : '', s.end ? `${s.end}까지` : '', s.briefing && s.briefing.who ? '브리핑 있음' : ''].filter(Boolean).join(' · ');
     return `<div class="tl-item ${isNext ? 'is-next' : ''}" data-open="${s.id}"><span class="n">${U.esc(s.title)}<small>${s.ackAt ? '' : '<em>확인 대기</em>' + (bits ? ' · ' : '')}${bits}</small></span>
       ${s.ackAt ? `<span class="ok" aria-label="확인함">${Icon.svg('check', 16)}</span>` : `<button class="mini" data-ack="${s.id}">확인</button>`}</div>`;
@@ -532,12 +542,14 @@ const App = {
       it.kind === 'wake' && it.at > now   // 기상: '준비 50분 · 바꾸기' 단추 하나로 (이날만 준비 시간 바꾸기)
         ? `<li class="wake"><b>${U.hm(it.at)}</b><span>${U.esc(it.title)} <button class="prep-day" data-prepday="${s.date}" aria-label="이날만 준비 시간 바꾸기">${U.esc(it.detail || '')} · ${this.prepDays()[s.date] ? '이날만' : '바꾸기'}</button></span></li>`
         : `<li class="${it.kind} ${it.at < now ? 'done' : ''}"><b>${U.hm(it.at)}</b><span>${U.esc(it.title)}${it.detail ? ` <small>${U.esc(it.detail)}</small>` : ''}</span></li>`).join('')}</ol>` : '';
-    const badge = priv ? `<span class="tag">팀장에겐 '바쁨'</span>` : s.ackAt ? '<span class="badge ok">확인함</span>' : '<span class="badge warn">확인 대기</span>';
+    const badge = priv ? `<span class="tag">${this.privTag()}</span>` : this.solo() && s.ackAt ? '' : s.ackAt ? '<span class="badge ok">확인함</span>' : '<span class="badge warn">확인 대기</span>';
     const acts = [];
     if (!priv && !s.ackAt) acts.push(`<button class="primary" data-ack="${s.id}">확인</button>`);
     if (s.briefing && s.briefing.who) acts.push(`<button data-brief="${s.id}">${Icon.svg('file', 16)} 브리핑</button>`);
     if (s.location && go) acts.push(`<button data-navgo="${s.id}">${Icon.svg('nav', 16)} 길안내</button>`);
-    if (!priv) acts.push(`<button data-postpone="${s.id}" ${this.sentAbout(s.id, '미뤄') ? 'disabled' : ''}>${this.sentAbout(s.id, '미뤄') ? '변경 요청 보냄' : '변경 요청'}</button>`);
+    if (this.mineSch(s)) acts.push(...(s.trip ? [] : [`<button data-retime="${s.id}">${Icon.svg('clock', 16)} 시간 바꾸기</button>`]), `<button class="danger" data-cancelsch="${s.id}">약속 취소</button>`);
+    else if (!priv && this.solo()) { /* 끝난 일정 · 알릴 팀장 없음 */ }
+    else if (!priv) acts.push(`<button data-postpone="${s.id}" ${this.sentAbout(s.id, '미뤄') ? 'disabled' : ''}>${this.sentAbout(s.id, '미뤄') ? '변경 요청 보냄' : '변경 요청'}</button>`);
     else acts.push(`<button data-delprivate="${s.id}">삭제</button>`);
     return `<article class="card ${isNext ? 'is-next' : ''} ${priv ? 'private' : ''}">
       <div class="card-top"><span class="n"><strong>${priv ? Icon.svg('lock', 16) + ' ' : ''}${U.esc(s.title)}</strong><small>${[`${s.start}–${s.end}`, s.location ? U.esc(s.location) : '', go ? mode.label : ''].filter(Boolean).join(' · ')}</small></span>${badge}</div>
@@ -594,9 +606,9 @@ const App = {
     const rows = selList.map(s => {
       const priv = s.visibility === 'private';
       const sub = [s.end ? `${s.end}까지` : '', s.location ? U.esc(s.location) : ''].filter(Boolean).join(' · ');
-      const tag = priv ? '<span class="cv-tag priv">팀장에겐 \'바쁨\'</span>'
+      const tag = priv ? `<span class="cv-tag priv">${this.privTag()}</span>`
         : s.status === 'done' || sel < today ? '<span class="cv-tag done">끝남</span>'
-        : s.ackAt ? `<span class="cv-tag ok">${Icon.svg('check', 12)} 확인함</span>` : '<span class="cv-tag wait">확인 대기</span>';
+        : this.solo() && s.ackAt ? '' : s.ackAt ? `<span class="cv-tag ok">${Icon.svg('check', 12)} 확인함</span>` : '<span class="cv-tag wait">확인 대기</span>';
       return `<button type="button" class="cv-row" data-cal-open="${s.id}" data-date="${sel}">
         <span class="cv-t">${s.start}</span><span class="cv-bar" style="background:${this.calColor(s)}"></span>
         <span class="cv-body"><b>${priv ? Icon.svg('lock', 13) + ' ' : ''}${U.esc(s.title)}</b><small>${sub}</small></span>${tag}</button>`;
@@ -725,7 +737,7 @@ const App = {
           ${row('data-edit="contacts"', '연락처 고치기', '')}</div></section>
         <section class="group"><h2>영업</h2><div class="box">
           ${row('data-changeind', '업종', typeof Sales !== 'undefined' ? Sales.templateName() : '', typeof Sales !== 'undefined' && SalesStore.data.templateId ? Sales.typeOf().name + ' — 메뉴 · 단계 · 알림이 여기에 맞춰져요' : '')}
-          ${row('data-report="1"', '오늘 마감 보고', '', '방문 · 통화 · 단계 변화를 자동으로 정리해 팀장에게 보내요')}
+          ${row('data-report="1"', '오늘 마감 보고', '', this.solo() ? '방문 · 통화 · 단계 변화를 자동으로 정리해 드려요' : '방문 · 통화 · 단계 변화를 자동으로 정리해 팀장에게 보내요')}
           <div class="set-row static"><span class="l">자동 알림<small>다시 연락할 고객 아침 9시 · 마감 보고 저녁 6시</small></span></div></div></section>
         <section class="group"><h2>알림 · 화면</h2><div class="box">
           ${notifRow}
@@ -821,14 +833,75 @@ const App = {
     const rep = Sales.dayReport(U.today(), visits, this.profile().name);
     const m = this.modal(`<h3>오늘 마감 보고서</h3><p class="muted small" style="margin:0">방문 · 통화 · 기록을 모아 자동으로 썼어요. 고쳐서 보내도 돼요.</p>
       <textarea id="repText" rows="10" style="width:100%;margin:10px 0;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px">${U.esc(rep.text)}</textarea>
-      <div class="modal-foot"><button class="btn" data-close>닫기</button><button class="btn" data-copy>복사</button><button class="btn primary" data-sendrep>${U.esc(this.profile().secretaryName || '팀장')}님께 보내기</button></div>`);
+      <div class="modal-foot"><button class="btn" data-close>닫기</button><button class="btn" data-copy>복사</button><button class="btn primary" data-sendrep>${this.solo() ? '공유하기' : `${U.esc(this.profile().secretaryName || '팀장')}님께 보내기`}</button></div>`);
     const txt = () => m.querySelector('#repText').value.trim();
     m.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(txt()); U.toast('복사했어요'); } catch { U.toast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요'); } };
-    m.querySelector('[data-sendrep]').onclick = async () => { try { await Store.send(txt().slice(0, 1000)); m.remove(); U.toast('세일즈톡으로 보냈어요'); } catch (e) { U.toast('보내지 못했어요: ' + (e.message || e)); } };
+    m.querySelector('[data-sendrep]').onclick = async () => { if (this.solo()) { if (await this.share(txt())) m.remove(); return; } try { await Store.send(txt().slice(0, 1000)); m.remove(); U.toast('세일즈톡으로 보냈어요'); } catch (e) { U.toast('보내지 못했어요: ' + (e.message || e)); } };
+  },
+
+  /** 고객 카드의 '다음 약속'이 이 일정을 가리키면 함께 고침 (15:00 약속을 옮겼는데 카드에 옛 시각이 남지 않게) */
+  async nextOf(s, make) {
+    const c = this.custOf(s), n = c && c.nextContact;
+    if (!c) return null;
+    const same = n && n.date === s.date && (n.task || '').includes(s.start), v = make(same, n);
+    if (v === undefined) return null;
+    c.nextContact = v; await SalesStore.updateCustomer(c); return c;
+  },
+  /** 내가 잡은 일정의 날짜 · 시작 바꾸기 — 걸리는 시간은 그대로 */
+  retime(id) {
+    const s = Store.get(id); if (!s) return;
+    const min = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + m; }, dur = Math.max(10, min(s.end) - min(s.start) || 60);
+    const m = this.modal(`<h3>시간 바꾸기</h3><p class="muted small" style="margin:0">${U.esc(s.title)} · 지금 ${U.esc(this.dateTitle(s.date))} ${s.start}</p>
+      <form id="rtForm"><div class="form-list">
+          <label>날짜<input name="date" type="date" required value="${s.date}" min="${U.today()}"></label>
+          <label>시작<input name="start" type="time" required value="${s.start}"></label></div>
+        <p class="muted small" id="rtEnd" aria-live="polite" style="margin:8px 2px 0"></p>
+        <div class="modal-foot"><button type="button" class="btn" data-close>닫기</button><button class="btn primary">바꾸기</button></div></form>`);
+    const f = m.querySelector('#rtForm'), endOf = () => { const e = Math.min(min(f.start.value) + dur, 1439); return `${U.pad(Math.floor(e / 60))}:${U.pad(e % 60)}`; };
+    const next = () => ({ ...s, date: f.date.value, start: f.start.value, end: endOf() });
+    const hint = () => {
+      if (!f.date.value || !f.start.value) return;
+      const x = next(), w = Backtime.conflictsOn([...Store.byDate(x.date).filter(v => v.id !== id && v.status !== 'cancelled'), x], x.date).filter(v => v.a === x || v.b === x);
+      m.querySelector('#rtEnd').innerHTML = `${x.start}–${x.end} · 출발 시각과 알람도 새 시간으로 다시 맞춰요` + (U.at(x.date, x.start) < new Date() ? '<br><b style="color:var(--signal)">지난 시각이에요</b>' : w.length ? `<br><b style="color:var(--signal)">주의: ${U.esc(w[0].msg)}</b>` : '');
+    };
+    f.addEventListener('input', hint); hint();
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const x = next(); if (x.date === s.date && x.start === s.start) return m.remove();
+      if (U.at(x.date, x.start) < new Date()) return hint();
+      const btn = f.querySelector('.primary'), when = v => `${v.date !== s.date || x.date !== s.date ? this.dateTitle(v.date) + ' ' : ''}${v.start}`;
+      btn.disabled = true;
+      try {
+        const old = { ...s }, a = { ...(s.actual || {}) }; delete a.departAt; delete a.arriveAt;   // 옛 시각에 누른 '출발했어요'는 지움
+        await Store.upsert({ ...x, actual: a });
+        m.remove(); this.openId = null; this.render();
+        await this.nextOf(old, (same, n) => same ? { date: x.date, task: n.task.replace(old.start, x.start) } : undefined).catch(err => console.error(err));
+        const told = !this.solo() && await Store.send(`'${old.title}' 시간을 ${when(old)} → ${Assistant.ro(when(x))} 바꿨어요. 참고로 알려 드려요.`, { ref: id }).then(() => true, () => false);
+        U.toast(`${Assistant.ro(when(x))} 바꿨어요${told ? ' · 팀장에게도 알렸어요' : ''}`);
+      } catch (err) { btn.disabled = false; U.toast(window.Offline ? Offline.say(err) : '바꾸지 못했어요: ' + (err.message || err)); }
+    });
+  },
+  /** 약속 취소 — 지우지 않고 '취소됨'으로 두고, 고객이 잊히지 않게 내일 다시 연락할 사람에 넣어 줌 */
+  cancelSch(id) {
+    const s = Store.get(id); if (!s) return;
+    const c = this.custOf(s);
+    const m = this.modal(`<h3>약속을 취소할까요?</h3><p class="muted small" style="margin:0">${U.esc(s.title)} · ${U.esc(this.dateTitle(s.date))} ${s.start}<br>출발 알람도 함께 꺼져요.</p>
+      ${c ? `<label class="sp-chk" style="margin:14px 0 0"><input type="checkbox" id="cxNext" checked> <span>내일 ${U.esc(c.name)}님께 '약속 다시 잡기' 연락으로 넣기</span></label>` : ''}
+      <div class="modal-foot"><button class="btn" data-close>그대로 두기</button><button class="btn primary" data-yes>약속 취소</button></div>`);
+    m.querySelector('[data-yes]').onclick = async e => {
+      const again = !!m.querySelector('#cxNext:checked'); e.target.disabled = true;
+      try {
+        await Store.upsert({ ...s, status: 'cancelled' });
+        m.remove(); this.openId = null; this.render();
+        await this.nextOf(s, same => again ? { date: U.addDays(U.today(), 1), task: '약속 다시 잡기' } : same ? null : undefined).catch(err => console.error(err));
+        const told = !this.solo() && await Store.send(`'${s.title}' (${this.dateTitle(s.date)} ${s.start}) 약속이 취소됐어요. 참고로 알려 드려요.`, { ref: id }).then(() => true, () => false);
+        U.toast(`약속을 취소했어요${told ? ' · 팀장에게도 알렸어요' : ''}`);
+      } catch (err) { e.target.disabled = false; U.toast(window.Offline ? Offline.say(err) : '취소하지 못했어요: ' + (err.message || err)); }
+    };
   },
 
   addPrivate() {
-    const m = this.modal(`<h3>개인 일정 추가</h3><p class="muted small" style="margin:0">팀장에게는 이 시간이 '바쁨'으로만 보여요.</p>
+    const m = this.modal(`<h3>개인 일정 추가</h3><p class="muted small" style="margin:0">${this.solo() ? '새 약속을 잡을 때 이 시간은 비켜서 추천해요.' : "팀장에게는 이 시간이 '바쁨'으로만 보여요."}</p>
       <form id="privForm">
         <div class="form-list">
           <label>제목<input name="title" required placeholder="예: 가족 행사"></label>
@@ -1010,7 +1083,7 @@ const App = {
         const ci = window.CustAI && typeof Sales !== 'undefined' && typeof SalesStore !== 'undefined' && SalesStore.loaded && SalesStore.data.templateId ? CustAI.parse(text, Sales._kit.mine()) : null;
         if (ci) { renderEx({ kind: ci.kind, name: ci.c && ci.c.name }); return this.custAsk(ci, add, back); }
       } catch (e) { console.error(e); }
-      const r = Assistant.interpret(text, { schedules: Store.list(), now: new Date(), profile: this.profile() });
+      const r = Assistant.interpret(text, { schedules: Store.list(), now: new Date(), profile: this.profile(), solo: this.solo() });
       // 2026-12-14 점검: "내일 3시 남궁진 상담"이 고객 카드에 주소가 있어도 '장소 없음'으로 들어갔어요 → 고객 주소로 채움
       try {
         const mine = typeof Sales !== 'undefined' && SalesStore.loaded ? Sales._kit.mine() : [];
@@ -1026,7 +1099,7 @@ const App = {
       renderEx({ kind: 'plan' });
       if (r.kind !== 'action') return add('v-bot', U.esc(r.say));
       const op = (r.changes[0] || {}).op;
-      const yes = !r.changes.length ? '팀장에게 보내기' : op === 'cancel' ? '취소하기' : r.changes[0].schedule && !Store.get(r.changes[0].schedule.id) ? '등록하기' : '이대로 바꾸기';
+      const yes = !r.changes.length ? (r.notify ? '팀장에게 보내기' : '문자 만들기') : op === 'cancel' ? '취소하기' : r.changes[0].schedule && !Store.get(r.changes[0].schedule.id) ? '등록하기' : '이대로 바꾸기';
       const card = add('v-card', `<span class="k">확인해 주세요</span><b>${U.esc(r.say)}</b><ul>${r.lines.map(l => `<li class="${l.startsWith('주의') ? 'warn' : ''}">${U.esc(l)}</li>`).join('')}</ul>
         ${r.choices && r.choices.length ? `<div class="ai-pick"><span class="lbl">전에 좋았다고 한 곳</span>${r.choices.map((c, i) => `<button type="button" data-pick="${i}"><b>${U.esc(c.location)}</b><small>${U.esc(c.sub)}</small></button>`).join('')}</div>` : ''}
         <div class="ai-do"><button class="btn" data-no>${op === 'cancel' ? '그대로 두기' : '취소'}</button><button class="btn primary" data-yes>${yes}</button></div>`);
@@ -1042,10 +1115,14 @@ const App = {
       card.querySelector('[data-no]').addEventListener('click', () => { card.querySelector('.ai-do').innerHTML = '<span class="muted small">취소했어요</span>'; });
       card.querySelector('[data-yes]').addEventListener('click', async () => {
         try {
-          for (const c of r.changes) await Store.upsert(c.schedule);
+          for (const c of r.changes) {
+            const o = Store.get(c.schedule.id), old = o && { ...o };
+            await Store.upsert(c.schedule);
+            if (old) await this.nextOf(old, (same, n) => !same ? undefined : c.op === 'cancel' ? { date: U.addDays(U.today(), 1), task: '약속 다시 잡기' } : { date: c.schedule.date, task: n.task.replace(old.start, c.schedule.start) }).catch(err => console.error(err));
+          }
           if (r.notify) await Store.send(r.notify.body, { ref: r.notify.ref });
-          card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} ${r.changes.length ? '바꿨어요' : ''}${r.notify ? (r.changes.length ? '. ' : '') + '팀장에게 알렸어요' : ''}</span>`;
-          if (bd) { bd.pose('thumb', 2400); bd.say(r.changes.length ? '바꿨어요' : '팀장에게 알렸어요'); }
+          card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} ${r.changes.length ? '바꿨어요' : r.notify ? '' : '문자를 만들었어요'}${r.notify ? (r.changes.length ? '. ' : '') + '팀장에게 알렸어요' : ''}</span>`;
+          if (bd) { bd.pose('thumb', 2400); bd.say(r.changes.length ? '바꿨어요' : r.notify ? '팀장에게 알렸어요' : '문자를 만들었어요'); }
           if (r.draft) {
             const d = add('v-card draft', `<span class="k">상대방에게 보낼 문자 초안</span><p>${U.esc(r.draft)}</p><button class="btn" data-copy>복사</button>`);
             d.querySelector('[data-copy]').addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.draft); U.toast('복사했어요'); } catch { U.toast('복사하지 못했어요. 길게 눌러 복사해 주세요'); } });
@@ -1196,6 +1273,8 @@ const App = {
       U.toast('팀장에게 조정을 요청했어요');
     }));
     on('[data-addprivate]', () => this.addPrivate());
+    on('[data-retime]', el => this.retime(el.dataset.retime));
+    on('[data-cancelsch]', el => this.cancelSch(el.dataset.cancelsch));
     on('[data-dayplan]', el => DayPlanUI.open(el.dataset.dayplan || this.day));
     on('[data-visitnote]', el => { if (typeof Sales !== 'undefined') Sales._kit.noteSheet(el.dataset.visitnote, 0, { visit: true }); });
     on('[data-gotab]', b => this.go(b.dataset.gotab));
@@ -1262,7 +1341,7 @@ const App = {
     const out = Sales.due(2).filter(f => !f.overdue).map(f => ({ id: `sp-f-${f.customerId}-${f.ruleId}-${f.date}`, at: U.at(f.date, '09:00'), title: '다시 연락할 고객', body: `${f.name} — ${f.task}` }));
     const visits = Store.byDate(U.today()).filter(s => s.status !== 'cancelled' && s.category === 'external');
     const rep = Sales.dayReport(U.today(), visits, '');
-    if (rep.counts.visits + rep.counts.calls + rep.counts.memos > 0) out.push({ id: 'sp-report-' + U.today(), at: U.at(U.today(), '18:00'), title: '오늘 보고서가 만들어졌어요', body: `방문 ${rep.counts.visits} · 통화 ${rep.counts.calls} · 메모 ${rep.counts.memos} — 눌러서 확인하고 보내기` });
+    if (rep.counts.visits + rep.counts.calls + rep.counts.memos > 0) out.push({ id: 'sp-report-' + U.today(), at: U.at(U.today(), '18:00'), title: '오늘 보고서가 만들어졌어요', body: `방문 ${rep.counts.visits} · 통화 ${rep.counts.calls} · 메모 ${rep.counts.memos} — 눌러서 확인하${this.solo() ? '세요' : '고 보내기'}` });
     return out;
   },
 
