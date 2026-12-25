@@ -562,7 +562,8 @@ const Sales = (() => {
       <label class="sp-field"><span>한마디 (선택)</span><textarea name="note" rows="3" placeholder="예: 샘플 반응 좋대. 다음 주 화요일에 다시 보재. 자료 메일로 보내 달래"></textarea></label>
       <div class="sp-actions">${SR ? '<button type="button" class="sp-btn" data-mic>말하기</button>' : ''}<button type="button" class="sp-btn" data-parse>정리하기</button></div>
       <div class="sp-plan" aria-live="polite"></div>
-      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${opts && opts.car ? '건너뛰고 길안내' : callMin || visit || called ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>`);
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${opts && opts.car ? '건너뛰고 길안내' : callMin || visit || called ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>
+      <button type="button" class="sp-btn sp-gold sp-wide" data-savemsg hidden>저장하고 문자 남기기</button>`);
     if (opts && opts.after) onClosed = opts.after;
     const ta = m.querySelector('textarea'), box2 = m.querySelector('.sp-plan');
     const draw = () => {
@@ -579,6 +580,7 @@ const Sales = (() => {
     m.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
       choice = b.dataset.mood;
       m.querySelectorAll('[data-mood]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+      m.querySelector('[data-savemsg]').hidden = !(choice === 'noans' && c.phone);   // 안 받으면 바로 문자 (2026-12-25)
       draw();
     });
     m.querySelector('[data-parse]').onclick = () => { parsed = ta.value.trim() ? NoteParse.parse(ta.value, today()) : null; draw(); };
@@ -603,7 +605,7 @@ const Sales = (() => {
       r.onerror = () => { mic.textContent = '말하기'; mic.disabled = false; toast('음성을 못 알아들었어요. 글로 적어 주세요'); };
       r.start();
     };
-    m.querySelector('[data-save]').onclick = () => {
+    const save = then => {
       if (ta.value.trim() && !parsed) parsed = NoteParse.parse(ta.value, today());
       if (parsed) { const keep = plan.items.map(i => i.on); plan = planFull(t, c, choice, parsed, word); plan.items.forEach((it, i) => { if (keep[i] === false) it.on = false; }); }
       if (fixedDate) plan.items.filter(x => x.k === 'next' || x.k === 'visit').forEach(x => { x.date = fixedDate; });
@@ -622,9 +624,12 @@ const Sales = (() => {
         }
         await DB.updateCustomer(c);
         closeModal();
+        if (then) return then();   // 이어서 문자 창 — 알림 말이 보내기 단추를 가리지 않게
         toast(plan.items.some(x => x.on && x.k === 'visit') ? `기록하고 ${md(plan.items.find(x => x.k === 'visit').date)} ${plan.items.find(x => x.k === 'visit').start} ${word} 일정 · 출발 알람까지 넣었어요` : plan.items.some(x => x.on) ? '기록하고 다음 할 일까지 정리했어요' : '기록했어요');
       });
     };
+    m.querySelector('[data-save]').onclick = () => save();
+    m.querySelector('[data-savemsg]').onclick = () => save(() => reviewSend([{ c, reason: null }], 'care', '', { [c.id]: MsgDraft.missed(c.name, T.word(t, 'honor'), (Store.profile() || {}).name || '') }));
     if (!callMin && !visit) ta.focus();
   }
 
@@ -973,9 +978,9 @@ const Sales = (() => {
     const allIdx = groups.findIndex(x => x.id === 'all');
     const m = modal(`<h2>${esc(noun)}에게 메시지 보내기</h2>
       <p class="sp-muted">누구에게 보낼지 고르면 사람마다 기록에 맞춰 다른 글을 써 드려요. 한 명씩 확인하고 내 폰 문자 · 카톡으로 보내요.</p>
-      <div class="sp-kinds" data-kinds><span>보낼 글</span>${kinds.map(([k, l]) => `<button type="button" class="sp-chip ${k === '' ? 'on' : ''}" data-kind="${k}">${esc(l)}${k && k === now ? ' <em>지금</em>' : ''}</button>`).join('')}</div>
+      <div class="sp-kinds" data-kinds><span>보낼 글</span>${kinds.map(([k, l]) => `<button type="button" class="sp-chip ${k === '' ? 'on' : ''}" data-kind="${k}" ${k && k !== now ? 'data-fold' : ''}>${esc(l)}${k && k === now ? ' <em>지금</em>' : ''}</button>`).join('')}<button type="button" class="sp-chip sp-morechip" data-more>더 보기</button></div>
       <p class="sp-muted small sp-kindnote" hidden></p>
-      <div class="sp-chips" data-groups>${groups.map((x, i) => `<button type="button" class="sp-chip ${i === gi ? 'on' : ''}" data-g="${i}" ${x.items.length ? '' : 'disabled'}>${esc(x.label)} <b>${x.items.length}</b></button>`).join('')}</div>
+      <div class="sp-chips" data-groups>${groups.map((x, i) => `<button type="button" class="sp-chip ${i === gi ? 'on' : ''}" data-g="${i}" ${x.items.length ? '' : 'disabled'} ${i !== gi && (/^st:/.test(x.id) || !x.items.length) ? 'data-fold' : ''}>${esc(x.label)} <b>${x.items.length}</b></button>`).join('')}<button type="button" class="sp-chip sp-morechip" data-more>단계별 더 보기</button></div>
       <fieldset class="sp-q" ${feat('adMessage') ? '' : 'hidden'}><legend>어떤 메시지인가요?</legend>
         <label class="sp-chk"><input type="radio" name="purpose" value="care" checked> <span><b>안부 · 일정 · 만기 안내</b><small>관계를 이어 가는 연락 — 누구에게나</small></span></label>
         <label class="sp-chk"><input type="radio" name="purpose" value="ad"> <span><b>상품 · 혜택 권유 (광고)</b><small>수신 동의한 ${esc(noun)}에게만 · (광고) 표시 자동 · 밤 9시~아침 8시 금지</small></span></label>
@@ -984,6 +989,7 @@ const Sales = (() => {
       <p class="sp-tipline" data-count></p>
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-go>글 만들기</button></div>`);
     const cnt = m.querySelector('[data-count]');
+    m.querySelectorAll('[data-more]').forEach(b => { const box = b.parentElement; if (!box.querySelector('[data-fold]')) return b.remove(); b.onclick = () => { box.querySelectorAll('[data-fold]').forEach(x => x.removeAttribute('data-fold')); b.remove(); }; });   // 자주 쓰는 것만 먼저 (2026-12-25)
     const pick = () => {
       const ad = !season && m.querySelector('[name=purpose]:checked').value === 'ad';
       const all = groups[gi].items, noPhone = all.filter(x => !x.c.phone).length, noOk = ad ? all.filter(x => x.c.phone && !adOk(x.c)).length : 0;

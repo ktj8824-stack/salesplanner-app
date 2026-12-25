@@ -169,6 +169,13 @@
     const out = [];
     for (const c of list) {
       const g = grade(c), last = lastVisit(acts, c) || c.lastActivityAt, n = CYCLE[F(c).cycle];
+      const re = again(acts, c);
+      if (re) {   // 못 만난 곳: 정한 날까지는 빼고, 그날부터는 맨 앞 묶음에 (2026-12-25)
+        if (re > today) continue;
+        const u = Number(F(c).unpaid);
+        out.push({ c, grade: g, late: diff(today, re), why: ['지난번 못 만남 · 다시 가기', ...(u > 0 ? [`미수 ${Math.round(u * 10) / 10}만`] : [])], phone: false, again: true });
+        continue;
+      }
       const late = isYmd(last) ? diff(today, last) - (n || 999) : null;
       const aLong = g === 'A' && (!isYmd(last) || diff(today, last) >= 21);
       if (!((n && late != null && late >= 0) || aLong)) continue;
@@ -178,7 +185,22 @@
       if (Number(F(c).unpaid) > 0) why.push(`미수 ${Math.round(Number(F(c).unpaid) * 10) / 10}만`);
       out.push({ c, grade: g, late: late || 0, why, phone: g === 'C' });
     }
-    return out.sort((a, b) => a.grade.localeCompare(b.grade) || b.late - a.late);
+    return out.sort((a, b) => a.grade.localeCompare(b.grade) || (b.again ? 1 : 0) - (a.again ? 1 : 0) || b.late - a.late);
+  }
+  /** 못 만나서 다시 가기로 한 날 (그 뒤에 다녀왔으면 null) — fields.__again = { from: 못 만난 날, to: 다시 갈 날 } */
+  function again(acts, c) {
+    const a = F(c).__again; if (!a || !isYmd(a.to) || !isYmd(a.from)) return null;
+    const last = lastVisit(acts, c);
+    return last && last > a.from ? null : a.to;
+  }
+  /** 다시 갈 날 고르기: 내일 · 이번 주 금요일 · 다음 주 월요일 (주말이 '내일'이면 월요일부터) */
+  function againDays(today) {
+    const w = new Date(today + 'T00:00:00Z').getUTCDay(), mon = add(today, ((8 - w) % 7) || 7), out = [];
+    if (w <= 4) out.push(['내일', add(today, 1)]);
+    if (w <= 3) out.push([w === 0 ? '금요일' : '이번 주 금요일', add(today, 5 - w)]);
+    if (w === 5) out.push(['내일 (토)', add(today, 1)]);
+    if (!out.some(x => x[1] === mon)) out.push(['다음 주 월요일', mon]);
+    return out;
   }
   const VISIT_TAGS = ['만남', '못 만남', '경쟁사 왔다 감', '불만 있음', '신제품 관심', '재고 많음'];
 
@@ -452,7 +474,7 @@
   const Care = {
     winOf,
     temp, memos, talk, careSteps, familyChances, referrals, referralLift, SHIP, ship, shipText,
-    grade, visitMix, routeToday, VISIT_TAGS, lastVisit, parseOrder, priceOrder, orderConfirm, dayLabel,
+    grade, visitMix, routeToday, again, againDays, VISIT_TAGS, lastVisit, parseOrder, priceOrder, orderConfirm, dayLabel,
     arOpen, arAdd, arPay, arUndo, arSet, payments, toWon, wonText, receivables, arMessage, parseMeeting, meetingPlan, dealWarn, pipeline,
     week, weekStart, picks, won, plain, _d: { add, diff, isYmd },
   };
