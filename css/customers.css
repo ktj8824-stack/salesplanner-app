@@ -429,3 +429,10 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .sp-modal > .sp-btn[data-savemsg] { margin-top: 8px; min-height: 50px; }
 .sp-modal [hidden], .sp-chip[data-fold] { display: none !important; }
 .sp-chip.sp-morechip { border-style: dashed; color: var(--slate); }
+
+/* 고객 지우기 (2026-12-25) */
+.sp-delc { display: block; margin: 16px auto 2px; padding: 10px 12px; font-size: 13px; color: var(--slate); }
+.sp-btn.sp-danger { background: var(--signal); border-color: var(--signal); color: #fff; flex-grow: 2 !important; }
+.sp-gonerow { flex-wrap: wrap; }
+.sp-gonerow .sp-rt { flex: 1 1 100%; }
+.sp-gonerow .sp-btn { flex: 1 1 0; }

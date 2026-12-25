@@ -18,6 +18,9 @@ const Store = {
   loginError: null,
   _subs: [],
 
+  /** 인터넷이 끊겨도 쓰기 (영업사원 앱에서만 · js/shared/offline.js) */
+  _off() { return (typeof window !== 'undefined' && window.Offline && this.role === 'ceo' ? window.Offline : null); },
+
   async init(role) {
     this.role = role;
     const cfg = window.CEOP_CONFIG || {};
@@ -30,15 +33,39 @@ const Store = {
     }
     if (!forced && cfg.SUPABASE_URL && cfg.SUPABASE_KEY && window.supabase) {
       this.mode = 'supabase';
-      this.client = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
-      const { data } = await this.client.auth.getSession();
-      if (!data.session) { this.needsLogin = true; this.data = this._empty(); return; }
-      try { await this._afterLogin(data.session.user); }
-      catch (err) { await this.client.auth.signOut(); this.loginError = err.message; this.needsLogin = true; this.data = this._empty(); }
+      const off = this._off(), sess = off && off.session(), snap = sess && await off.snap(sess.user.id);
+      this.client = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, off ? { global: { fetch: off.fetch.bind(off) } } : undefined);
+      if (snap) {
+        // 저장해 둔 내용이 있으면: 끊겼거나 4초 안에 대답이 없을 때 그걸로 먼저 열고, 연결되면 새 내용으로 바꿈
+        const go = navigator.onLine === false ? Promise.reject(Object.assign(new Error('offline'), { offline: true })) : this._connect();
+        const r = await Promise.race([go.then(() => 'ok', e => e), new Promise(ok => setTimeout(() => ok('slow'), off.WAIT))]);
+        if (r === 'ok') return;
+        if (r !== 'slow' && !off.isNet(r)) throw r;
+        await off.startWith(snap, sess);
+        go.then(() => off.back(), () => { });   // 늦게라도 연결되면 바로 새 내용으로
+        return;
+      }
+      await this._connect();
     } else {
       this.mode = 'demo';
       this._loadDemo();
       window.addEventListener('storage', e => { if (e.key === this.KEY) { this._loadDemo(); this._emit(); } });
+    }
+  },
+
+  /** 로그인 확인 + 불러오기. 인터넷 문제면 오류를 던지고, 로그인이 없거나 막힌 계정이면 needsLogin */
+  _connect() { return this._c || (this._c = this._connect1().finally(() => { this._c = null; })); },
+  async _connect1() {
+    const off = this._off(), { data, error } = await this.client.auth.getSession();
+    if (!data.session) {
+      if (off && error && off.isNet(error)) throw Object.assign(new Error('인터넷 연결이 약해서 서버에 연결하지 못했어요. 연결을 확인하고 다시 열어 주세요.'), { offline: true });
+      if (off && !off.off) { await off.wipeSnaps(); }
+      this.needsLogin = true; if (!off || !off.off) this.data = this._empty(); return;
+    }
+    try { await this._afterLogin(data.session.user); }
+    catch (err) {
+      if (off && !err.deny && !off.isAuth(err)) throw Object.assign(new Error('인터넷 연결이 약해서 서버에 연결하지 못했어요. 연결을 확인하고 다시 열어 주세요.'), { offline: true });   // 끊기거나 서버가 잠깐 바쁘다고 로그아웃시키지 않음
+      await this.client.auth.signOut(); this.loginError = err.message; this.needsLogin = true; if (!off || !off.off) this.data = this._empty();
     }
   },
 
@@ -111,15 +138,40 @@ const Store = {
   },
 
   // ───────── 쓰기 ─────────
+  /** 일정 쓰기 (서버). list: 다 쓴 뒤의 일정 모양 · run: 바로 올리는 함수. 끊겼으면 화면에 먼저 반영하고 나중에 올림 */
+  async _write(list, run) {
+    const off = this._off();
+    if (!off) { const { error } = await run(); if (error) throw error; await this._reload(); return; }
+    const was = this._base || new Map();
+    const ops = list.map(s => {
+      const row = this._toRow(s), label = `${s.date} ${s.title} 일정`;
+      if (!was.has(s.id)) return { t: 'sp_schedules', k: 'insert', id: s.id, row, label };
+      const d = off.diffRow(was.get(s.id), row, ['id', 'ceo_id', 'created_role']);
+      return d && { t: 'sp_schedules', k: 'patch', id: s.id, d, label };
+    });
+    const r = await off.write(ops, run);
+    if (r === 'sent' && await this._reload()) return;
+    for (const s of list) { was.set(s.id, JSON.parse(JSON.stringify(this._toRow(s)))); const i = this.data.schedules.findIndex(x => x.id === s.id); if (i >= 0) this.data.schedules[i] = { ...this.data.schedules[i], ...s }; else this.data.schedules.push({ ...s }); }
+    await off.save(); this._emit();
+  },
+  /** 서버가 아는 일정 모양 (끊긴 동안 고친 칸만 골라 올리려고) */
+  _rebase() { this._base = new Map(((this.data && this.data.schedules) || []).map(s => [s.id, JSON.parse(JSON.stringify(this._toRow(s)))])); },
+  async _writeDel(ids, run) {
+    const off = this._off();
+    if (!off) { const { error } = await run(); if (error) throw error; await this._reload(); return; }
+    const name = id => { const s = this.data.schedules.find(x => x.id === id); return s ? `${s.date} ${s.title} 일정 지우기` : '일정 지우기'; };
+    const r = await off.write(ids.map(id => ({ t: 'sp_schedules', k: 'delete', id, label: name(id) })), run);
+    if (r === 'sent' && await this._reload()) return;
+    this.data.schedules = this.data.schedules.filter(s => !ids.includes(s.id));
+    await off.save(); this._emit();
+  },
   async upsert(s) {
     if (!s.id) s.id = U.uid();
     if (!s.createdBy) s.createdBy = this.role;
     // 비서가 수정하면 CEO 확인을 다시 받음
     if (this.role === 'secretary') s.ackAt = null;
     if (this.mode === 'supabase') {
-      const { error } = await this.client.from('sp_schedules').upsert(this._toRow(s));
-      if (error) throw error;
-      await this._reload();
+      await this._write([s], () => this.client.from('sp_schedules').upsert(this._toRow(s)));
     } else {
       const i = this.data.schedules.findIndex(x => x.id === s.id);
       if (i >= 0) this.data.schedules[i] = { ...this.data.schedules[i], ...s }; else this.data.schedules.push(s);
@@ -130,9 +182,7 @@ const Store = {
 
   async remove(id) {
     if (this.mode === 'supabase') {
-      const { error } = await this.client.from('sp_schedules').delete().eq('id', id);
-      if (error) throw error;
-      await this._reload();
+      await this._writeDel([id], () => this.client.from('sp_schedules').delete().eq('id', id));
     } else {
       this.data.schedules = this.data.schedules.filter(s => s.id !== id);
       this._saveDemo();
@@ -144,9 +194,7 @@ const Store = {
     if (!list.length) return [];
     for (const s of list) { if (!s.id) s.id = U.uid(); if (!s.createdBy) s.createdBy = this.role; if (this.role === 'secretary') s.ackAt = null; }
     if (this.mode === 'supabase') {
-      const { error } = await this.client.from('sp_schedules').upsert(list.map(s => this._toRow(s)));
-      if (error) throw error;
-      await this._reload();
+      await this._write(list, () => this.client.from('sp_schedules').upsert(list.map(s => this._toRow(s))));
     } else {
       for (const s of list) {
         const i = this.data.schedules.findIndex(x => x.id === s.id);
@@ -160,9 +208,7 @@ const Store = {
   async removeMany(ids) {
     if (!ids.length) return;
     if (this.mode === 'supabase') {
-      const { error } = await this.client.from('sp_schedules').delete().in('id', ids);
-      if (error) throw error;
-      await this._reload();
+      await this._writeDel(ids, () => this.client.from('sp_schedules').delete().in('id', ids));
     } else {
       this.data.schedules = this.data.schedules.filter(s => !ids.includes(s.id));
       this._saveDemo();
@@ -174,9 +220,7 @@ const Store = {
     const s = this.data.schedules.find(x => x.id === id); if (!s) return;
     const actual = { ...(s.actual || {}), ...fields };
     if (this.mode === 'supabase') {
-      const { error } = await this.client.from('sp_schedules').update({ actual }).eq('id', id);
-      if (error) throw error;
-      await this._reload();
+      await this._write([{ ...s, actual }], () => this.client.from('sp_schedules').update({ actual }).eq('id', id));
     } else { s.actual = actual; this._saveDemo(); }
   },
 
@@ -185,9 +229,7 @@ const Store = {
     if (!ids.length) return;
     const at = new Date().toISOString();
     if (this.mode === 'supabase') {
-      const { error } = await this.client.from('sp_schedules').update({ ack_at: at }).in('id', ids);
-      if (error) throw error;
-      await this._reload();
+      await this._write(this.data.schedules.filter(s => ids.includes(s.id)).map(s => ({ ...s, ackAt: at })), () => this.client.from('sp_schedules').update({ ack_at: at }).in('id', ids));
     } else {
       this.data.schedules.forEach(s => { if (ids.includes(s.id)) s.ackAt = at; });
       this._saveDemo();
@@ -212,9 +254,7 @@ const Store = {
   async ack(id) {
     const at = new Date().toISOString();
     if (this.mode === 'supabase') {
-      const { error } = await this.client.from('sp_schedules').update({ ack_at: at }).eq('id', id);
-      if (error) throw error;
-      await this._reload();
+      await this._write(this.data.schedules.filter(s => s.id === id).map(s => ({ ...s, ackAt: at })), () => this.client.from('sp_schedules').update({ ack_at: at }).eq('id', id));
     } else {
       const s = this.data.schedules.find(x => x.id === id);
       if (s) { s.ackAt = at; this._saveDemo(); }
@@ -230,9 +270,11 @@ const Store = {
 
   /** ref: 관련 일정 id (비서 웹에서 '일정 열기'로 바로 이동) */
   async send(body, { urgent = false, ref = null } = {}) {
+    if (this.mode === 'supabase' && this._off() && this._off().off) throw new Error('인터넷이 끊겨서 세일즈톡을 보낼 수 없어요. 급하면 전화나 문자로 알려 주세요');
     const msg = { id: U.uid(), from: this.role, body: this.maskPrivate(String(body)).slice(0, 1000), urgent, ref, at: new Date().toISOString() };
     if (this.mode === 'supabase') {
       const { error } = await this.client.from('sp_messages').insert({ ceo_id: this.ceoId, sender_id: this.user.id, sender_role: this.role, body: msg.body, urgent, ref_id: ref });
+      if (error && this._off() && this._off().isNet(error)) { this._off().goOff(); throw new Error('인터넷이 끊겨서 보내지 못했어요. 급하면 전화나 문자로 알려 주세요'); }
       if (error) throw error;
       await this._reload();
     } else {
@@ -245,8 +287,11 @@ const Store = {
     this.data.profile = { ...this.data.profile, ...patch };
     if (this.mode === 'supabase') {
       if (this.role !== 'ceo') return; // 대표 설정은 대표만 바꿈
-      const { error } = await this.client.from('sp_profiles').update({ ...(patch.name ? { name: String(patch.name).trim().slice(0, 40) } : {}), settings: Object.fromEntries(Object.entries(this.data.profile).filter(([k]) => k !== 'name')) }).eq('id', this.ceoId);
-      if (error) throw error;
+      const off = this._off(), run = () => this.client.from('sp_profiles').update({ ...(patch.name ? { name: String(patch.name).trim().slice(0, 40) } : {}), settings: Object.fromEntries(Object.entries(this.data.profile).filter(([k]) => k !== 'name')) }).eq('id', this.ceoId);
+      if (!off) { const { error } = await run(); if (error) throw error; return; }
+      const set = {}, del = []; Object.entries(patch).forEach(([k, v]) => { if (k === 'name') return; if (v === undefined) del.push(k); else set[k] = v; });
+      await off.write([{ t: 'sp_profiles', k: 'patch', id: this.user.id, label: '내 설정', d: { set: patch.name ? { name: String(patch.name).trim().slice(0, 40) } : {}, merge: { settings: { set, del } } } }], run);
+      off.touch();
     } else this._saveDemo();
   },
 
@@ -278,6 +323,7 @@ const Store = {
   async deleteMe() {
     if (this.mode !== 'supabase') throw new Error('데모에서는 지울 계정이 없어요. 실제 계정에서는 여기서 바로 탈퇴할 수 있어요.');
     const r = await this._account({ action: 'delete_self', confirm: '탈퇴' });
+    if (this._off()) await this._off().wipe();
     try { await this.client.auth.signOut(); } catch { /* 계정이 이미 없음 */ }
     try { Object.keys(localStorage).filter(k => /^(ceo|CEOP|sp)_/i.test(k)).forEach(k => localStorage.removeItem(k)); } catch { /* */ }
     return r;
@@ -338,22 +384,33 @@ const Store = {
     const { data, error } = await this.client.auth.signInWithPassword({ email: this.loginEmail(id), password });
     if (error) throw new Error(/invalid/i.test(error.message) ? '아이디 또는 비밀번호가 맞지 않아요.' : error.message);
     try { await this._afterLogin(data.user); }
-    catch (err) { await this.client.auth.signOut(); throw err; }
+    catch (err) { if (!(this._off() && this._off().isNet(err))) await this.client.auth.signOut(); throw this._off() ? new Error(this._off().say(err)) : err; }
     this.needsLogin = false; this.loginError = null;
     this._emit();
   },
-  async signOut() { if (this.client) await this.client.auth.signOut(); location.reload(); },
+  async signOut() {
+    const off = this._off();
+    if (off && this.mode === 'supabase') {
+      if (off.pending && !confirm(`아직 올리지 못한 기록이 ${off.pending}개 있어요. 지금 로그아웃하면 사라져요.\n그래도 로그아웃할까요?`)) return;
+      await off.wipe();
+    }
+    if (this.client) await this.client.auth.signOut().catch(() => { });
+    if (off) try { localStorage.removeItem(off._sessKey()); } catch { /* */ }   // 끊긴 채 로그아웃해도 이 기기에서는 확실히
+    location.reload();
+  },
 
   async _afterLogin(user) {
     this.user = user;
     // 세일즈플래너에 등록된 계정인지, 이 화면에 맞는 역할인지 확인 (같은 서버의 다른 앱 계정은 막힘)
     const me = await this.client.from('sp_profiles').select('role, company_id, login_id').eq('id', user.id).maybeSingle();
     if (me.error) throw me.error;
-    if (!me.data) throw new Error('세일즈플래너 계정이 아니에요. 가입한 아이디로 로그인해 주세요.');
+    const deny = m => Object.assign(new Error(m), { deny: true });   // 이 앱을 쓸 수 없는 계정
+    if (!me.data) throw deny('세일즈플래너 계정이 아니에요. 가입한 아이디로 로그인해 주세요.');
     if (me.data.role !== this.role) {
       const where = { ceo: '영업사원 앱', secretary: '본사 웹', driver: '기사님 배차표' }[me.data.role];
-      throw new Error(`이 아이디는 ${where}용이에요.`);
+      throw deny(`이 아이디는 ${where}용이에요.`);
     }
+    if (this._off()) await this._off().use(user.id);
     this.companyId = me.data.company_id; this.myLogin = me.data.login_id;
     if (this.role === 'ceo') this.ceoId = user.id;
     else {
@@ -369,16 +426,31 @@ const Store = {
         this.reps = ids.map(id => ({ id, name: ((ps || []).find(p => p.id === id) || {}).name || '팀원' })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
       }
       // 본사 · 팀장은 팀원이 아직 없어도 들어올 수 있어요 (회사 코드로 팀원을 받음)
-      if (!this.ceoId && this.role !== 'secretary') throw new Error('연결된 팀장이 없어요. 본사에 연결을 요청해 주세요.');
+      if (!this.ceoId && this.role !== 'secretary') throw deny('연결된 팀장이 없어요. 본사에 연결을 요청해 주세요.');
     }
-    await this._reload();
+    const off = this._off();
+    if (off) {
+      // 밀린 기록이 있으면 먼저 올리고 새로 받음. 못 올렸으면 서버 내용으로 덮지 않음 (남긴 기록이 화면에서 사라져 보이지 않게)
+      if (!off.pending || await off.flush()) { await this._fetchAll(); off.touch(true); }
+      else if (!off.off) throw Object.assign(new Error('offline'), { offline: true });
+    }
+    else await this._reload();
+    this._linked = true;
     if (this.ceoId) this.client.channel('ceop-' + this.ceoId)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sp_schedules', filter: `ceo_id=eq.${this.ceoId}` }, () => this._reload().then(() => this._emit()))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sp_messages', filter: `ceo_id=eq.${this.ceoId}` }, () => this._reload().then(() => this._emit()))
       .subscribe();
   },
 
+  /** 새로 받기 → 받았으면 true. 영업사원 앱: 밀린 기록이 있으면 먼저 올리고, 못 올리면 지금 화면을 그대로 둠 */
   async _reload() {
+    const off = this._off();
+    if (!off || !off.uid) { await this._fetchAll(); return true; }
+    if (off.off || off.pending) { off.back(); return false; }
+    try { await this._fetchAll(); off.touch(true); return true; }
+    catch (e) { if (!off.isNet(e) || !this.data) throw e; off.goOff(); return false; }
+  },
+  async _fetchAll() {
     if (!this.ceoId) { this.data = this._empty(); return; }
     if (this.role === 'driver') return this._reloadDriver();
     // schedule_feed 뷰: 비서에게는 개인 일정을 서버에서 '바쁨'으로 가려서 내려줌
@@ -396,6 +468,7 @@ const Store = {
     ]);
     if (sch.error) throw sch.error;
     if (msg.error) throw msg.error;
+    const cut = this._off() && [prof, mem, co].find(r => r && r.error && this._off().isNet(r.error)); if (cut) throw cut.error;   // 일부만 받은 채 빈 이름 · 팀으로 보이지 않게
     this.data = {
       profile: { name: prof.data?.name, ...(prof.data?.settings || {}) },
       schedules: (sch.data || []).map(r => this._fromRow(r)),
@@ -406,6 +479,7 @@ const Store = {
       members: (mem.data || []).map(r => ({ loginId: r.login_id, name: r.name, role: r.role, phone: r.phone || '' })),
       messages: (msg.data || []).slice().reverse().map(r => ({ id: r.id, from: r.sender_role, body: r.body, urgent: r.urgent, ref: r.ref_id, at: r.created_at })),
     };
+    if (this._off()) this._rebase();
   },
 
   /** 기사님: 기사 차량 일정만 (브리핑·개인 일정 없음) + 연락처. 메시지는 보내기만 */

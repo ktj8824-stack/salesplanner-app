@@ -22,8 +22,10 @@ const App = {
   async start() {
     const root = document.getElementById('root');
     this.applySize();
+    const wait = setTimeout(() => { root.innerHTML = '<p class="boot-wait" role="status">불러오고 있어요…</p>'; }, 1000);   // 연결이 느릴 때 빈 화면으로 보이지 않게
     try { await Store.init('ceo'); }
     catch (e) { root.innerHTML = U.failBox(e); return; }
+    finally { clearTimeout(wait); }
     if (Store.needsLogin) {
       document.getElementById('tabs').hidden = true;   // 로그인 · 가입 중에는 아래 메뉴 숨김
       return Login.render(root, '세일즈플래너 로그인', () => this.boot());
@@ -40,6 +42,7 @@ const App = {
       : `<button data-tab="${k}">${Icon.svg(ic, 24)}<span>${l}</span></button>`).join('');
     nav.addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (!b) return; if (b.dataset.tab === 'ai') this.openAI(); else this.go(b.dataset.tab); });
     Store.on(() => { this.render(); this.scheduleAlerts(); });
+    if (window.Offline) { Offline.on(() => this.netbar()); this.netbar(); }
     if (typeof SalesStore !== 'undefined') SalesStore.load().then(() => { this.render(); this.scheduleAlerts(); });
     window.addEventListener('sp:industry', () => { this.demoRetheme(); this.tab = 'home'; this.render(); this.scheduleAlerts(); });   // 업종을 고르거나 바꾸면 홈부터 다시   // 홈 영업 카드 · 다시 연락 알림
     this.render();
@@ -49,8 +52,8 @@ const App = {
     setInterval(() => this.scheduleAlerts(), 3600e3);
     setInterval(() => { if (this.tab === 'home') this.render(); }, 60000);
     this._booted = true;
-    // 알림 전용 서비스워커 (화면 파일 캐시는 하지 않음) — 알림을 누르면 앱을 여는 데만 씀
-    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('./sw-notify.js').catch(() => { });
+    // 서비스워커 — 알림을 누르면 앱 열기 · 인터넷이 끊겨도 앱 화면 열기 (화면 파일 한 벌을 저장해 둠)
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('./sw-notify.js').then(() => navigator.serviceWorker.ready).then(r => { if (r.active && navigator.onLine !== false) r.active.postMessage('sp-save'); }).catch(() => { });
     // 뒤로 가기(스와이프·안드로이드 뒤로): 다른 탭이면 홈으로, 열린 창이 있으면 닫기
     try { history.replaceState({ tab: 'home' }, ''); } catch { /* */ }
     window.addEventListener('popstate', e => {
@@ -103,6 +106,27 @@ const App = {
   /** 아이폰 · 안드로이드 앱 안: 알림은 폰이 직접 예약해요 (앱이 꺼져 있어도 울림). 웹은 브라우저 알림 */
   native() { return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ceoAlarms) ? 'ios' : window.CEOAndroid ? 'android' : ''; },
   notifState() { return this.native() ? 'granted' : typeof Notification === 'undefined' ? 'unsupported' : Notification.permission; },
+
+  /** 맨 위 한 줄: 인터넷이 끊겼을 때 · 올릴 기록이 있을 때만 */
+  netbar() {
+    const el = document.getElementById('netbar'), O = window.Offline; if (!el || !O) return;
+    const at = O.at ? new Date(O.at) : null, t = at && (U.ymd(at) === U.today() ? U.hm(at) : `${at.getMonth() + 1}월 ${at.getDate()}일 ${U.hm(at)}`);
+    const n = O.pending ? ` · 올릴 기록 <b>${O.pending}개</b>` : '';
+    const html = O.relogin ? `다시 로그인하면 계속 쓸 수 있어요${n} <button type="button" data-net="login">로그인</button>`
+      : O.off ? (O.uid ? `<b>인터넷이 끊겼어요</b> · ${t} 내용이에요${n}<small>기록은 이 휴대폰에 두었다가 연결되면 저절로 올려요</small>` : '<b>인터넷이 끊겼어요</b><small>지도 · AI는 연결된 뒤에 쓸 수 있어요</small>')
+        : O.pending ? `기록 <b>${O.pending}개</b>를 올리고 있어요…` : O.failed ? `올리지 못한 기록이 <b>${O.failed}개</b> 있어요 <button type="button" data-net="failed">보기</button>` : '';
+    el.innerHTML = html; el.hidden = !html; document.body.classList.toggle('net-on', !!html);
+    const b = el.querySelector('[data-net]'); if (b) b.onclick = () => (b.dataset.net === 'login' ? location.reload() : this.failedSheet());
+  },
+  /** 서버가 받지 않은 기록 보기 */
+  async failedSheet() {
+    const list = await Offline.failedList();
+    const m = this.modal(`<h3>올리지 못한 기록</h3><p class="muted">인터넷이 끊긴 동안 남겼는데 서버가 받지 않았어요. 그 사이에 고객이 지워졌거나 담당이 바뀌면 이럴 수 있어요. 필요한 내용은 적어 두세요.</p>
+      <ul class="net-list">${list.map(x => `<li><b>${U.esc(x.label || '기록')}</b>${x.row && x.row.body && x.row.body.text ? `<span>${U.esc(x.row.body.text)}</span>` : ''}</li>`).join('')}</ul>
+      <div class="modal-foot"><button class="btn" data-drop>목록에서 지우기</button><button class="btn primary" data-retry>다시 올리기</button></div>`);
+    m.querySelector('[data-drop]').onclick = async () => { if (confirm('이 기록들을 지울까요? 되돌릴 수 없어요.')) { await Offline.dropFailed(); m.remove(); } };
+    m.querySelector('[data-retry]').onclick = async () => { m.remove(); await Offline.retryFailed(); };
+  },
 
   render() {
     document.querySelectorAll('#tabs button').forEach(b => { b.classList.toggle('on', b.dataset.tab === this.tab); b.setAttribute('aria-current', b.dataset.tab === this.tab ? 'page' : 'false'); });
@@ -191,13 +215,14 @@ const App = {
     return new Promise(res => {
       let left = sec;
       const tick = setInterval(() => { left--; const b = bar.querySelector('b'); if (b) b.textContent = left; if (left <= 0) done(true); }, 1000);
-      const done = go => { clearInterval(tick); bar.remove(); if (go) Promise.resolve(fn()).then(() => res(true), e => { U.toast('보내지 못했어요: ' + (e.message || e)); res(false); }); else { U.toast('보내지 않았어요'); res(false); } };
+      const done = go => { clearInterval(tick); bar.remove(); if (go) Promise.resolve(fn()).then(() => res(true), e => { U.toast(window.Offline ? Offline.say(e) : '보내지 못했어요: ' + (e.message || e)); res(false); }); else { U.toast('보내지 않았어요'); res(false); } };
       bar.querySelector('button').addEventListener('click', () => done(false));
     });
   },
   async lateTell(s, min, extra) {
     const c = this.custOf(s), me = (this.profile().name || '').trim();
-    const team = !this.solo();
+    const cut = !!(window.Offline && Offline.uid && Offline.off), team = !this.solo() && !cut;   // 끊기면 세일즈톡은 못 가니 고객 문자로 바로
+    if (cut && !this.solo()) U.toast('인터넷이 끊겨서 팀장에게는 못 보냈어요. 전화나 문자로 알려 주세요');
     if (team && !(await this.undoable(`팀장에게 '${min}분 늦어요'를 보내요`, 5, () => Store.send(extra || `'${s.title}' ${min}분 정도 늦을 것 같아요.`, { ref: s.id })))) return;
     if (c && c.phone && typeof MsgDraft !== 'undefined') {
       const text = `${String(c.name).replace(/\s*님$/, '')}님, ${me ? me + '입니다. ' : ''}죄송해요, 길이 막혀서 ${s.start} 약속에 ${min}분 정도 늦을 것 같아요. 조금만 기다려 주세요.`;
@@ -1139,7 +1164,7 @@ const App = {
   // ───────── 이벤트 ─────────
   bind(root) {
     const on = (sel, fn) => root.querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { e.stopPropagation(); fn(el, e); }));
-    const safe = fn => async (...a) => { try { await fn(...a); } catch (err) { U.toast('처리하지 못했어요: ' + (err.message || err)); } };
+    const safe = fn => async (...a) => { try { await fn(...a); } catch (err) { U.toast('처리하지 못했어요: ' + (window.Offline ? Offline.say(err) : err.message || err)); } };
     on('[data-view]', el => { this.view = el.dataset.view; if (this.view === 'calendar') { this.calOpen(); this.calScroll = 'head'; } this.render(); });
     // 캘린더: 날짜 고르기 · 오늘 · 달 넘기기 · 일정 누르면 그날 시간선에서 그 일정 펼침
     on('[data-cal-sel]', el => { this.calSel = el.dataset.calSel; this.calScroll = 'sel'; this.render(); });

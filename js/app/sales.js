@@ -16,6 +16,8 @@ const Sales = (() => {
   const typeOf = () => T.type(S().templateId ? tpl() : 'gen-personal');
   const mine = () => S().customers.filter(c => c.templateId === S().templateId);
   const customerWord = t => T.type(t).noun;
+  /** 받침에 맞는 토씨: jo('고객', '은', '는') → '고객은' */
+  const jo = (w, a, b) => { const n = String(w).charCodeAt(String(w).length - 1) - 0xAC00; return w + (n >= 0 && n < 11172 && n % 28 ? a : b); };
 
   /** 팀 소속이면 새 고객은 회사 고객 (팀장도 봄). personal=true 면 가족 · 지인처럼 나만 보는 개인 고객 */
   const teamId = () => (DB.live() && typeof Store !== 'undefined' && Store.companyId) || null;
@@ -43,11 +45,12 @@ const Sales = (() => {
   }
   /** 예시 모두 지우기 (예시 고객 · 그 기록 · 예시 일정) */
   async function removeSamples() {
-    const ids = S().customers.filter(Samples.isSample).map(c => c.id), set = new Set(ids);
+    const ids = S().customers.concat((S().gone || []).map(g => g.c)).filter(Samples.isSample).map(c => c.id), set = new Set(ids);
     const sch = !hasPlanner() ? [] : Store.list().filter(x => x.briefing && (x.briefing.sample || set.has(x.briefing.customerId))).map(x => x.id);
     if (sch.length) await Store.removeMany(sch);
     if (DB.removeListings) await DB.removeListings((S().listings || []).filter(l => l.fields && l.fields.__sample).map(l => l.id));
     await DB.removeMany(ids);
+    if (S().gone) { S().gone = S().gone.filter(g => !set.has(g.c.id)); DB._saveLocal(); }
     return ids.length;
   }
   // 데모: 처음 고른 업종에 예시를 자동으로 넣어 줌 (실제 계정은 '예시 넣기' 버튼으로)
@@ -59,7 +62,7 @@ const Sales = (() => {
 
   async function act(fn) {
     if (busy) return; busy = true;
-    try { await fn(); } catch (e) { toast(e.message || String(e)); } finally { busy = false; render(); }
+    try { await fn(); } catch (e) { toast(window.Offline ? Offline.say(e) : e.message || String(e)); } finally { busy = false; render(); }
   }
   function toast(msg) {
     const t = document.createElement('div'); t.className = 'sp-toast'; t.setAttribute('role', 'status'); t.textContent = msg;
@@ -432,7 +435,9 @@ const Sales = (() => {
           <button type="button" class="sp-btn" data-sp="close">닫기</button>
           <button type="submit" class="sp-btn sp-dark">저장</button>
         </div>
-      </form></details>`);
+      </form></details>
+      <button type="button" class="sp-link sp-delc" data-del>이 ${esc(customerWord(t))} 지우기</button>`);
+    m.querySelector('[data-del]').onclick = () => deleteSheet(c);
     m.querySelector('form').onsubmit = e => {
       e.preventDefault();
       const fd = new FormData(e.target), bad = [], fields = Object.assign({}, c.fields);
@@ -1206,6 +1211,53 @@ const Sales = (() => {
   }
 
   /** 설정 (2026-12-24) — 매일 쓰지 않는 메뉴 네 개를 한 곳에 (두 줄을 차지하던 것) */
+  /** 앞으로 잡힌 이 고객 일정 */
+  const nextSchedules = c => !hasPlanner() ? [] : (Store.data.schedules || []).filter(s => s.briefing && s.briefing.customerId === c.id && s.date >= today() && s.status !== 'cancelled');
+  /** 고객 한 명 지우기 (2026-12-25) — 30일 안에는 되살리기. 회사 고객은 팀장만 */
+  function deleteSheet(c) {
+    const w = customerWord(tpl()), sch = nextSchedules(c), acts = S().activities.filter(a => a.customerId === c.id).length;
+    if (c.owner === 'company' && teamId()) {
+      const m = modal(`<h2>${esc(c.name)} · 회사 ${esc(jo(w, '이에요', '예요'))}</h2><p>회사 ${esc(jo(w, '은', '는'))} 팀장만 지울 수 있어요. 팀장에게 지워 달라고 세일즈톡을 보낼까요?</p>
+        <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-ask>팀장에게 보내기</button></div>`);
+      m.querySelector('[data-ask]').onclick = () => act(async () => { await Store.send(`${c.name} ${jo(w, '을', '를')} 지워 주세요. (본사 웹에서 이름을 누르면 아래에 지우기가 있어요)`); closeModal(); toast('팀장에게 보냈어요'); });
+      return;
+    }
+    const with_ = [acts ? `기록 ${acts}건` : '', sch.length ? `앞으로 잡힌 일정 ${sch.length}개` : ''].filter(Boolean).join(' · ');
+    const m = modal(`<h2>${esc(c.name)} · 지울까요?</h2>
+      <p>목록 · 알림 · 보고서에서 바로 사라져요.${with_ ? ` <b>${with_}</b>도 함께 빠져요.` : ''}</p>
+      <p class="sp-tipline">${DB.GONE_DAYS}일 안에는 '설정 → 지운 ${esc(w)}'에서 되살릴 수 있어요. 그 뒤에는 완전히 지워져요.</p>
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-ok>지우기</button></div>
+      <button type="button" class="sp-link sp-delc" data-now>본인이 지워 달라고 했어요 → 바로 완전히 지우기</button>`);
+    m.querySelector('[data-ok]').onclick = () => act(async () => {
+      await DB.trash(c, today(), sch);
+      if (sch.length) await Store.removeMany(sch.map(s => s.id));
+      closeModal(); toast(`${c.name} 지웠어요 · ${DB.GONE_DAYS}일 안에는 '설정'에서 되살릴 수 있어요`);
+    });
+    m.querySelector('[data-now]').onclick = () => purgeSheet(c);
+  }
+  /** 완전히 지우기 확인 — 되돌릴 수 없으니 남는 것까지 알려 줌 */
+  function purgeSheet(c, after) {
+    const w = customerWord(tpl()), who = S().customers.filter(x => x.id !== c.id && Care.plain((x.fields || {}).referrer) === Care.plain(c.name)).map(x => x.name);
+    const m = modal(`<h2>${esc(c.name)} · 완전히 지울까요?</h2>
+      <p class="sp-alert"><b>되돌릴 수 없어요.</b> 이름 · 번호 · 주소 · 모든 기록과 지난 일정까지 서버에서 바로 지워요.</p>
+      <p class="sp-muted small">남는 것: 세일즈톡에 직접 적은 말 · 내 휴대폰의 연락처와 문자${who.length ? ` · ${esc(who.slice(0, 3).join(', '))}${who.length > 3 ? ` 외 ${who.length - 3}명` : ''} 카드의 '소개해 준 분' 칸` : ''}. 필요하면 직접 지워 주세요.</p>
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-danger" data-ok>완전히 지우기</button></div>`);
+    m.querySelector('[data-ok]').onclick = () => act(async () => { await DB.purge([c.id]); closeModal(); toast(`${c.name} ${w} 정보를 완전히 지웠어요`); if (after) after(); });
+  }
+  /** 지운 고객: 되살리기 · 완전히 지우기 */
+  function goneSheet() {
+    const w = customerWord(tpl()), list = DB.goneList();
+    const m = modal(`<h2>지운 ${esc(w)} <span class="sp-muted">${list.length}</span></h2>
+      ${list.length ? list.map(g => `<div class="sp-stoprow sp-gonerow"><span class="sp-rt"><b>${esc(g.c.name)}</b><small>${md(g.date)} 지움 · ${g.left}일 뒤 완전히 지워져요</small></span><button type="button" class="sp-btn sp-dark" data-back="${esc(g.id)}">되살리기</button><button type="button" class="sp-btn" data-purge="${esc(g.id)}">완전히 지우기</button></div>`).join('') : `<p class="sp-muted">지운 ${esc(jo(w, '이', '가'))} 없어요.</p>`}
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button></div>`);
+    m.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => act(async () => {
+      const r = await DB.untrash(b.dataset.back); if (!r) return;
+      const sch = r.schedules.filter(s => s.date >= today()); if (sch.length && hasPlanner()) await Store.upsertMany(sch);
+      closeModal(); toast(`${r.c.name} 되살렸어요${sch.length ? ` · 일정 ${sch.length}개도 다시 넣었어요` : ''}`);
+    }); });
+    m.querySelectorAll('[data-purge]').forEach(b => { b.onclick = () => purgeSheet(list.find(g => g.id === b.dataset.purge).c, () => { if (DB.goneList().length) goneSheet(); }); });
+  }
+
   function setupSheet() {
     const t = tpl(), w = customerWord(t);
     const rows = [
@@ -1213,12 +1265,13 @@ const Sales = (() => {
       ['words', '우리 말로', '단계 이름 · 부르는 말을 우리 회사 말로'],
       ['export', '엑셀로 내보내기', `내 ${w} 목록을 엑셀 파일로 저장`],
       ['change', '업종 바꾸기', `지금은 '${t.name}'`],
+      DB.goneList().length && ['gone', `지운 ${w}`, `${DB.goneList().length}${unitOf(t)} · ${DB.GONE_DAYS}일 안에 되살리기`],
     ].filter(Boolean);
     const m = modal(`<h2>${esc(w)} 화면 설정</h2><div class="sp-setup">${rows.map(([k, l, d]) => `<button type="button" ${k === 'tools' ? 'data-pk="tools"' : `data-set="${k}"`}><b>${esc(l)}</b><small>${esc(d)}</small></button>`).join('')}</div>
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button></div>`);
     m.querySelectorAll('[data-set]').forEach(b => { b.onclick = () => {
       const k = b.dataset.set; closeModal();
-      if (k === 'words') wordsSheet(); else if (k === 'export') exportList(); else { picking = true; render(); window.scrollTo(0, 0); }
+      if (k === 'words') wordsSheet(); else if (k === 'export') exportList(); else if (k === 'gone') goneSheet(); else { picking = true; render(); window.scrollTo(0, 0); }
     }; });
   }
 
