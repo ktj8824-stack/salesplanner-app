@@ -165,11 +165,13 @@ const Store = {
     this.data.schedules = this.data.schedules.filter(s => !ids.includes(s.id));
     await off.save(); this._emit();
   },
+  /** 내가 넣은 일정은 내가 확인할 필요 없음 ('확인 대기'가 뜨지 않게) */
+  _ownAck(s) { if (this.role === 'ceo' && s.createdBy === 'ceo' && !s.ackAt) s.ackAt = new Date().toISOString(); },
   async upsert(s) {
     if (!s.id) s.id = U.uid();
     if (!s.createdBy) s.createdBy = this.role;
     // 비서가 수정하면 CEO 확인을 다시 받음
-    if (this.role === 'secretary') s.ackAt = null;
+    if (this.role === 'secretary') s.ackAt = null; else this._ownAck(s);
     if (this.mode === 'supabase') {
       await this._write([s], () => this.client.from('sp_schedules').upsert(this._toRow(s)));
     } else {
@@ -192,7 +194,7 @@ const Store = {
   /** 여러 일정을 한 번에 저장 (반복 일정 등록 · 이후 반복 일정 함께 바꾸기) */
   async upsertMany(list) {
     if (!list.length) return [];
-    for (const s of list) { if (!s.id) s.id = U.uid(); if (!s.createdBy) s.createdBy = this.role; if (this.role === 'secretary') s.ackAt = null; }
+    for (const s of list) { if (!s.id) s.id = U.uid(); if (!s.createdBy) s.createdBy = this.role; if (this.role === 'secretary') s.ackAt = null; else this._ownAck(s); }
     if (this.mode === 'supabase') {
       await this._write(list, () => this.client.from('sp_schedules').upsert(list.map(s => this._toRow(s))));
     } else {
