@@ -385,7 +385,7 @@ const Sales = (() => {
     : a.kind === 'stage' ? `${a.body.from || '처음'} → ${a.body.to}` : a.kind === 'memo' ? a.body.text
     : a.kind === 'visit' && a.body.order ? `주문 ${a.body.order.items || ''}${a.body.order.total ? ' · ' + Number(a.body.order.total).toLocaleString('ko-KR') + '원' : a.body.order.amount ? ' · ' + Number(a.body.order.amount).toLocaleString('ko-KR') + '만 원' : ''}${a.body.order.credit ? ' · 외상' : ''}`
     : a.kind === 'visit' ? `방문${a.body.tags && a.body.tags.length ? ' · ' + a.body.tags.join(' · ') : ''}${a.body.text ? ' — ' + a.body.text : ''}`
-    : a.kind === 'call' ? `통화 ${a.body.minutes || ''}분${a.body.result ? ' · ' + (RES[a.body.result] || '') : ''}${a.body.text ? ' — ' + a.body.text : ''}` : a.kind;
+    : a.kind === 'call' ? `${a.body.result === 'noans' ? '전화 · 안 받음' : `통화${a.body.minutes ? ` ${a.body.minutes}분` : ''}${a.body.result ? ' · ' + (RES[a.body.result] || '') : ''}`}${a.body.text ? ' — ' + a.body.text : ''}` : a.kind;
 
   /** 업종 칸 하나 (고객 카드 고치기 · 등록 창 같이 씀) */
   function fieldInput(f, v) {
@@ -469,8 +469,12 @@ const Sales = (() => {
     if (to !== T.winStage(t)) return;
     const r = Care.plain((c.fields || {}).referrer); if (!r) return;
     const p = mine().find(x => x.id !== c.id && Care.plain(x.name) === r);
-    if (p && !(p.nextContact && p.nextContact.date <= U.addDays(d, 3))) {
-      p.nextContact = { date: d, task: `소개 감사 연락 (${Care.plain(c.name)}님 ${to})` };
+    if (p) {
+      const n = p.nextContact, why = `${Care.plain(c.name)}님 ${to}`;
+      if (n && /소개 감사/.test(n.task || '')) return;
+      // 잡아 둔 약속은 지우지 않음 — 곧이면 그 약속에 덧붙이고, 먼 약속이면 감사 연락 뒤에 잊지 않게 적어 둠 (2026-12-25)
+      p.nextContact = n && n.date && n.date <= U.addDays(d, 3) ? { ...n, task: `${n.task || '연락'} · 소개 감사도 함께 (${why})` }
+        : { date: d, task: `소개 감사 연락 (${why})${n && n.date ? ` · 그다음 ${md(n.date)} ${n.task || '연락'}` : ''}` };
       await DB.updateCustomer(p);
     }
   }
@@ -608,7 +612,7 @@ const Sales = (() => {
       act(async () => {
         const d = today();
         if (visit) await DB.addActivity(c, 'visit', { result: plan.mood, text }, 'user', d);
-        else if (callMin) await DB.addActivity(c, 'call', Object.assign({ minutes: callMin, result: plan.mood, text }, opts && opts.callNote ? { callNote: { summary: text, said: opts.callNote.said || [], promised: opts.callNote.promised || [] } } : {}), 'user', d);
+        else if (callMin) await DB.addActivity(c, 'call', Object.assign({ minutes: plan.mood === 'noans' ? 0 : callMin, result: plan.mood, text }, opts && opts.callNote ? { callNote: { summary: text, said: opts.callNote.said || [], promised: opts.callNote.promised || [] } } : {}), 'user', d);
         else await DB.addActivity(c, 'memo', { text }, 'user', d);
         for (const it of plan.items.filter(x => x.on)) {
           if (it.k === 'stage') { const r = T.moveStage(t, c, it.to, d, 'auto'); Object.assign(c, r.customer); await DB.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', d); await stageHook(t, c, it.to, d); }
@@ -1259,7 +1263,7 @@ const Sales = (() => {
     const walkIns = acts.filter(a => a.kind === 'visit' && !(a.body && a.body.order) && !doneIds.has(a.customerId));
     const visitN = done.length + new Set(walkIns.map(a => a.customerId)).size;
     L.push(`■ 방문 ${visitN}곳${visits.length > done.length ? ` (오늘 계획 ${visits.length}곳)` : ''}${visitN ? ': ' + done.map(v => `${v.start} ${v.title}`).concat([...new Set(walkIns.map(a => name(a.customerId)))]).join(' / ') : ''}`);
-    L.push(`■ 통화 ${calls.length}건${calls.length ? ': ' + calls.map(a => `${name(a.customerId)}(${a.body.minutes || '?'}분${a.body.result ? ', ' + (RES[a.body.result] || '') : ''})`).join(', ') : ''}`);
+    L.push(`■ 통화 ${calls.length}건${calls.length ? ': ' + calls.map(a => `${name(a.customerId)}(${a.body.result === 'noans' ? '안 받음' : [a.body.minutes ? a.body.minutes + '분' : '', RES[a.body.result] || ''].filter(Boolean).join(', ') || '기록함'})`).join(', ') : ''}`);
     if (moves.length) L.push('■ 단계 이동: ' + moves.map(a => `${name(a.customerId)} ${a.body.from}→${a.body.to}`).join(', '));
     if (msgs.length) L.push(`■ 메시지 ${msgs.length}명: ` + msgs.map(a => name(a.customerId)).join(', '));
     if (memos.length) L.push('■ 메모: ' + memos.slice(0, 6).map(a => `${name(a.customerId)} — ${a.body.text}`).join(' / '));
