@@ -128,7 +128,7 @@ const ListingUI = (() => {
     const l = all().find(x => x.id === id); if (!l || l.status === v) return;
     if (v !== 'sold') { l.status = v; l.soldAt = null; return K().act(async () => { await SalesStore.updateListing(l); open(id); }); }
     const cands = Listing.buyersFor(l, custs(), K().tpl()).concat(custs().filter(c => Listing.isBuyer(c))).filter((c, i, a) => a.indexOf(c) === i);
-    const m = K().modal(`<h2>${esc(l.title)} · 판매 완료</h2><p class="sp-muted">산 분을 고르면 그분 단계가 '${esc(K().tpl().win || '계약')}'으로 가고, 출고 뒤 안부 · 점검 · 보험 만기 알림이 자동으로 잡혀요</p>
+    const m = K().modal(`<h2>${esc(l.title)} · 판매 완료</h2><p class="sp-muted">산 분을 고르면 그분 단계가 '${esc(K().tpl().win || '계약')}'으로 가고, 일주일 · 한 달 · 6개월 · 1년 뒤 안부가 자동으로 잡혀요</p>
       <form><label class="sp-field"><span>산 분</span><select name="b"><option value="">고르지 않음</option>${cands.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${(c.fields || {}).want ? ' — ' + esc(String(c.fields.want).slice(0, 24)) : ''}</option>`).join('')}</select></label>
       <label class="sp-field"><span>판매일</span><input name="d" type="date" value="${esc(today())}"></label>
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">판매 완료</button></div></form>`);
@@ -146,7 +146,7 @@ const ListingUI = (() => {
           await SalesStore.updateCustomer(b);
         }
         if (b) await SalesStore.addActivity(b, 'memo', { text: `${l.title} 계약 (${Listing.line(l).split(' · ').slice(1).join(' · ')})` }, 'auto', l.soldAt);
-        K().closeModal(); K().toast(b ? `${b.name}님 계약으로 기록했어요 · 출고 뒤 안부 알림을 잡았어요` : '판매 완료로 바꿨어요');
+        K().closeModal(); K().toast(b ? `${b.name}님 계약으로 기록했어요 · 일주일 뒤 안부부터 알려 드려요` : '판매 완료로 바꿨어요');
         K().rerender();
       });
     };
