@@ -1064,7 +1064,7 @@ const Sales = (() => {
     let i = 0, sent = 0;
     const show = () => {
       if (i >= items.length) { closeModal(); render(); return toast(sent ? `${sent}명에게 보냈어요 · 고객 카드에 기록했어요` : '보낸 메시지가 없어요'); }
-      const x = items[i], why = seasonal ? MsgDraft.SEASON[purpose.slice(7)].label : purpose === 'met' ? '명함 받은 분께 인사' : x.reason ? (x.reason.kind === 'birthday' ? '생일' : x.reason.task || '') : '';
+      const x = items[i], why = seasonal ? MsgDraft.SEASON[purpose.slice(7)].label : purpose === 'met' ? '명함 받은 분께 인사' : x.why ? x.why : x.reason ? (x.reason.kind === 'birthday' ? '생일' : x.reason.task || '') : '';
       m = modal(`<div class="sp-sendhead"><b>${i + 1} / ${items.length}</b><span>${preset ? '준비된 글' : ai ? 'AI 초안' : !aiOk && feat('aiDraft') ? '기본 초안 · AI 초안은 AI 비서' : '초안'}${ad ? ' · 광고' : ''}</span></div>
         <h2>${esc(x.c.name)} <small class="sp-muted">${esc(x.c.stage)}${why ? ' · ' + esc(why) : ''}</small></h2>
         <textarea class="sp-msgbox" rows="9">${esc(texts[i])}</textarea>
@@ -1075,6 +1075,7 @@ const Sales = (() => {
           <button type="button" class="sp-btn" data-skip>건너뛰기</button>
         </div>
         <button type="button" class="sp-link" data-sp="close">그만하기</button>`);
+      if (sent) onClosed = render;   // 몇 명 보내고 '그만하기'를 눌러도 홈 · 목록이 새로 그려지게
       const box = m.querySelector('textarea'), smsA = m.querySelector('[data-ch=sms]');
       const sync = () => { texts[i] = box.value; smsA.href = MsgDraft.smsHref(x.c.phone, ad ? MsgDraft.adWrap(box.value, rep) : box.value, ios); };
       box.addEventListener('input', sync); sync();
@@ -1086,10 +1087,11 @@ const Sales = (() => {
           catch (e) { if (e && e.name === 'AbortError') return false; try { await navigator.clipboard.writeText(text); toast('복사했어요. 카카오톡에 붙여넣어 주세요'); } catch { toast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요'); return false; } }
         }
         const c = x.c;
-        await DB.addActivity(c, 'memo', { text: seasonal ? `${MsgDraft.SEASON[purpose.slice(7)].label} 보냄` : purpose === 'met' ? '명함 인사 문자 보냄' : '메시지 보냄', message: { channel: ch, ad, text: text.slice(0, 1000) } }, 'user', today());
+        await DB.addActivity(c, 'memo', { text: seasonal ? `${MsgDraft.SEASON[purpose.slice(7)].label} 보냄` : purpose === 'met' ? '명함 인사 문자 보냄' : x.meet ? '약속 확인 문자 보냄' : '메시지 보냄', message: { channel: ch, ad, text: text.slice(0, 1000) }, ...(x.meet ? { meet: x.meet } : {}) }, 'user', today());
         c.lastActivityAt = today();
-        if (!seasonal && c.nextContact && (c.nextContact.date <= today() || (purpose === 'met' && /인사 문자/.test(c.nextContact.task || '')))) c.nextContact = null;   // 철 인사는 '다시 연락할 일'을 끝낸 게 아님
+        if (!seasonal && !x.meet && c.nextContact && (c.nextContact.date <= today() || (purpose === 'met' && /인사 문자/.test(c.nextContact.task || '')))) c.nextContact = null;   // 철 인사 · 약속 확인은 '다시 연락할 일'을 끝낸 게 아님
         await DB.updateCustomer(c);
+        if (x.meet && typeof App !== 'undefined' && App.scheduleAlerts) App.scheduleAlerts();   // 다 보냈으면 오후 5시 알림은 울리지 않게
         sent++; return true;
       };
       smsA.addEventListener('click', e => {
