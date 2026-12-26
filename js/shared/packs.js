@@ -18,6 +18,8 @@
   const plain = n => String(n || '').replace(/\s*님$/, '').replace(/\s*\(.*\)$/, '').trim();
   const md = d => `${Number(String(d).slice(5, 7))}월 ${Number(String(d).slice(8, 10))}일`;
   const won = n => Number(n || 0).toLocaleString('ko-KR');
+  /** 만 원 단위 금액을 읽기 쉽게: 30000 → '3억 원', 28500 → '2억 8,500만 원', 2350 → '2,350만 원' */
+  const eok = n => { n = Math.round(Number(n) || 0); return n >= 10000 ? `${won(Math.floor(n / 10000))}억${n % 10000 ? ` ${won(n % 10000)}만` : ''} 원` : `${won(n)}만 원`; };
   const baseOf = t => (t && (t.base || t.id)) || '';
   const sig = me => (me ? `${me}입니다. ` : '');
   /** 받침 있으면 '이', 없으면 '가' (할부가 · 36개월이) */
@@ -380,7 +382,7 @@
   // ───────── 매물: 가격 내림 · 한 장 ─────────
   function dropText(c, l, oldPrice, noun, me) {
     const n = plain(c.name);
-    return `${n}님, ${sig(me)}보셨던 조건에 맞는 ${noun || '매물'} 가격이 내려갔어요.\n${l.title}: ${won(oldPrice)}만 원 → ${won(l.price)}만 원 (${won(oldPrice - l.price)}만 원 ↓)\n다른 분 문의도 있어서 먼저 알려 드려요. 보러 오실래요?`;
+    return `${n}님, ${sig(me)}보셨던 조건에 맞는 ${noun || '매물'} 가격이 내려갔어요.\n${l.title}: ${eok(oldPrice)} → ${eok(l.price)} (${eok(oldPrice - l.price)} ↓)\n다른 분 문의도 있어서 먼저 알려 드려요. 보러 오실래요?`;
   }
   function sheetText(l, line, me, photo) {
     return `[${l.title}]\n${line}${photo ? '\n사진: ' + photo : ''}\n${me ? '문의: ' + me : ''}`.trim();
@@ -555,7 +557,7 @@
     CARE_CYCLE, careNext, careDue, careLate, careLateText, CARE_LATE, CARE_RISK,
     refMoment, refDue, refText, REF_QUIET, orderGap, quietList, quietText,
     PROGRESS, progressState, progressText,
-    dropText, sheetText,
+    dropText, sheetText, eok,
     PRESALE, presaleDates, presaleText,
     quoteHist, reportDue, adReportText, OPEN, openState,
     lastOrder, reorderText, whoBuys, soldoutText, cutLeft,

@@ -288,7 +288,8 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .li-status { display: flex; gap: 6px; margin: 10px 0; }
 .li-buyer { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, #e3e7ee); }
 .li-buyer small { grid-column: 1; color: var(--slate); font-size: 12.5px; }
-.li-buyer .sp-btn { grid-row: 1 / span 2; grid-column: 2; padding: 6px 14px; }
+.li-buyer .sp-link { justify-self: start; text-align: left; font-size: 15px; padding: 2px 0; }
+.li-buyer .sp-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; grid-row: 1 / span 2; grid-column: 2; padding: 6px 14px; }
 .li-pick { display: block; width: 100%; text-align: left; background: var(--bg2, #f3f5f8); border: none; border-radius: 12px; padding: 10px 12px; margin: 6px 0; font: inherit; color: inherit; }
 .li-pick small { display: block; color: var(--slate); font-size: 12.5px; margin-top: 2px; }
 .li-warnline { font-size: 13px; color: #8A6214; margin: 8px 2px 0; }

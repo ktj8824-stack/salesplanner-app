@@ -345,9 +345,9 @@ const PackUI = (() => {
   function priceDropped(l, old) {
     if (!on('pricedrop') || !(old > 0) || !(l.price >= 0) || l.price >= old || l.status === 'sold') return;
     const buyers = Listing.buyersFor(l, K().mine(), tpl()).filter(c => c.phone);
-    if (!buyers.length) return K().toast(`가격을 ${won(old - l.price)}만 원 내렸어요 · 찾던 고객 중 번호가 있는 분은 없어요`);
+    if (!buyers.length) return K().toast(`가격을 ${P().eok(old - l.price)} 내렸어요 · 찾던 고객 중 번호가 있는 분은 없어요`);
     const noun = (T.listing(tpl()) || {}).noun;
-    if (!confirm(`${won(old - l.price)}만 원 내렸어요. 이 ${U.jo(noun || '매물', '을', '를')} 찾던 ${buyers.length}명에게 가격 내림 안내를 보낼까요? (한 명씩 확인하고 보내요)`)) return;
+    if (!confirm(`${P().eok(old - l.price)} 내렸어요. 이 ${U.jo(noun || '매물', '을', '를')} 찾던 ${buyers.length}명에게 가격 내림 안내를 보낼까요? (한 명씩 확인하고 보내요)`)) return;
     send(buyers, Object.fromEntries(buyers.map(c => [c.id, P().dropText(c, l, old, noun, me())])));
   }
   function listingBtns(l) {
