@@ -13,6 +13,30 @@
   function missed(name, honor, me) {
     return `${callName(name, honor)}, 안녕하세요.${me ? ` ${me}입니다.` : ''}\n전화드렸는데 바쁘신 것 같아 문자로 남겨요. 편하실 때 연락 주시면 감사하겠습니다.`;
   }
+  /** '15:30' → '오후 3시 30분' */
+  function timeKo(hm) {
+    const [h, m] = String(hm || '0:0').split(':').map(Number);
+    return `${h === 12 ? '낮' : h < 6 ? '새벽' : h < 12 ? '오전' : '오후'} ${h % 12 || 12}시${m ? ` ${m}분` : ''}`;
+  }
+  /** '12월 28일 (월)' · 오늘 · 내일이면 앞에 붙임 */
+  function dayKo(ymd, today) {
+    const gap = today ? dayNo(ymd) - dayNo(today) : 99, d = `${md(ymd)} ${'일월화수목금토'[(dayNo(ymd) + 4) % 7]}요일`;
+    return gap === 0 ? `오늘(${d})` : gap === 1 ? `내일(${d})` : d;
+  }
+  /**
+   * 약속 확인 문자 (2026-12-26). 고객이 놓치지 않게 날짜 · 요일 · 시각 · 장소를 꼭 넣음
+   * @param o { today, name, honor, visit, date, start, location, atCustomer(고객 주소로 찾아감), old:{date,start}(시간을 바꿨을 때), rep:{name} }
+   */
+  function meet(o) {
+    const when = `${dayKo(o.date, o.today)} ${timeKo(o.start)}`, w = o.visit || '상담', gap = dayNo(o.date) - dayNo(o.today);
+    const L = [`${callName(o.name, o.honor)}, 안녕하세요.${o.rep && o.rep.name ? ` ${o.rep.name}입니다.` : ''}`];
+    if (o.old) L.push(`${w} 약속을 ${when}${/분$/.test(when) ? '으로' : '로'} 바꿨어요. (원래 ${md(o.old.date)} ${timeKo(o.old.start)})`);
+    else L.push(`${when} ${w} 약속 확인차 연락드려요.`);
+    if (o.atCustomer) L.push('말씀해 주신 주소로 찾아뵐게요.');
+    else if (o.location) L.push(`장소: ${o.location}`);
+    L.push(`혹시 시간이 어려우시면 편하게 말씀해 주세요. ${gap === 0 ? '이따' : gap === 1 ? '내일' : '그때'} 뵙겠습니다.`);
+    return L.join('\n');
+  }
   /** 부르는 이름: '남궁진 님' · '성수 한식당 사장님' · '이재훈 과장님' · '청운건설 담당자님' */
   function callName(name, honor) {
     name = String(name || '').trim(); honor = String(honor || '님');
@@ -129,7 +153,7 @@
     return `sms:${n}${ios ? '&' : '?'}body=${encodeURIComponent(text)}`;
   }
 
-  const api = { missed, draft, adWrap, adTimeOk, smsHref, callName, reasonLine, SEASON, seasonNow };
+  const api = { missed, meet, timeKo, dayKo, draft, adWrap, adTimeOk, smsHref, callName, reasonLine, SEASON, seasonNow };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.MsgDraft = api;
 })(typeof window !== 'undefined' ? window : globalThis);

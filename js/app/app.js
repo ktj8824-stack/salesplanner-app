@@ -243,7 +243,38 @@ const App = {
 
   // ───────── 홈 ─────────
   home() {
-    return this.hero() + `<div class="body">${this.view === 'calendar' ? this.calendar() : ''}${this.briefCard()}${this.salesCards()}${window.AutoNav && AutoNav.promoHtml ? AutoNav.promoHtml() : ''}${this.view === 'timeline' ? this.dayList() : ''}</div>`;
+    return this.hero() + `<div class="body">${this.view === 'calendar' ? this.calendar() : ''}${this.briefCard()}${this.meetCard()}${this.salesCards()}${window.AutoNav && AutoNav.promoHtml ? AutoNav.promoHtml() : ''}${this.view === 'timeline' ? this.dayList() : ''}</div>`;
+  },
+
+  // ───────── 약속 확인 문자 (2026-12-26) — 전날 한 번 눌러 보내서 헛걸음을 줄임 ─────────
+  /** 거래처를 하루 수십 곳 도는 영업은 매번 확인 문자를 보내지 않음 */
+  meetOn() { return typeof Sales !== 'undefined' && typeof MsgDraft !== 'undefined' && SalesStore.loaded && !!SalesStore.data.templateId && Templates.type(Sales._kit.tpl()).id !== 'route'; },
+  meetKey(s) { return `${s.id}@${s.date} ${s.start}`; },   // 시간을 바꾸면 다시 '안 보냄'
+  meetSent(s) { const k = this.meetKey(s), from = U.addDays(s.date, -1); return (SalesStore.data.activities || []).some(a => a.body && a.body.meet === k && a.date >= from); },
+  /** 그날 고객 약속 중 확인 문자를 보낼 수 있는 것 (번호 있음 · 고객마다 첫 약속 하나) */
+  meetList(ymd) {
+    if (!this.meetOn()) return [];
+    const seen = new Set();
+    return Store.byDate(ymd).filter(s => s.status === 'scheduled' && s.visibility !== 'private' && U.at(s.date, s.start) > new Date())
+      .map(s => ({ s, c: this.custOf(s) })).filter(x => x.c && x.c.phone && !seen.has(x.c.id) && seen.add(x.c.id));
+  },
+  meetText(s, c, old) {
+    const t = Sales._kit.tpl(), sq = v => String(v || '').replace(/\s/g, ''), at = !!sq(s.location) && !!sq(c.address) && (sq(c.address).includes(sq(s.location)) || sq(s.location).includes(sq(c.address)));
+    return MsgDraft.meet({ today: U.today(), name: c.name, honor: Templates.word(t, 'honor'), visit: Templates.word(t, 'visit'), date: s.date, start: s.start, location: s.location, atCustomer: at, old, rep: { name: (this.profile().name || '').trim() } });
+  },
+  /** 글을 보여 주고 한 명씩 보내기. old = 바꾸기 전 날짜 · 시각 */
+  meetSend(list, old) {
+    if (!list.length) return;
+    Sales._kit.reviewSend(list.map(({ s, c }) => ({ c, reason: null, meet: this.meetKey(s), why: old ? '약속 시간을 바꿨어요' : `${this.dateTitle(s.date)} ${s.start} 약속 확인` })), 'care', '', Object.fromEntries(list.map(({ s, c }) => [c.id, this.meetText(s, c, old)])));
+  },
+  meetCard() {
+    const d = U.addDays(U.today(), 1);
+    if (new Date().getHours() < 15 || localStorage.getItem('sp_meet_skip') === d) return '';
+    const L = this.meetList(d), wait = L.filter(x => !this.meetSent(x.s));
+    if (!wait.length) return '';
+    return `<div class="sp-home"><section class="sp-card" id="meetCard"><h2>내일 약속 확인 <span class="sp-muted">${wait.length}건 · 문자 한 통이면 헛걸음이 줄어요</span></h2>
+      ${L.map(({ s, c }) => `<div class="sp-stoprow"><b class="num">${s.start}</b><span class="sp-rt"><b>${U.esc(c.name)}</b><small>${U.esc(s.location || s.title)}</small></span>${this.meetSent(s) ? `<span class="sp-muted">${Icon.svg('check', 13)} 보냄</span>` : `<button class="sp-btn" data-meetmsg="${s.id}">확인 문자</button>`}</div>`).join('')}
+      <div class="sp-actions"><button class="sp-btn" data-meetskip="${d}">오늘은 안 보내요</button>${wait.length > 1 ? `<button class="sp-btn sp-dark" data-meetall="${d}">${wait.length}명에게 차례로</button>` : ''}</div></section></div>`;
   },
 
   /** 영업 하루 카드: 오늘 브리핑(규칙으로 만든 요약) + 다시 연락할 고객. 고객 데이터를 아직 못 불러왔으면 비움 */
@@ -547,6 +578,8 @@ const App = {
     if (!priv && !s.ackAt) acts.push(`<button class="primary" data-ack="${s.id}">확인</button>`);
     if (s.briefing && s.briefing.who) acts.push(`<button data-brief="${s.id}">${Icon.svg('file', 16)} 브리핑</button>`);
     if (s.location && go) acts.push(`<button data-navgo="${s.id}">${Icon.svg('nav', 16)} 길안내</button>`);
+    const soon = !priv && s.date <= U.addDays(U.today(), 1) && this.meetList(s.date).some(x => x.s.id === s.id);   // 오늘 · 내일 약속이면 확인 문자
+    if (soon) acts.push(`<button data-meetmsg="${s.id}">${Icon.svg(this.meetSent(s) ? 'check' : 'chat', 16)} ${this.meetSent(s) ? '확인 문자 보냄' : '확인 문자'}</button>`);
     if (this.mineSch(s)) acts.push(...(s.trip ? [] : [`<button data-retime="${s.id}">${Icon.svg('clock', 16)} 시간 바꾸기</button>`]), `<button class="danger" data-cancelsch="${s.id}">약속 취소</button>`);
     else if (!priv && this.solo()) { /* 끝난 일정 · 알릴 팀장 없음 */ }
     else if (!priv) acts.push(`<button data-postpone="${s.id}" ${this.sentAbout(s.id, '미뤄') ? 'disabled' : ''}>${this.sentAbout(s.id, '미뤄') ? '변경 요청 보냄' : '변경 요청'}</button>`);
@@ -738,7 +771,7 @@ const App = {
         <section class="group"><h2>영업</h2><div class="box">
           ${row('data-changeind', '업종', typeof Sales !== 'undefined' ? Sales.templateName() : '', typeof Sales !== 'undefined' && SalesStore.data.templateId ? Sales.typeOf().name + ' — 메뉴 · 단계 · 알림이 여기에 맞춰져요' : '')}
           ${row('data-report="1"', '오늘 마감 보고', '', this.solo() ? '방문 · 통화 · 단계 변화를 자동으로 정리해 드려요' : '방문 · 통화 · 단계 변화를 자동으로 정리해 팀장에게 보내요')}
-          <div class="set-row static"><span class="l">자동 알림<small>다시 연락할 고객 아침 9시 · 마감 보고 저녁 6시</small></span></div></div></section>
+          <div class="set-row static"><span class="l">자동 알림<small>다시 연락할 고객 아침 9시${this.meetOn() ? ' · 내일 약속 확인 오후 5시' : ''} · 마감 보고 저녁 6시</small></span></div></div></section>
         <section class="group"><h2>알림 · 화면</h2><div class="box">
           ${notifRow}
           ${row('data-edit="prep"', '아침 준비 · 출근 시간', `준비 ${U.durLabel(p.prepMin || 60)} · 출근 ${U.durLabel(p.commuteMin || 40)}`)}
@@ -878,9 +911,12 @@ const App = {
         await this.nextOf(old, (same, n) => same ? { date: x.date, task: n.task.replace(old.start, x.start) } : undefined).catch(err => console.error(err));
         const told = !this.solo() && await Store.send(`'${old.title}' 시간을 ${when(old)} → ${Assistant.ro(when(x))} 바꿨어요. 참고로 알려 드려요.`, { ref: id }).then(() => true, () => false);
         U.toast(`${Assistant.ro(when(x))} 바꿨어요${told ? ' · 팀장에게도 알렸어요' : ''}`);
+        this.meetMoved(id, old);
       } catch (err) { btn.disabled = false; U.toast(window.Offline ? Offline.say(err) : '바꾸지 못했어요: ' + (err.message || err)); }
     });
   },
+  /** 시간을 바꾼 뒤: 고객에게 보낼 글을 바로 보여 줌 (번호가 있을 때만) */
+  meetMoved(id, old) { const s = Store.get(id), c = s && this.custOf(s); if (c && c.phone && typeof MsgDraft !== 'undefined') this.meetSend([{ s, c }], { date: old.date, start: old.start }); },
   /** 약속 취소 — 지우지 않고 '취소됨'으로 두고, 고객이 잊히지 않게 내일 다시 연락할 사람에 넣어 줌 */
   cancelSch(id) {
     const s = Store.get(id); if (!s) return;
@@ -1115,14 +1151,21 @@ const App = {
       card.querySelector('[data-no]').addEventListener('click', () => { card.querySelector('.ai-do').innerHTML = '<span class="muted small">취소했어요</span>'; });
       card.querySelector('[data-yes]').addEventListener('click', async () => {
         try {
+          let moved = null;
           for (const c of r.changes) {
             const o = Store.get(c.schedule.id), old = o && { ...o };
             await Store.upsert(c.schedule);
+            if (old && c.op !== 'cancel' && (old.date !== c.schedule.date || old.start !== c.schedule.start)) moved = { id: old.id, old };
             if (old) await this.nextOf(old, (same, n) => !same ? undefined : c.op === 'cancel' ? { date: U.addDays(U.today(), 1), task: '약속 다시 잡기' } : { date: c.schedule.date, task: n.task.replace(old.start, c.schedule.start) }).catch(err => console.error(err));
           }
           if (r.notify) await Store.send(r.notify.body, { ref: r.notify.ref });
           card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} ${r.changes.length ? '바꿨어요' : r.notify ? '' : '문자를 만들었어요'}${r.notify ? (r.changes.length ? '. ' : '') + '팀장에게 알렸어요' : ''}</span>`;
           if (bd) { bd.pose('thumb', 2400); bd.say(r.changes.length ? '바꿨어요' : r.notify ? '팀장에게 알렸어요' : '문자를 만들었어요'); }
+          const mc = moved && this.custOf(Store.get(moved.id));
+          if (mc && mc.phone && typeof MsgDraft !== 'undefined') {   // 말로 옮겼을 때도 고객에게 알릴 글을 바로
+            const d = add('v-card draft', `<span class="k">${U.esc(mc.name)}님께 보낼 문자</span><p>${U.esc(this.meetText(Store.get(moved.id), mc, moved.old)).replace(/\n/g, '<br>')}</p><button class="btn" data-meetgo>고쳐서 보내기</button>`);
+            d.querySelector('[data-meetgo]').addEventListener('click', () => { back.querySelector('[data-close]').click(); setTimeout(() => this.meetMoved(moved.id, moved.old), 350); });
+          }
           if (r.draft) {
             const d = add('v-card draft', `<span class="k">상대방에게 보낼 문자 초안</span><p>${U.esc(r.draft)}</p><button class="btn" data-copy>복사</button>`);
             d.querySelector('[data-copy]').addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.draft); U.toast('복사했어요'); } catch { U.toast('복사하지 못했어요. 길게 눌러 복사해 주세요'); } });
@@ -1213,7 +1256,7 @@ const App = {
     // 휴대폰 허용 창은 한 번 '허용 안 함'을 누르면 다시 못 띄움 → 무엇을 알려 주는지 먼저 보여 주고 묻기 (2026-12-19)
     const n = this.next(), ex = n ? n.p.items.find(it => it.kind === 'wake') || n.p.items.find(it => it.kind === 'leave') : null;
     const m = this.modal(`<h3>알림을 켜면 이렇게 알려 드려요</h3>
-      <ul class="notif-why"><li><b>기상</b> — 첫 일정에 맞춰 준비 시간만큼 먼저 깨워요</li><li><b>출발</b> — 길 막히는 것까지 계산해서 나갈 때를 알려요</li><li><b>길안내</b> — 알림을 누르면 바로 길안내가 떠요</li></ul>
+      <ul class="notif-why"><li><b>기상</b> — 첫 일정에 맞춰 준비 시간만큼 먼저 깨워요</li><li><b>출발</b> — 길 막히는 것까지 계산해서 나갈 때를 알려요</li>${this.meetOn() ? '<li><b>내일 약속</b> — 전날 오후 5시에 확인 문자를 보내라고 알려요</li>' : ''}<li><b>길안내</b> — 알림을 누르면 바로 길안내가 떠요</li></ul>
       ${ex ? `<p class="notif-ex">예: ${U.esc(this.dateTitle(n.s.date))} ${U.hm(ex.at)} ${U.esc(ex.title)} 알림 · ${U.esc(n.s.title)}</p>` : ''}
       <p class="muted small" style="margin:0 0 12px">다음에 뜨는 휴대폰 창에서 <b>'허용'</b>을 눌러 주세요. '허용 안 함'을 누르면 휴대폰 설정에서 다시 켜야 해요.</p>
       <div class="notif-acts"><button class="btn" data-close>나중에</button><button class="btn primary" data-notif-go>알림 켜기</button></div>`);
@@ -1273,6 +1316,9 @@ const App = {
       U.toast('팀장에게 조정을 요청했어요');
     }));
     on('[data-addprivate]', () => this.addPrivate());
+    on('[data-meetmsg]', el => { const s = Store.get(el.dataset.meetmsg), c = s && this.custOf(s); if (c) this.meetSend([{ s, c }]); });
+    on('[data-meetall]', el => this.meetSend(this.meetList(el.dataset.meetall).filter(x => !this.meetSent(x.s))));
+    on('[data-meetskip]', el => { localStorage.setItem('sp_meet_skip', el.dataset.meetskip); this.render(); this.scheduleAlerts(); });
     on('[data-retime]', el => this.retime(el.dataset.retime));
     on('[data-cancelsch]', el => this.cancelSch(el.dataset.cancelsch));
     on('[data-dayplan]', el => DayPlanUI.open(el.dataset.dayplan || this.day));
@@ -1341,6 +1387,8 @@ const App = {
     const out = Sales.due(2).filter(f => !f.overdue).map(f => ({ id: `sp-f-${f.customerId}-${f.ruleId}-${f.date}`, at: U.at(f.date, '09:00'), title: '다시 연락할 고객', body: `${f.name} — ${f.task}` }));
     const visits = Store.byDate(U.today()).filter(s => s.status !== 'cancelled' && s.category === 'external');
     const rep = Sales.dayReport(U.today(), visits, '');
+    // 내일 약속 확인: 오늘 · 내일 오후 5시 (앱을 하루 안 열어도 울리게 이틀치)
+    [0, 1].forEach(i => { const d = U.addDays(U.today(), i + 1), n = localStorage.getItem('sp_meet_skip') === d ? [] : this.meetList(d).filter(x => !this.meetSent(x.s)); if (n.length) out.push({ id: 'sp-meet-' + d, at: U.at(U.addDays(d, -1), '17:00'), title: `내일 약속 ${n.length}건 · 확인 문자`, body: `${n.slice(0, 3).map(x => `${x.s.start} ${x.c.name}`).join(' · ')}${n.length > 3 ? ' 외' : ''} — 눌러서 한 번에 보내기` }); });
     if (rep.counts.visits + rep.counts.calls + rep.counts.memos > 0) out.push({ id: 'sp-report-' + U.today(), at: U.at(U.today(), '18:00'), title: '오늘 보고서가 만들어졌어요', body: `방문 ${rep.counts.visits} · 통화 ${rep.counts.calls} · 메모 ${rep.counts.memos} — 눌러서 확인하${this.solo() ? '세요' : '고 보내기'}` });
     return out;
   },
