@@ -11,11 +11,11 @@ const Plan = {
   VAT_RATE: 0.1,
   PRICES: { aiAddon: 4900, trialDays: 14, freeCards: 10, aiCards: 100, callMonth: 60 },   // aiAddon = 결제 금액 그대로 (부가세 포함) · callMonth = 통화 녹음 정리 한 달 통 수 (sp-call-note MONTH 와 같게)
   NAMES: { free: '무료 기간', trial: '무료 체험', ai: 'AI 비서', team: 'AI 비서 (팀 요금제)', basic: '무료 · AI 비서 없음' },
-  // 출시 무료 기간: 이 날까지 결제를 닫고 모든 기능(AI 비서 포함)을 무료로 (버디 · 마이 · 로드 플래너와 같은 날)
-  // 결제를 열 때: PAY_OPEN 을 true 로 (서버 billing.js 의 FREE_UNTIL 도 같이)
+  // 출시 무료 기간: 이 날까지 결제를 닫고 모든 기능(AI 비서 포함)을 무료로 (2026-12-26 사장님 결정: 2월 28일 → 4월 30일. 다른 플래너 앱은 2월 28일 그대로)
+  // 결제를 열 때: PAY_OPEN 을 true 로 (서버 FREE_UNTIL 도 같이: billing.js · sp-card-read · sp-message-draft · sp-call-note)
   PAY_OPEN: false,
-  FREE_UNTIL: '2027-02-28T23:59:59+09:00',
-  FREE_TEXT: '2027년 2월 28일까지 무료',
+  FREE_UNTIL: '2027-04-30T23:59:59+09:00',
+  FREE_TEXT: '2027년 4월 30일까지 무료',
   /** 결제를 숨긴 동안(config FEATURES.payment = false)은 날짜와 상관없이 무료 — 결제 화면 · 결제 버튼이 어디에도 안 나옴 */
   payHidden() { const f = window.CEOP_CONFIG && CEOP_CONFIG.FEATURES; return !!(f && f.payment === false); },
   isFree(now = new Date()) { return this.payHidden() || (!this.PAY_OPEN && now < new Date(this.FREE_UNTIL)); },

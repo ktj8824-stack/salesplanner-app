@@ -1,5 +1,5 @@
 {
- "v": "3128cbfb41ca48bb",
+ "v": "dbc9b0750b7822c4",
  "files": {
   "css/base.css": "999958a56cd090d7",
   "js/vendor/supabase.js": "253110bac1e98e8d",
@@ -11,9 +11,9 @@
   "js/shared/assistant.js": "8ce6f9d6579a9f57",
   "js/shared/learn.js": "a06c69f67289c1ac",
   "js/shared/drafts.js": "9dde43bc3e39e34b",
-  "js/shared/demo.js": "c58a2152c4b62c75",
+  "js/shared/demo.js": "19076a92236e9b40",
   "js/shared/store.js": "fa1950d5953ac1e6",
-  "js/shared/plan.js": "e6a06ab3b3b4e71b",
+  "js/shared/plan.js": "68663ff77dbabfa1",
   "js/shared/login.js": "e4d3be8286a2ec6c",
   "js/shared/voice-stt.js": "82f4c7b168f2f824",
   "js/shared/templates.js": "f34024be9339cb84",
