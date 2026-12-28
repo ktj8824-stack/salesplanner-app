@@ -14,6 +14,7 @@
   const FIELD_TYPES = ['text', 'number', 'date', 'select'];
   const RULE_ON = ['stage', 'field', 'birthday', 'idle', 'cycle'];
   /** 방문 주기 보기 → 날 수 (거래처 순회형) */
+  const CLAIM_TASK = '보험금 청구 결과 확인';
   const CYCLE = { '매주': 7, '2주': 14, '3주': 21, '한 달': 30, '두 달': 60 };
 
   /** 영업 방식 3가지 — 메뉴 · 홈 카드 · 부르는 말의 바탕 */
@@ -848,6 +849,9 @@
       }
       // 사람이 정한(또는 통화 · 말 한마디에서 나온) 다음 연락
       const nc = customer.nextContact;
+      // 보험금 청구를 접수한 날 + 3일 (2026-12-27) — 잡아 둔 다음 약속을 덮지 않게 따로 알림. 그 뒤에 연락했으면 끝난 일로 봄
+      const cl = (customer.fields || {}).__claim, sub = cl && isYmd(cl.submit) ? addDays(cl.submit, 3) : null;
+      if (sub && !(isYmd(customer.lastActivityAt) && customer.lastActivityAt >= sub) && !(nc && nc.task === CLAIM_TASK)) push(sub, { id: 'claim', task: CLAIM_TASK });
       if (nc && isYmd(nc.date)) out.push({ date: nc.date, task: nc.task || '다시 연락', ruleId: 'next', customerId: customer.id });
       return out
         .map(x => Object.assign(x, { overdue: x.date < today }))
