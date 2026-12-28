@@ -949,7 +949,7 @@ const Sales = (() => {
     const kindOf = f => f.ruleId === 'next' ? 'next' : ((t.rules.find(x => x.id === f.ruleId) || {}).on || 'other');
     const f = T.followups(t, c, td).filter(x => (!upto || x.date <= upto) && (!kinds || kinds.includes(kindOf(x))))[0];
     if (!f) return null;
-    if (f.ruleId === 'next') return { kind: 'next', task: f.task, date: f.date };
+    if (f.ruleId === 'next' || f.ruleId === 'claim') return { kind: 'next', task: f.task, date: f.date };
     const r = t.rules.find(x => x.id === f.ruleId) || {};
     const fl = r.field && t.fields.find(x => x.key === r.field);
     return { kind: r.on || 'other', task: f.task, date: r.on === 'field' ? c.fields[r.field] : f.date, label: fl ? fl.label : '' };

@@ -243,7 +243,7 @@ const App = {
 
   // ───────── 홈 ─────────
   home() {
-    return this.hero() + `<div class="body">${this.view === 'calendar' ? this.calendar() : ''}${this.briefCard()}${this.meetCard()}${this.salesCards()}${window.AutoNav && AutoNav.promoHtml ? AutoNav.promoHtml() : ''}${this.view === 'timeline' ? this.dayList() : ''}</div>`;
+    return this.hero() + `<div class="body">${this.view === 'calendar' ? this.calendar() : ''}${this.briefCard()}${this.newCard()}${this.meetCard()}${this.salesCards()}${window.AutoNav && AutoNav.promoHtml ? AutoNav.promoHtml() : ''}${this.view === 'timeline' ? this.dayList() : ''}</div>`;
   },
 
   // ───────── 약속 확인 문자 (2026-12-26) — 전날 한 번 눌러 보내서 헛걸음을 줄임 ─────────
@@ -396,6 +396,17 @@ const App = {
     return `<section class="brief-card"><div class="bc-top"><span class="ico">${Icon.svg('file', 18)}</span>
         <span class="t"><b>${rel} 브리핑이 왔어요</b><small>${U.esc(this.profile().secretaryName || '팀장')} · ${U.hm(new Date(b.m.at))} · 일정 ${b.total}건 · 확인 대기 ${b.pending.length}건</small></span></div>
       <div class="bc-acts"><button class="btn" data-briefview>내용 보기</button><button class="btn primary" data-ackall="${b.ymd}">${Icon.svg('check', 16)} 모두 확인</button></div></section>`;
+  },
+
+  /** 팀장이 넣은 내일 이후 일정 가운데 아직 확인 안 한 것 (2026-12-28) — 오늘 것은 일정 목록에, 브리핑이 온 날은 브리핑 칸에 이미 나와요 */
+  newCard() {
+    const b = this.latestBrief(), skip = b && b.pending.length ? b.ymd : '', t = U.today();
+    const L = Store.list().filter(s => s.date > t && s.date !== skip && s.createdBy === 'secretary' && !s.ackAt && s.status === 'scheduled' && s.visibility !== 'private' && !s.masked)
+      .sort((a, c) => (a.date + a.start).localeCompare(c.date + c.start));
+    if (!L.length) return '';
+    return `<div class="sp-home"><section class="sp-card" id="newCard"><h2>새로 들어온 일정 <span class="sp-muted">${L.length}건 · 확인하면 팀장에게 알려요</span></h2>
+      ${L.slice(0, 3).map(s => `<div class="sp-stoprow"><b class="num">${s.start}</b><span class="sp-rt"><b>${U.esc(s.title)}</b><small>${this.dateTitle(s.date)}${s.location ? ' · ' + U.esc(s.location) : ''}</small></span><button class="sp-btn" data-ack="${s.id}">확인</button></div>`).join('')}
+      ${L.length > 3 ? `<p class="sp-muted small">확인하면 다음 일정 ${L.length - 3}건이 이어서 나와요</p>` : ''}</section></div>`;
   },
 
   /** 끝난 식사 일정 평가 — 쌓이면 비서 등록 창에서 '좋았던 곳'을 추천 */
@@ -869,7 +880,7 @@ const App = {
       <div class="modal-foot"><button class="btn" data-close>닫기</button><button class="btn" data-copy>복사</button><button class="btn primary" data-sendrep>${this.solo() ? '공유하기' : `${U.esc(this.profile().secretaryName || '팀장')}님께 보내기`}</button></div>`);
     const txt = () => m.querySelector('#repText').value.trim();
     m.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(txt()); U.toast('복사했어요'); } catch { U.toast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요'); } };
-    m.querySelector('[data-sendrep]').onclick = async () => { if (this.solo()) { if (await this.share(txt())) m.remove(); return; } try { await Store.send(txt().slice(0, 1000)); m.remove(); U.toast('세일즈톡으로 보냈어요'); } catch (e) { U.toast('보내지 못했어요: ' + (e.message || e)); } };
+    m.querySelector('[data-sendrep]').onclick = e => U.once(e.currentTarget, async () => { if (this.solo()) { if (await this.share(txt())) m.remove(); return; } try { await Store.send(txt().slice(0, 1000)); m.remove(); U.toast('세일즈톡으로 보냈어요'); } catch (e) { U.toast('보내지 못했어요: ' + (e.message || e)); } });
   },
 
   /** 고객 카드의 '다음 약속'이 이 일정을 가리키면 함께 고침 (15:00 약속을 옮겼는데 카드에 옛 시각이 남지 않게) */
@@ -951,10 +962,10 @@ const App = {
       e.preventDefault();
       const f = e.target;
       if (f.end.value < f.start.value && !confirm(`끝나는 시간이 시작보다 빨라요.\n다음 날 ${f.end.value}에 끝나는 일정으로 저장할까요?`)) return;
-      try {
+      await U.once(f, async () => { try {
         await Store.upsert({ title: f.title.value.trim(), category: 'personal', date: f.date.value, start: f.start.value, end: f.end.value, mode: 'none', visibility: 'private', location: '', briefing: {}, status: 'scheduled', ackAt: new Date().toISOString() });
         m.remove(); U.toast('개인 일정을 저장했어요');
-      } catch (err) { U.toast('저장하지 못했어요: ' + (err.message || err)); }
+      } catch (err) { U.toast('저장하지 못했어요: ' + (err.message || err)); } });
     });
     m.querySelector('[name=title]').focus();
   },
@@ -1007,10 +1018,10 @@ const App = {
       if (!ci.text) return add('v-bot', `${nm}님에 대해 무엇을 남길까요? 예: "${nm} 메모: 점심시간 통화 편함"`);
       const card = add('v-card', `<span class="k">확인해 주세요</span><b>${nm}님 기억할 것</b><ul><li>${esc(ci.text)}</li></ul><div class="ai-do">${btn('취소', 'data-no')}${btn('남기기', 'data-yes', 'primary')}</div>`);
       card.querySelector('[data-no]').addEventListener('click', () => { card.querySelector('.ai-do').innerHTML = '<span class="muted small">취소했어요</span>'; });
-      card.querySelector('[data-yes]').addEventListener('click', async () => {
+      card.querySelector('[data-yes]').addEventListener('click', ev => U.once(ev.currentTarget, async () => {
         try { await SalesStore.addActivity(c, 'memo', { text: ci.text.slice(0, 300) }, 'user', td); card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} 남겼어요</span>`; this.render && this.render(); }
         catch (e) { U.toast('남기지 못했어요: ' + (e.message || e)); }
-      });
+      }));
       return;
     }
     if (ci.kind === 'won') {
@@ -1018,14 +1029,14 @@ const App = {
       if (c.stage === win || t.stages.indexOf(c.stage) > t.stages.indexOf(win)) return add('v-bot', `${nm}님은 이미 '${esc(c.stage)}' 단계예요`);
       const card = add('v-card', `<span class="k">확인해 주세요</span><b>${nm}님 ${esc(win)}</b><ul><li>단계: ${esc(c.stage)} → ${esc(win)}</li><li>뒤이은 관리 알림이 자동으로 잡혀요</li></ul><div class="ai-do">${btn('취소', 'data-no')}${btn('이대로 바꾸기', 'data-yes', 'primary')}</div>`);
       card.querySelector('[data-no]').addEventListener('click', () => { card.querySelector('.ai-do').innerHTML = '<span class="muted small">취소했어요</span>'; });
-      card.querySelector('[data-yes]').addEventListener('click', async () => {
+      card.querySelector('[data-yes]').addEventListener('click', ev => U.once(ev.currentTarget, async () => {
         try {
           const r = Templates.moveStage(t, c, win, td, 'user'); Object.assign(c, r.customer);
           await SalesStore.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'user', td);
           await K.stageHook(t, c, win, td); await SalesStore.updateCustomer(c);
           card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} ${esc(win)}(으)로 바꿨어요</span>`; this.render && this.render();
         } catch (e) { U.toast('바꾸지 못했어요: ' + (e.message || e)); }
-      });
+      }));
     }
   },
 
@@ -1149,18 +1160,19 @@ const App = {
         } else Object.assign(s, { location: '', mode: 'none', travelMin: 0 });
       }));
       card.querySelector('[data-no]').addEventListener('click', () => { card.querySelector('.ai-do').innerHTML = '<span class="muted small">취소했어요</span>'; });
-      card.querySelector('[data-yes]').addEventListener('click', async () => {
+      card.querySelector('[data-yes]').addEventListener('click', ev => U.once(ev.currentTarget, async () => {
         try {
-          let moved = null;
+          let moved = null; const did = r.changes.length && r.changes.every(c => !Store.get(c.schedule.id)) ? '등록했어요' : '바꿨어요';
           for (const c of r.changes) {
             const o = Store.get(c.schedule.id), old = o && { ...o };
             await Store.upsert(c.schedule);
             if (old && c.op !== 'cancel' && (old.date !== c.schedule.date || old.start !== c.schedule.start)) moved = { id: old.id, old };
             if (old) await this.nextOf(old, (same, n) => !same ? undefined : c.op === 'cancel' ? { date: U.addDays(U.today(), 1), task: '약속 다시 잡기' } : { date: c.schedule.date, task: n.task.replace(old.start, c.schedule.start) }).catch(err => console.error(err));
           }
-          if (r.notify) await Store.send(r.notify.body, { ref: r.notify.ref });
-          card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} ${r.changes.length ? '바꿨어요' : r.notify ? '' : '문자를 만들었어요'}${r.notify ? (r.changes.length ? '. ' : '') + '팀장에게 알렸어요' : ''}</span>`;
-          if (bd) { bd.pose('thumb', 2400); bd.say(r.changes.length ? '바꿨어요' : r.notify ? '팀장에게 알렸어요' : '문자를 만들었어요'); }
+          // 일정은 바뀌었는데 팀장에게 못 알린 경우: '바꾸지 못했어요'라고 하지 않고 못 알린 것만 말해 줌 (2026-12-28)
+          let told = !!r.notify; if (r.notify) try { await Store.send(r.notify.body, { ref: r.notify.ref }); } catch (err) { if (!r.changes.length) throw err; told = false; }
+          card.querySelector('.ai-do').innerHTML = `<span class="ok">${Icon.svg('check', 15)} ${r.changes.length ? did : r.notify ? '' : '문자를 만들었어요'}${r.notify ? (r.changes.length ? '. ' : '') + (told ? '팀장에게 알렸어요' : '팀장에게는 못 알렸어요 · 세일즈톡으로 다시 보내 주세요') : ''}</span>`;
+          if (bd) { bd.pose('thumb', 2400); bd.say(r.changes.length ? did : r.notify ? '팀장에게 알렸어요' : '문자를 만들었어요'); }
           const mc = moved && this.custOf(Store.get(moved.id));
           if (mc && mc.phone && typeof MsgDraft !== 'undefined') {   // 말로 옮겼을 때도 고객에게 알릴 글을 바로
             const d = add('v-card draft', `<span class="k">${U.esc(mc.name)}님께 보낼 문자</span><p>${U.esc(this.meetText(Store.get(moved.id), mc, moved.old)).replace(/\n/g, '<br>')}</p><button class="btn" data-meetgo>고쳐서 보내기</button>`);
@@ -1171,7 +1183,7 @@ const App = {
             d.querySelector('[data-copy]').addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.draft); U.toast('복사했어요'); } catch { U.toast('복사하지 못했어요. 길게 눌러 복사해 주세요'); } });
           }
         } catch (err) { U.toast('바꾸지 못했어요: ' + (err.message || err)); }
-      });
+      }));
     };
     f.addEventListener('submit', e => { e.preventDefault(); const v = f.q.value; f.q.value = ''; ask(v); });
 
@@ -1284,7 +1296,7 @@ const App = {
   // ───────── 이벤트 ─────────
   bind(root) {
     const on = (sel, fn) => root.querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { e.stopPropagation(); fn(el, e); }));
-    const safe = fn => async (...a) => { try { await fn(...a); } catch (err) { U.toast('처리하지 못했어요: ' + (window.Offline ? Offline.say(err) : err.message || err)); } };
+    const safe = fn => async (...a) => { try { await (a[0] instanceof Element ? U.once(a[0], () => fn(...a)) : fn(...a)); } catch (err) { U.toast('처리하지 못했어요: ' + (window.Offline ? Offline.say(err) : err.message || err)); } };
     on('[data-view]', el => { this.view = el.dataset.view; if (this.view === 'calendar') { this.calOpen(); this.calScroll = 'head'; } this.render(); });
     // 캘린더: 날짜 고르기 · 오늘 · 달 넘기기 · 일정 누르면 그날 시간선에서 그 일정 펼침
     on('[data-cal-sel]', el => { this.calSel = el.dataset.calSel; this.calScroll = 'sel'; this.render(); });
@@ -1353,7 +1365,8 @@ const App = {
     on('[data-logout]', () => Store.signOut());
     on('[data-withdraw]', () => U.withdraw());
     const cf = root.querySelector('#chatForm');
-    if (cf) cf.addEventListener('submit', safe(async e => { e.preventDefault(); const v = cf.body.value.trim(); if (v) await Store.send(v); }));
+    if (cf) cf.addEventListener('submit', safe(async e => { e.preventDefault(); const v = cf.body.value.trim(); if (!v) return; cf.body.value = '';   // 먼저 비워서 두 번 안 감 · 못 보내면 글을 되돌려 둠
+      try { await Store.send(v); } catch (err) { const i = document.querySelector('#chatForm [name=body]'); if (i && !i.value) i.value = v; throw err; } }));
   },
 
   // ───────── 알림 (앱이 열려 있을 때만 — 앱이 꺼져도 울리는 알람은 안드로이드 단계에서) ─────────

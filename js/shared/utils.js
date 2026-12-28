@@ -75,6 +75,9 @@ const U = {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   },
   uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); },
+  /** 저장 · 보내기가 끝나기 전에 같은 단추를 또 눌러도 한 번만 (2026-12-28: 인터넷이 느릴 때 두 번 눌러 일정 · 글이 두 번 들어가던 것) */
+  _going: new WeakSet(),
+  async once(key, fn) { if (U._going.has(key)) return undefined; U._going.add(key); try { return await fn(); } finally { U._going.delete(key); } },
   toast(msg) {
     if (typeof document === 'undefined') return;
     let el = document.getElementById('toast');

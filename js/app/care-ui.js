@@ -460,7 +460,7 @@ const CareUI = (() => {
       `■ 통화 ${w.calls} · 메시지 ${w.msgs} · 방문 ${w.visits}`,
       Object.keys(w.moves).length ? '■ 단계 이동: ' + Object.entries(w.moves).map(([k, v]) => `${k} ${v}`).join(' · ') : ''].filter(Boolean).join('\n');
     const m = K().modal(`<h2>이번 주 — 효율이 숫자로</h2><p class="sp-muted">${md(w.from)}~${md(td)}</p>
-      <p class="sp-saved">이번 주, 세일즈플래너가 <b>${h ? h + '시간 ' : ''}${mi}분</b>을 아껴 줬어요<br><small>기록 · 일정 계산 · 메시지 초안 시간 기준 (추정)</small></p>
+      <p class="sp-saved">${w.saved ? `이번 주, 세일즈플래너가 <b>${h ? h + '시간 ' : ''}${mi}분</b>을 아껴 줬어요<br><small>기록 · 일정 계산 · 메시지 초안 시간 기준 (추정)</small>` : '이번 주는 이제 시작이에요<br><small>통화 · 방문을 기록하면 아낀 시간을 여기에 보여 드려요</small>'}</p>
       <div class="sp-kpis">
         <section class="sp-card"><h2>연락한 ${esc(T.type(t).noun)}</h2><p class="sp-big">${w.contacts}<small>${unit()}</small></p><p class="sp-muted small">지난주보다 ${w.contacts - w.last >= 0 ? '+' : ''}${w.contacts - w.last}</p></section>
         <section class="sp-card"><h2>놓친 약속</h2><p class="sp-big ${w.missed ? 'late' : ''}">${w.missed}<small>건</small></p></section>
@@ -472,7 +472,7 @@ const CareUI = (() => {
       <p class="sp-tipline"><b>다음 주 한 가지만</b><br>${tip}</p>
       <div class="sp-actions"><button class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark" data-wsend>${solo() ? '공유하기' : '팀장에게 주간 보고 보내기'}</button></div>
       <p class="sp-muted small">이 숫자 그대로 · 따로 쓸 필요 없음</p>`);
-    m.querySelector('[data-wsend]').onclick = () => sendReport(text);
+    m.querySelector('[data-wsend]').onclick = e => U.once(e.currentTarget, () => sendReport(text));
   }
   const solo = () => typeof App !== 'undefined' && App.solo();   // 혼자 쓰면 보낼 팀장이 없음 → 카카오톡 · 문자로 공유
   async function sendReport(text) {
@@ -682,10 +682,9 @@ const CareUI = (() => {
       case 'c-claimstart': if (c) saveAndReopen(c, async () => setF(c, { __claim: { open: today() } }), '청구 도움을 시작했어요'); break;
       case 'c-claim': if (c) K().act(async () => {
           const cl = Object.assign({}, F(c).__claim), key = el.dataset.k; cl[key] = el.checked ? today() : null; setF(c, { __claim: cl });
-          if (key === 'submit' && el.checked) c.nextContact = { date: U.addDays(today(), 3), task: '보험금 청구 결과 확인' };
-          await SalesStore.updateCustomer(c); K().closeModal(); K().openCard(c.id);
+          await SalesStore.updateCustomer(c); K().closeModal(); K().openCard(c.id);   // 접수하면 3일 뒤 '결과 확인'은 T.followups 가 저절로 알림 (잡아 둔 약속은 그대로)
         }); break;
-      case 'c-claimdone': if (c) saveAndReopen(c, async () => { setF(c, { __claim: null, __claims: (Number(F(c).__claims) || 0) + 1 }); await SalesStore.addActivity(c, 'memo', { text: '보험금 청구 도움 끝' }, 'user', today()); }, '청구 도움을 기록했어요'); break;
+      case 'c-claimdone': if (c) saveAndReopen(c, async () => { setF(c, { __claim: null, __claims: (Number(F(c).__claims) || 0) + 1, __claimAt: today() }); if (c.nextContact && c.nextContact.task === '보험금 청구 결과 확인') c.nextContact = null; await SalesStore.addActivity(c, 'memo', { text: '보험금 청구 도움 끝' }, 'user', today()); }, '청구 도움을 기록했어요'); break;
       case 'c-padd': if (c) formSheet(`${esc(c.name)} · 사람 더하기`, `<label class="sp-field"><span>이름 · 직함</span><input name="n" maxlength="20" required placeholder="박 상무"></label>
           <label class="sp-field"><span>역할</span><select name="r"><option>결정권자</option><option selected>실무</option><option>구매</option><option>기술 검토</option></select></label>
           <label class="sp-field"><span>우리 쪽인가요?</span><select name="s"><option value="">잘 모름</option><option value="ours">우리 편</option><option value="against">다른 곳 편</option></select></label>
