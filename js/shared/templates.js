@@ -14,7 +14,8 @@
   const FIELD_TYPES = ['text', 'number', 'date', 'select'];
   const RULE_ON = ['stage', 'field', 'birthday', 'idle', 'cycle'];
   /** 방문 주기 보기 → 날 수 (거래처 순회형) */
-  const CLAIM_TASK = '보험금 청구 결과 확인';
+  const CLAIM_TASK = '보험금 청구 결과 확인', DRIVE_TASK = '시승 다음 날 · 타 보신 느낌 확인';
+  const PRESALE_DAYS = [['sub', '청약일'], ['win', '당첨 발표'], ['sign', '계약일'], ['mid', '중도금']];   // packs.js PRESALE 과 같게 (시험으로 확인)
   const CYCLE = { '매주': 7, '2주': 14, '3주': 21, '한 달': 30, '두 달': 60 };
 
   /** 영업 방식 3가지 — 메뉴 · 홈 카드 · 부르는 말의 바탕 */
@@ -852,6 +853,16 @@
       // 보험금 청구를 접수한 날 + 3일 (2026-12-27) — 잡아 둔 다음 약속을 덮지 않게 따로 알림. 그 뒤에 연락했으면 끝난 일로 봄
       const cl = (customer.fields || {}).__claim, sub = cl && isYmd(cl.submit) ? addDays(cl.submit, 3) : null;
       if (sub && !(isYmd(customer.lastActivityAt) && customer.lastActivityAt >= sub) && !(nc && nc.task === CLAIM_TASK)) push(sub, { id: 'claim', task: CLAIM_TASK });
+      // 시승 다음 날 · 청약 날짜 하루 전도 같은 방식으로 따로 (2026-12-29) — 예전에 다음 연락으로 넣어 둔 것이 있으면 두 번 알리지 않음
+      const cf = customer.fields || {}, after = d => isYmd(customer.lastActivityAt) && customer.lastActivityAt >= d;
+      const td = cf.__testDrive && isYmd(cf.__testDrive.date) ? addDays(cf.__testDrive.date, 1) : null;
+      if (td && !after(td) && !(nc && nc.task === DRIVE_TASK)) push(td, { id: 'drive', task: DRIVE_TASK });
+      for (const [k, l] of PRESALE_DAYS) {
+        const v = (cf.__presale || {})[k], task = `${l} 하루 전 안내`;
+        if (isYmd(v) && v >= today && !after(addDays(v, -1)) && !(nc && nc.task === task)) push(addDays(v, -1), { id: 'ps-' + k, task });
+      }
+      // 준 제안서 · 견적서의 답을 확인할 날 (2026-12-30) — 답을 남기거나 그날 뒤에 연락했으면 끝난 일
+      for (const p of Array.isArray(cf.__props) ? cf.__props : []) if (p && p.st === 'wait' && isYmd(p.check) && !after(p.check)) push(p.check, { id: 'prop', task: `${p.kind === 'prop' ? '제안' : p.kind === 'quote' ? '견적' : '서류'} 답 확인 (${[...String(p.title || '')].slice(0, 20).join('')})` });
       if (nc && isYmd(nc.date)) out.push({ date: nc.date, task: nc.task || '다시 연락', ruleId: 'next', customerId: customer.id });
       return out
         .map(x => Object.assign(x, { overdue: x.date < today }))
@@ -874,7 +885,7 @@
     /** 부르는 말 — 화면·AI 브리핑 문장에 씀 */
     word(t, key) { return (t.words && t.words[key]) || ({ customer: '고객님', visit: '방문', honor: '님' })[key] || ''; },
 
-    _date: { addDays, isYmd },
+    _date: { addDays, isYmd }, PRESALE_DAYS,
   };
 
   root.Templates = Templates;

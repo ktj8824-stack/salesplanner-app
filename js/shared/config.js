@@ -33,6 +33,7 @@
       aiDraft: true,      // 메시지 초안을 서버 AI로 (끄면 폰 안 기본 초안)
       adMessage: false,   // 광고 메시지 · 광고 수신 동의 칸 (2단계에서)
       callNote: false,    // 통화 녹음 정리 (네이버 클로바 연결 · sp-call-note 서버 올린 뒤 true)
+      docSum: false,      // 제안서 · 견적서 AI 요약 (sp-doc-sum 서버 올린 뒤 true) — 꺼져 있어도 파일 요약은 기기 안에서 됨
       payment: false,     // 결제 화면 (11-30 사장님 결정: 첫 스토어 심사 때 숨김 · 무료로 운영)
     }),
   });

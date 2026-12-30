@@ -57,7 +57,7 @@ const CareUI = (() => {
 
   // ───────── 보기 목록 ─────────
   function views(ty) {
-    const v = [['temp', '온도순'], ['stage', '단계별']];
+    const v = [['temp', '온도순'], ['calls', '통화'], ['props', '제안 · 견적'], ['stage', '단계별']];
     if (ty === 'personal') { v.push(['ref', '소개 지도']); if ((tpl().base || tpl().id) === 'auto') v.push(['ship', '출고 진행']); }
     if (ty === 'route') v.push(['route', '오늘 순서'], ['ar', '미수금']);
     if (ty === 'b2b') v.push(['pipe', '이번 달 수주']);
@@ -70,7 +70,7 @@ const CareUI = (() => {
   function view(name) {
     try {
       if (String(name).startsWith('pk-') && window.PackUI) return PackUI.view(name);
-      return { temp: tempView, ref: refView, ship: shipView, route: routeView, ar: arView, pipe: pipeView, listing: () => ListingUI.view() }[name]();
+      return { temp: tempView, calls: () => CallUI.view(), props: () => PropUI.view(), ref: refView, ship: shipView, route: routeView, ar: arView, pipe: pipeView, listing: () => ListingUI.view() }[name]();
     } catch (e) { console.error(e); return `<p class="sp-muted">화면을 그리지 못했어요: ${esc(e.message)}</p>`; }
   }
 
@@ -291,12 +291,14 @@ const CareUI = (() => {
     if (ty === 'personal') parts.push(personalSecs(t, c, care));
     if (ty === 'route') parts.push(routeSecs(t, c));
     if (ty === 'b2b') parts.push(b2bSecs(t, c));
+    if (window.PropUI) parts.push(PropUI.cardSec(c));
+    if (window.CallUI) parts.push(CallUI.cardSec(c));
     if (window.PackUI) parts.push(PackUI.cardSecs(c));   // 업종 서랍
-    const recent = all.slice().sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6);
+    const recent = all.filter(a => a.kind !== 'call').slice().sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6);
     // 기록이 하나도 없으면 칸을 통째로 숨김 — 빈 칸이 자리만 차지 (2026-12-19 점검)
     if (recent.length) parts.push(`<section class="sp-sec"><h3>지나온 기록 <span class="sp-muted">입력은 거의 자동</span></h3>
       ${recent.map(a => `<div class="sp-act"><b>${esc(md(a.date))}</b><span>${esc(K().actText(a))}</span><em class="${a.by}">${a.by === 'auto' ? '자동' : '직접'}</em></div>`).join('')}
-      ${all.length > 6 ? `<p class="sp-muted small">전체 ${all.length}건</p>` : ''}
+      ${all.length > 6 && recent.length === 6 ? `<p class="sp-muted small">전체 ${all.length}건</p>` : ''}
     </section>`);
     // 팀 소속: 누가 보는 고객인지 (회사 고객은 팀장도 봄 · 개인 고객은 나만)
     if (K().teamId()) parts.push(c.owner === 'company'
@@ -395,6 +397,7 @@ const CareUI = (() => {
         ${!list().length ? `<button class="sp-btn sp-gold sp-wide" data-care="sample">예시 ${esc(noun)} 넣고 모든 기능 둘러보기</button><p class="sp-muted small">가상 ${esc(noun)} · 기록 · 오늘 일정이 들어가요. 고객 탭에서 한 번에 지울 수 있어요.</p>` : ''}
         ${pk.length > 5 ? `<button class="sp-btn sp-wide" data-care="view" data-v="temp">${pk.length - 5}${unit()} 더 보기 · ${esc(pk.slice(5, 7).map(p => p.c.name).join(', '))}</button>` : ''}
         ${pk.filter(p => p.c.phone).length > 1 ? `<button class="sp-btn sp-gold sp-wide" data-care="sendall">${pk.filter(p => p.c.phone).length}${toWhom()} 메시지 한 번에</button>` : ''}
+        ${window.CallUI ? CallUI.homeLine() : ''}
       </section>
       ${typeCard}
       ${window.PackUI ? PackUI.home() : ''}

@@ -123,14 +123,17 @@ const SalesStore = {
       if ((off.off || off.pending) && this.loaded) return;   // 아직 못 올린 기록이 화면에서 사라지지 않게
     }
     const c = Store.client;
-    const [cu, ac, li, co] = await Promise.all([
+    const [cu, ac, li, co, ca] = await Promise.all([
       c.from('sp_customers').select('*').eq('rep_id', this.me()).order('created_at'),
       c.from('sp_activities').select('*').eq('rep_id', this.me()).order('created_at', { ascending: false }).limit(300),
       // 매물 (중고차 · 부동산 · 분양) — 표가 아직 없는 서버면 빈 목록
       c.from('sp_listings').select('*').eq('rep_id', this.me()).order('in_at', { ascending: false }).limit(500).then(r => r, () => ({ data: [] })),
       // 본사가 정한 우리 회사 용어 (업종마다 한 줄)
       Store.companyId ? c.from('sp_templates').select('base, body').eq('company_id', Store.companyId).is('owner_id', null).then(r => r, () => ({ data: [] })) : Promise.resolve({ data: [] }),
+      // 통화는 '마지막 통화'를 세야 해서 더 오래된 것까지 (2026-12-30)
+      c.from('sp_activities').select('*').eq('rep_id', this.me()).eq('kind', 'call').order('created_at', { ascending: false }).limit(1000).then(r => r, () => ({ data: [] })),
     ]);
+    if (ac.data && ca && !ca.error && ca.data) { const has = new Set(ac.data.map(a => a.id)); ac.data = ac.data.concat(ca.data.filter(a => !has.has(a.id))); }
     const cut = off && [cu, ac, li, co].find(r => r && r.error && off.isNet(r.error));
     if (cut) {   // 받다가 끊김 → 보던 화면 그대로, 처음이면 저장해 둔 내용
       if (fresh) { this.error = cut.error.message; return; }
@@ -417,14 +420,27 @@ const SalesStore = {
   async addActivity(c, kind, body, by, date) {
     const a = { id: this.newId(), customerId: c.id, kind, date, by: by === 'auto' ? 'auto' : 'user', body: body || {} };
     this.data.activities.unshift(a);
-    c.lastActivityAt = date;
+    const C = typeof Care !== 'undefined' ? Care : null, talk = C && C.talked(a), was = [c.lastActivityAt, c.fields && c.fields.__call];
+    if (!(C && C.callTry(a)) && !(c.lastActivityAt > date)) c.lastActivityAt = date;   // 안 받은 전화는 '연락한 날'이 아님 (2026-12-30)
+    if (talk && !(((c.fields || {}).__call || '') > C.callAt(a))) c.fields = { ...c.fields, __call: C.callAt(a) };
     if (this.live()) {
       const row = { id: a.id, customer_id: c.id, rep_id: this.me(), kind, date, by: a.by, body: kind === 'stage' ? this.stageBody(c.templateId, a.body, 'save') : a.body };
       const what = { visit: '방문', call: '통화', stage: '단계 이동', checkin: '도착' }[kind] || '메모';
       try { await this._write([{ t: 'sp_activities', k: 'insert', id: a.id, row, label: `${c.name} ${what} 기록` }], () => Store.client.from('sp_activities').insert(row), '기록을 저장하지 못했어요'); }
-      catch (e) { this.data.activities = this.data.activities.filter(x => x.id !== a.id); throw e; }
+      catch (e) { this.data.activities = this.data.activities.filter(x => x.id !== a.id); if (kind === 'call') { c.lastActivityAt = was[0]; if (c.fields) c.fields = { ...c.fields, __call: was[1] }; } throw e; }
     } else this._saveLocal();
     return a;
   },
+  /** 내가 남긴 기록 하나 지우기 (통화). 고객 카드의 마지막 통화 · 연락한 날도 다시 셈 — 부르는 쪽에서 updateCustomer */
+  async removeActivity(c, a) {
+    if (this.live()) await this._write([{ t: 'sp_activities', k: 'delete', id: a.id, label: `${c.name} 기록 지우기` }], () => Store.client.from('sp_activities').delete().eq('id', a.id), '기록을 지우지 못했어요');
+    this.data.activities = this.data.activities.filter(x => x.id !== a.id);
+    const mine = this.data.activities.filter(x => x.customerId === c.id && !Care.callTry(x));
+    if ((c.fields || {}).__call === Care.callAt(a)) c.fields = { ...c.fields, __call: mine.filter(Care.talked).map(Care.callAt).sort().pop() || null };
+    if (c.lastActivityAt === a.date && !mine.some(x => x.date === a.date)) c.lastActivityAt = mine.map(x => x.date).concat(c.stageAt || []).filter(d => d <= a.date).sort().pop() || c.lastActivityAt;
+    if (!this.live()) this._saveLocal();
+  },
+  /** 기록 고치기 = 새로 남기고 옛것 지우기 (서버에서 고치기는 막혀 있음). 날짜는 그대로 */
+  async replaceActivity(c, a, body) { const n = await this.addActivity(c, a.kind, body, 'user', a.date); await this.removeActivity(c, a); return n; },
 };
 if (typeof module !== 'undefined') module.exports = SalesStore;

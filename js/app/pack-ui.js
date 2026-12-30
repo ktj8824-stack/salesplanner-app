@@ -29,8 +29,9 @@ const PackUI = (() => {
   const link = (a, id, label, extra) => `<button type="button" class="sp-link" data-pk="${a}"${id ? ` data-id="${esc(id)}"` : ''}${extra || ''}>${label}</button>`;
   const sec = (title, sub, body) => `<section class="sp-sec pk-sec"><h3>${title}${sub ? ` <span class="sp-muted">${sub}</span>` : ''}</h3>${body}</section>`;
   /** 저장 → 카드 다시 열기 */
-  const save = (c, mut, msg) => K().act(async () => { await mut(); await SalesStore.updateCustomer(c); K().closeModal(); K().openCard(c.id); if (msg) K().toast(msg); });
-  const send = (items, texts) => K().reviewSend(items.map(c => ({ c, reason: null })), 'care', '', texts);
+  const save = (c, mut, msg) => K().act(async () => { await mut(); await SalesStore.updateCustomer(c); K().closeModal(); K().openCard(c.id); if (msg) K().toast(typeof msg === 'function' ? msg() : msg); });
+  /** mark: 정말 보냈을 때만 고객 카드에 남길 값(또는 할 일) — 글만 열어 보고 닫으면 안 남음 (2026-12-30) */
+  const send = (items, texts, mark) => K().reviewSend(items.map(c => ({ c, reason: null, sent: typeof mark === 'function' ? mark : mark ? x => setF(x, mark) : null })), 'care', '', texts);
   function formSheet(title, html, onSave, hint) {
     const m = K().modal(`<h2>${title}</h2>${hint ? `<p class="sp-muted">${hint}</p>` : ''}<form>${html}<div class="sp-err" aria-live="polite"></div>
       <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">저장</button></div></form>`);
@@ -138,12 +139,6 @@ const PackUI = (() => {
         const p = F(c).__presale || {};
         out.push(sec('청약 · 계약 날짜', '', `${P().PRESALE.map(([k, l]) => `<div class="sp-todo"><b>${p[k] ? md(p[k]) : '—'}</b><span>${l}</span></div>`).join('')}${link('ps-set', c.id, '날짜 넣기 · 고치기')}`));
       }
-      if (on('quotehist') && st <= wi) {
-        const h = P().quoteHist(c);
-        out.push(sec('제안 · 견적 버전', h.list.length ? `${h.list.length}차` : '', `${h.list.map((q, i) => `<div class="sp-todo"><b>${i + 1}차 · ${md(q.date)}</b><span>${won(q.amount)}만 원${q.note ? ' · ' + esc(q.note) : ''}</span>${link('qh-del', c.id, '빼기', ` data-i="${i}"`)}</div>`).join('')}
-          ${h.list.length > 1 ? `<p class="sp-tipline">처음보다 <b>${won(h.cut)}만 원 (${h.cutPct}%)</b> 내려 줬어요${h.cutPct >= 10 ? ' — 더 내리기 전에 조건(기간 · 범위)을 바꿔 보세요' : ''}</p>` : ''}
-          ${btn('qh-add', c.id, '새 견적 기록', 'sp-dark')}`));
-      }
       if (on('adreport') && st >= wi) {
         const r = P().reportDue(c, td);
         out.push(sec('월 성과 보고', `매달 ${Number(F(c).__reportDay) || 1}일`, `<p class="${r.late ? 'sp-alert' : 'sp-muted small'}">${r.sent ? `이번 달 보고 보냄 · 다음 ${md(r.date)}` : r.late ? `<b>이번 달 보고가 밀렸어요</b> (${md(r.date)})` : `다음 보고 ${md(r.date)}`}</p>
@@ -190,16 +185,16 @@ const PackUI = (() => {
     const t = tpl(), td = today();
     const row = (c, b, s, right) => `<div class="sp-stoprow"><span class="sp-rt"><button class="sp-namebtn" data-pk="open" data-id="${esc(c.id)}"><b>${esc(c.name)}</b></button><small>${b}${s ? ' · ' + s : ''}</small></span>${right || ''}</div>`;
     if (name === 'pk-swap') {
-      const r = P().swapRadar(t, list(), td, 90), SW = P().swapCopy(t);
+      const r = P().swapRadar(t, list(), td, 90), SW = P().swapCopy(t), todo = r.filter(x => x.c.phone && !P().swapAsked(x.c, td)).length;
       return `<section class="sp-card"><h2>${esc(SW.list)} <span class="sp-muted">${r.length}명 · 앞으로 3개월</span></h2>
-        ${r.length ? r.map(x => row(x.c, md(x.date), esc(x.why), x.c.phone ? btn('swap-msg', x.c.id, '안내 글') : '')).join('') : `<p class="sp-muted">아직 없어요. ${esc(SW.empty)}</p>`}
-        ${r.filter(x => x.c.phone).length > 1 ? btn('swap-all', '', `${r.filter(x => x.c.phone).length}명에게 한 번에`, 'sp-gold sp-wide') : ''}
+        ${r.length ? r.map(x => { const a = P().swapAsked(x.c, td); return row(x.c, md(x.date), esc(x.why) + (a ? ` · ${md(a)} 보냄` : ''), x.c.phone ? btn('swap-msg', x.c.id, a ? '다시 보내기' : '안내 글') : ''); }).join('') : `<p class="sp-muted">아직 없어요. ${esc(SW.empty)}</p>`}
+        ${todo > 1 ? btn('swap-all', '', `${todo}명에게 한 번에`, 'sp-gold sp-wide') : ''}
         <p class="sp-note">${esc(SW.note)} 이 목록은 매일 저절로 바뀌어요.</p></section>`;
     }
     if (name === 'pk-presale') {
       const r = P().presaleDates(list(), td, 90);
       return `<section class="sp-card"><h2>청약 달력 <span class="sp-muted">앞으로 3개월</span></h2>
-        ${r.length ? r.map(x => row(x.c, `${md(x.date)} ${esc(x.label)}`, P()._d.diff(x.date, td) <= 1 ? '<b class="late">내일까지</b>' : '', x.c.phone ? btn('ps-msg', x.c.id, '하루 전 안내', '', ` data-k="${x.key}"`) : '')).join('') : '<p class="sp-muted">고객 카드의 \'청약 · 계약 날짜\'에 청약일 · 발표 · 계약일을 넣으면 여기에 모여요</p>'}</section>`;
+        ${r.length ? r.map(x => row(x.c, `${md(x.date)} ${esc(x.label)}`, ['<b class="late">오늘</b>', '<b class="late">내일</b>'][P()._d.diff(x.date, td)] || (x.date < td ? '지남' : ''), x.c.phone && x.date >= td ? btn('ps-msg', x.c.id, '안내 글', '', ` data-k="${x.key}"`) : '')).join('') : '<p class="sp-muted">고객 카드의 \'청약 · 계약 날짜\'에 청약일 · 발표 · 계약일을 넣으면 여기에 모여요</p>'}</section>`;
     }
     if (name === 'pk-care') {
       const r = P().careDue(list(), td, 30);
@@ -255,7 +250,7 @@ const PackUI = (() => {
     const t = tpl(), td = today(), L = list(), rows = [];
     const r = (v, label, a, extra) => rows.push(`<button class="sp-due" data-pk="${a}"${extra || ''}><b>${v}</b><span>${label}</span></button>`);
     try {
-      if (on('swap')) { const n = P().swapRadar(t, L, td, 60).length; if (n) r(`${n}명`, esc(P().swapCopy(t).home), 'go', ' data-v="pk-swap"'); }
+      if (on('swap')) { const n = P().swapRadar(t, L, td, 60).filter(x => !P().swapAsked(x.c, td)).length; if (n) r(`${n}명`, esc(P().swapCopy(t).home), 'go', ' data-v="pk-swap"'); }
       if (on('cover')) { const n = L.filter(c => t.stages.indexOf(c.stage) >= t.stages.indexOf(T.winStage(t)) && P().coverGaps(t, c).length).length; if (n) r(`${n}명`, '가족 보장에 실손 · 암 빈칸이 있는 계약 고객', 'go', ' data-v="temp"'); }
       if (on('docs')) { const n = L.filter(c => { const d = P().docState(t, c); return d.done > 0 && d.missing.length; }).length; if (n) r(`${n}명`, '서류가 덜 모인 고객', 'go', ' data-v="temp"'); }
       if (on('attend')) { const x = P().attendRisk(L, acts(), td); if (x.length) r(`${x.length}명`, `평소보다 오래 안 온 분 · ${esc(x.slice(0, 2).map(y => y.c.name).join(', '))}`, 'go', ' data-v="pk-attend"'); }
@@ -366,10 +361,12 @@ const PackUI = (() => {
       case 'go': K().closeModal(); K().setView(el.dataset.v); App.go('customers'); K().rerender(); break;
       case 'cover': if (c) save(c, async () => { const g = P().coverGrid(t, c), w = el.dataset.who, k = el.dataset.k; g[w][k] = !g[w][k]; setF(c, { __cover: g }); }); break;
       case 'cover-msg': if (c) send([c], { [c.id]: P().coverText(c, P().coverGaps(t, c), me()) }); break;
-      case 'cover-plan': if (c) save(c, async () => { const g = P().coverGaps(t, c)[0]; c.nextContact = { date: U.addDays(td, 3), task: `보장 점검 상담${g ? ` (${g.who.split(' · ')[0]} ${g.core.join('·')})` : ''}` }; }, '3일 뒤 할 일로 넣었어요'); break;
-      case 'claim': if (c) K().act(async () => { setF(c, { __claimAt: td }); await SalesStore.updateCustomer(c); send([c], { [c.id]: P().claimText(c, el.dataset.k, me()) }); }); break;   // 청구 도운 날 → 며칠 뒤 '소개 부탁 때'
+      case 'cover-plan': if (c) save(c, async () => { const g = P().coverGaps(t, c)[0]; const n = c.nextContact, task = `보장 점검 상담${g ? ` (${g.who.split(' · ')[0]} ${g.core.join('·')})` : ''}`;
+          // 잡아 둔 약속이 있으면 지우지 않고 거기에 덧붙임 (2026-12-29)
+          if (n && n.date >= td) { if (!/보장 점검/.test(n.task || '')) c.nextContact = { ...n, task: `${(n.task || '연락').slice(0, 78 - task.length)} · ${task}` }; } else c.nextContact = { date: U.addDays(td, 3), task }; }, () => `${md(c.nextContact.date)} 할 일에 넣었어요`); break;
+      case 'claim': if (c) send([c], { [c.id]: P().claimText(c, el.dataset.k, me()) }, { __claimAt: td }); break;   // 청구 도운 날 → 며칠 뒤 '소개 부탁 때'
       case 'call-up': if (c) K().callNote(c.id); break;
-      case 'ref-msg': if (c) K().act(async () => { const kids = list().filter(x => Care.plain(F(x).referrer || '') === Care.plain(c.name)).length; const m = P().refMoment(t, c, acts(), td); setF(c, { __refAskAt: td }); await SalesStore.updateCustomer(c); send([c], { [c.id]: P().refText(c, m, me(), t, kids) }); }); break;
+      case 'ref-msg': if (c) { const kids = list().filter(x => Care.plain(F(x).referrer || '') === Care.plain(c.name)).length; const m = P().refMoment(t, c, acts(), td); send([c], { [c.id]: P().refText(c, m, me(), t, kids) }, { __refAskAt: td }); } break;
       case 'ref-done': if (c) K().act(async () => { setF(c, { __refAskAt: td }); await SalesStore.addActivity(c, 'memo', { pk: 1, text: '소개 부탁함' }, 'user', td); await SalesStore.updateCustomer(c); K().toast(`${P().REF_QUIET}일 뒤부터 다시 알려 드려요`); if (document.querySelector('.sp-modal')) { K().closeModal(); K().openCard(c.id); } else K().rerender(); }); break;
       case 'quiet-msg': if (c) { const g = P().orderGap(acts(), c, td); send([c], { [c.id]: P().quietText(c, g, me(), T.word(t, 'honor')) }); } break;
       case 'cc-late-msg': if (c) send([c], { [c.id]: P().careLateText(c, P()._d.diff(td, P().careNext(c)), me()) }); break;
@@ -388,10 +385,10 @@ const PackUI = (() => {
             hasEnd ? { contractEnd: f.end.value || null } : {},
             !SW.ins ? {} : t.fields.some(x => x.key === 'insurance') ? { insurance: f.ins.value || null } : { __insEnd: f.ins.value || null })));
         }); } break;
-      case 'swap-msg': if (c) { const r = P().swapRadar(t, [c], td, 400)[0]; send([c], { [c.id]: P().swapText(c, r || '', me(), t) }); } break;
-      case 'swap-all': { const r = P().swapRadar(t, list(), td, 90).filter(x => x.c.phone); send(r.map(x => x.c), Object.fromEntries(r.map(x => [x.c.id, P().swapText(x.c, x, me(), t)]))); break; }
+      case 'swap-msg': if (c) { const r = P().swapRadar(t, [c], td, 400)[0]; send([c], { [c.id]: P().swapText(c, r || '', me(), t) }, { __swapAskAt: td }); } break;
+      case 'swap-all': { const r = P().swapRadar(t, list(), td, 90).filter(x => x.c.phone && !P().swapAsked(x.c, td)); send(r.map(x => x.c), Object.fromEntries(r.map(x => [x.c.id, P().swapText(x.c, x, me(), t)])), { __swapAskAt: td }); break; }
       case 'q-edit': if (c) quoteSheet(c); break;
-      case 'q-msg': if (c) send([c], { [c.id]: P().quoteText(c, F(c).__quoteOpts || [], me(), t) }); break;
+      case 'q-msg': if (c) send([c], { [c.id]: P().quoteText(c, F(c).__quoteOpts || [], me(), t) }, x => PropUI.fromOpts(x)); break;
       case 'cc-set': if (c) save(c, async () => setF(c, { __careCycle: Number(el.dataset.v), __careLast: F(c).__careLast || td }), `${el.dataset.v}개월마다 관리 방문을 알려 드려요`); break;
       case 'cc-done': if (c) K().act(async () => { setF(c, { __careLast: td }); await SalesStore.addActivity(c, 'visit', { tags: ['관리 방문'], text: '' }, 'user', td); await SalesStore.updateCustomer(c); K().toast(`관리 방문 기록 · 다음 ${md(P().careNext(c))}`); if (document.querySelector('.sp-modal')) { K().closeModal(); K().openCard(c.id); } else K().rerender(); }); break;
       case 'pg': if (c) save(c, async () => { const x = Object.assign({}, F(c).__progress); if (x[i]) delete x[i]; else x[i] = td; setF(c, { __progress: x }); }); break;
@@ -399,14 +396,9 @@ const PackUI = (() => {
       case 'ph-view': if (c) { const p = (F(c)[el.dataset.k] || [])[i]; if (!p) return; K().modal(`<div class="li-big"><img src="${esc(p.u)}" alt=""></div><p class="sp-muted small">${md(p.d)}</p><div class="sp-actions"><button type="button" class="sp-btn" data-pk="ph-del" data-id="${esc(c.id)}" data-k="${esc(el.dataset.k)}" data-i="${i}">이 사진 지우기</button><button type="button" class="sp-btn sp-dark" data-pk="open" data-id="${esc(c.id)}">돌아가기</button></div>`); } break;
       case 'ph-del': if (c && confirm('이 사진을 지울까요?')) save(c, async () => setF(c, { [el.dataset.k]: (F(c)[el.dataset.k] || []).filter((_, j) => j !== i) })); break;
       case 'ps-set': if (c) { const p = F(c).__presale || {}; formSheet(`${esc(c.name)} · 청약 · 계약 날짜`, P().PRESALE.map(([k, l]) => field(l, `<input name="${k}" type="date" value="${esc(p[k] || '')}">`)).join(''), f => {
-          save(c, async () => { const x = {}; P().PRESALE.forEach(([k]) => { if (f[k].value) x[k] = f[k].value; }); setF(c, { __presale: x }); const nx = P().presaleDates([c], td, 400)[0]; if (nx) c.nextContact = { date: P()._d.add(nx.date, -1), task: `${nx.label} 하루 전 안내` }; });
+          save(c, async () => { const x = {}; P().PRESALE.forEach(([k]) => { if (f[k].value) x[k] = f[k].value; }); setF(c, { __presale: x }); if (c.nextContact && /하루 전 안내$/.test(c.nextContact.task || '')) c.nextContact = null; });   // 하루 전 안내는 T.followups 가 날짜마다 저절로
         }, '날짜 하루 전에 안내 연락이 잡혀요'); } break;
-      case 'ps-msg': if (c) { const k = el.dataset.k, p = F(c).__presale || {}, l = (P().PRESALE.find(x => x[0] === k) || [])[1]; send([c], { [c.id]: P().presaleText(c, l, p[k], me()) }); } break;
-      case 'qh-add': if (c) formSheet(`${esc(c.name)} · 새 견적`, field('금액 (만 원)', `<input name="a" type="number" min="0" required value="${esc(F(c).amount || '')}">`) + field('무엇이 바뀌었나 (선택)', '<input name="n" maxlength="40" placeholder="예: 유지보수 1년 → 6개월">'), f => {
-          const amt = Number(f.a.value); if (!(amt > 0)) return '금액을 넣어 주세요';
-          save(c, async () => { const q = (F(c).__quotes || []).concat([{ v: (F(c).__quotes || []).length + 1, amount: amt, date: td, note: f.n.value.trim() }]).slice(-12); setF(c, { __quotes: q, amount: amt }); await SalesStore.addActivity(c, 'memo', { pk: 1, text: `${q.length}차 견적 ${won(amt)}만 원${f.n.value.trim() ? ' · ' + f.n.value.trim() : ''}` }, 'user', td); }, '견적을 기록하고 예상 금액도 바꿨어요');
-        }); break;
-      case 'qh-del': if (c) save(c, async () => setF(c, { __quotes: (F(c).__quotes || []).filter((_, j) => j !== i) })); break;
+      case 'ps-msg': if (c) { const k = el.dataset.k, p = F(c).__presale || {}, l = (P().PRESALE.find(x => x[0] === k) || [])[1]; send([c], { [c.id]: P().presaleText(c, l, p[k], me(), td) }); } break;
       case 'ar-day': if (c) formSheet(`${esc(c.name)} · 보고일`, field('매달 며칠에 보고하나요', `<input name="d" type="number" min="1" max="28" required value="${esc(F(c).__reportDay || 1)}">`), f => { save(c, async () => setF(c, { __reportDay: Math.min(28, Math.max(1, Number(f.d.value) || 1)) })); }); break;
       case 'ar-write': if (c) adSheet(c); break;
       case 'op': if (c) save(c, async () => { const x = Object.assign({}, F(c).__open); x[i] = el.checked ? td : null; if (!el.checked) delete x[i]; setF(c, { __open: x }); }); break;
@@ -450,7 +442,7 @@ const PackUI = (() => {
           location: td.place, mode: 'none', travelMin: 0, bufferMin: 10, visibility: 'normal', status: 'scheduled', ackAt: new Date().toISOString(),
           briefing: { customerId: c.id, who: c.name, purpose: `시승${td.model ? ' · ' + td.model : ''}` } });
         setF(c, { __testDrive: td });
-        c.nextContact = { date: U.addDays(td.date, 1), task: '시승 다음 날 · 타 보신 느낌 확인' };
+        if (c.nextContact && /^시승 다음 날/.test(c.nextContact.task || '')) c.nextContact = null;   // 다음 날 연락은 T.followups 가 저절로 (잡아 둔 약속은 그대로)
         const td2 = T.st(t, '시승');   // 이름을 바꿨으면 바꾼 이름
         if (t.stages.includes(td2) && t.stages.indexOf(c.stage) < t.stages.indexOf(td2)) {
           const r = T.moveStage(t, c, td2, today(), 'auto'); Object.assign(c, r.customer);
@@ -473,17 +465,19 @@ const PackUI = (() => {
     }, '금액은 직접 넣어요. 앱이 지어내지 않아요');
   }
   function adSheet(c) {
-    const td = today(), month = `${Number(td.slice(5, 7))}월`;
-    const m = formSheet(`${esc(c.name)} · ${month} 성과 보고`, field('노출 (회)', '<input name="imp" type="number" min="0">') + field('클릭 (회)', '<input name="click" type="number" min="0">') + field('전환 (건)', '<input name="conv" type="number" min="0">') + field('광고비 (원)', '<input name="cost" type="number" min="0">') + field('다음 달 할 일 (선택)', '<input name="note" maxlength="60">')
+    const td = today(), ym = P().reportMonth(td), mon = x => `${Number(String(x).slice(5, 7))}월`, prev = P()._d.addMonths(`${td.slice(0, 7)}-01`, -1).slice(0, 7);
+    const m = formSheet(`${esc(c.name)} · 월 성과 보고`, field('몇 월 성과인가요', `<select name="ym">${[prev, td.slice(0, 7)].map(x => `<option value="${x}" ${x === ym ? 'selected' : ''}>${mon(x)}</option>`).join('')}</select>`) + field('노출 (회)', '<input name="imp" type="number" min="0">') + field('클릭 (회)', '<input name="click" type="number" min="0">') + field('전환 (건)', '<input name="conv" type="number" min="0">') + field('광고비 (원)', '<input name="cost" type="number" min="0">') + field('앞으로 할 일 (선택)', '<input name="note" maxlength="60">')
       + `<pre class="sp-report" data-prev></pre>`, f => {
       const n = { imp: f.imp.value, click: f.click.value, conv: f.conv.value, cost: f.cost.value, note: f.note.value.trim() };
       if (!n.imp && !n.click && !n.conv && !n.cost) return '숫자를 하나 이상 넣어 주세요';
-      const text = P().adReportText(c, n, month);
-      K().act(async () => { setF(c, { __reportAt: td }); await SalesStore.addActivity(c, 'memo', { pk: 1, text: `${month} 성과 보고` }, 'user', td); await SalesStore.updateCustomer(c);
-        if (c.phone) send([c], { [c.id]: text }); else navigator.clipboard.writeText(text).then(() => { K().closeModal(); K().toast('보고 글을 복사했어요'); }, () => K().closeModal()); });
+      const month = mon(f.ym.value), text = P().adReportText(c, n, month);
+      const mark = async x => { setF(x, { __reportAt: td }); await SalesStore.addActivity(x, 'memo', { pk: 1, text: `${month} 성과 보고` }, 'user', td); };
+      if (c.phone) return void send([c], { [c.id]: text }, mark);
+      K().act(async () => { try { await navigator.clipboard.writeText(text); } catch { return K().toast('복사하지 못했어요. 아래 글을 길게 눌러 복사해 주세요'); }
+        await mark(c); await SalesStore.updateCustomer(c); K().closeModal(); K().openCard(c.id); K().toast('보고 글을 복사했어요'); });
     }, '클릭률 · 전환율 · 전환당 비용은 저절로 계산해요');
     const f = m.querySelector('form'), pv = m.querySelector('[data-prev]');
-    const upd = () => { pv.textContent = P().adReportText(c, { imp: f.imp.value, click: f.click.value, conv: f.conv.value, cost: f.cost.value, note: f.note.value.trim() }, month); };
+    const upd = () => { pv.textContent = P().adReportText(c, { imp: f.imp.value, click: f.click.value, conv: f.conv.value, cost: f.cost.value, note: f.note.value.trim() }, mon(f.ym.value)); };
     f.addEventListener('input', upd); upd();
   }
   function soldoutSheet() {

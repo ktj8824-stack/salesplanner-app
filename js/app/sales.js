@@ -388,7 +388,7 @@ const Sales = (() => {
     : a.kind === 'stage' ? `${a.body.from || '처음'} → ${a.body.to}` : a.kind === 'memo' ? a.body.text
     : a.kind === 'visit' && a.body.order ? `주문 ${a.body.order.items || ''}${a.body.order.total ? ' · ' + Number(a.body.order.total).toLocaleString('ko-KR') + '원' : a.body.order.amount ? ' · ' + Number(a.body.order.amount).toLocaleString('ko-KR') + '만 원' : ''}${a.body.order.credit ? ' · 외상' : ''}`
     : a.kind === 'visit' ? `방문${a.body.tags && a.body.tags.length ? ' · ' + a.body.tags.join(' · ') : ''}${a.body.text ? ' — ' + a.body.text : ''}`
-    : a.kind === 'call' ? `${a.body.result === 'noans' ? '전화 · 안 받음' : `통화${a.body.minutes ? ` ${a.body.minutes}분` : ''}${a.body.result ? ' · ' + (RES[a.body.result] || '') : ''}`}${a.body.text ? ' — ' + a.body.text : ''}` : a.kind;
+    : a.kind === 'call' ? `${a.body.result === 'noans' ? '전화 · 안 받음' : a.body.dial && !a.body.result ? '전화 걸었음' : `통화${a.body.minutes ? ` ${a.body.minutes}분` : ''}${a.body.result ? ' · ' + (RES[a.body.result] || '') : ''}`}${a.body.text ? ' — ' + a.body.text : ''}` : a.kind;
 
   /** 업종 칸 하나 (고객 카드 고치기 · 등록 창 같이 씀) */
   function fieldInput(f, v) {
@@ -407,6 +407,7 @@ const Sales = (() => {
       <div class="sp-mhead"><span class="sp-av big">${esc(c.name[0])}</span><div><h2>${esc(c.name)}</h2>
         <p class="sp-muted">${esc([c.org, c.title, c.stage + ' 단계 · ' + Math.max(0, Care._d.diff(today(), c.stageAt || today())) + '일째'].filter(Boolean).join(' · '))}</p>
         <div class="sp-temps"><span class="sp-temp ${tp.level}">${tp.label} · ${tp.score}점</span>${CareUI.refBadge(c)}</div></div></div>
+      ${window.CallUI ? CallUI.line(c) : ''}${window.PropUI ? PropUI.line(c) : ''}
       <div class="sp-quick">
         ${c.phone ? `<a class="sp-btn sp-call" data-sp="call" data-id="${c.id}" href="tel:${esc(c.phone.replace(/[^0-9+]/g, ''))}">전화</a>` : ''}
         ${c.phone ? `<button type="button" class="sp-btn" data-sp="msg" data-id="${c.id}">메시지</button>` : ''}
@@ -497,19 +498,8 @@ const Sales = (() => {
   }
 
   // ---------- 입력 제로: 통화 후 기록창 · 말 한마디 정리 ----------
-  const CALL_KEY = 'sp_pending_call';
-  function markCall(id) { try { localStorage.setItem(CALL_KEY, JSON.stringify({ id, at: Date.now() })); } catch { /* */ } }
-  /** 전화 앱에서 돌아오면 기록창 (5초 이상 · 3시간 안) */
-  function checkReturn() {
-    let p = null; try { p = JSON.parse(localStorage.getItem(CALL_KEY)); } catch { /* */ }
-    if (!p) return;
-    const sec = (Date.now() - p.at) / 1000;
-    if (sec < 5) return;                                   // 아직 전화 앱으로 넘어가는 중
-    try { localStorage.removeItem(CALL_KEY); } catch { /* */ }
-    if (sec > 3 * 3600 || !DB.loaded) return;
-    if (S().customers.some(x => x.id === p.id)) noteSheet(p.id, Math.max(1, Math.min(120, Math.round(sec / 60))));
-  }
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(checkReturn, 400); });
+  // 건 전화 줄 세우기 · 돌아왔을 때 기록 창은 js/app/call-ui.js (2026-12-30)
+  function markCall(id) { if (window.CallUI) CallUI.mark(id); }
 
   const MOODS = [['good', '좋았어요'], ['hold', '고민 중'], ['noans', '안 받음'], ['no', '거절']];
   const DEFAULT_DAYS = { good: 7, hold: 5, later: 3, noans: 1, no: 90 };
@@ -556,20 +546,29 @@ const Sales = (() => {
   }
   function noteSheet(id, callMin, opts) {
     const t = tpl(), c = S().customers.find(x => x.id === id); if (!c) return;
-    const visit = !!(opts && opts.visit), called = !!(opts && opts.call), moods = visit ? MOODS.filter(([k]) => k !== 'noans') : MOODS, word = T.word(t, 'visit');
+    const visit = !!(opts && opts.visit), called = !!(opts && opts.call), pend = (opts && opts.pend) || null, redo = (opts && opts.redo) || null, byHand = called && !redo, moods = visit ? MOODS.filter(([k]) => k !== 'noans') : MOODS, word = T.word(t, 'visit');
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let choice = null, parsed = null, plan = { items: [] }, fixedDate = null;
     const m = modal(`
       <h2>${visit ? `${esc(c.name)}님 ${esc(word)} 어땠어요?` : callMin || called ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
       ${opts && opts.callNote ? callBox(opts.callNote) : ''}
-      <p class="sp-muted">${opts && opts.callNote ? '정리된 내용을 확인하고 틀린 곳은 고쳐서 저장하세요. 녹음 파일은 이미 버렸어요' : opts && opts.car ? '잊기 전에 한 번만 누르거나 한마디만 남겨요. 끝나면 바로 길안내로 넘어가요' : visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
+      <p class="sp-muted">${opts && opts.callNote ? '정리된 내용을 확인하고 틀린 곳은 고쳐서 저장하세요. 녹음 파일은 이미 버렸어요' : opts && opts.car ? '잊기 전에 한 번만 누르거나 한마디만 남겨요. 끝나면 바로 길안내로 넘어가요' : visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : called ? (redo ? `${CallUI.day(redo.date)} ${CallUI.time(redo.body.at)}에 건 전화예요` : '언제 통화했는지 확인하고 저장하세요') : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
       ${callMin || visit || called ? `<div class="sp-moods" role="radiogroup" aria-label="${visit ? '만난 결과' : '통화 결과'}">${moods.map(([k, l]) => `<button type="button" role="radio" aria-checked="false" class="sp-mood" data-mood="${k}">${l}</button>`).join('')}</div>` : ''}
+      ${byHand ? `<div class="cu-when"><div class="sp-chips" role="radiogroup" aria-label="누가 걸었나"><button type="button" role="radio" class="sp-chip on" aria-checked="true" data-dir="out">내가 걸었어요</button><button type="button" role="radio" class="sp-chip" aria-checked="false" data-dir="in">걸려 왔어요</button></div>
+        <div class="cu-dt"><input type="date" data-cd aria-label="통화한 날" max="${today()}" value="${today()}"><input type="time" data-ct aria-label="통화한 시각" value="${CallUI.hm(Date.now())}"></div></div>` : ''}
       <label class="sp-field"><span>한마디 (선택)</span><textarea name="note" rows="3" placeholder="예: 샘플 반응 좋대. 다음 주 화요일에 다시 보재. 자료 메일로 보내 달래"></textarea></label>
       <div class="sp-actions">${SR ? '<button type="button" class="sp-btn" data-mic>말하기</button>' : ''}<button type="button" class="sp-btn" data-parse>정리하기</button></div>
       <div class="sp-plan" aria-live="polite"></div>
-      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">${opts && opts.car ? '건너뛰고 길안내' : callMin || visit || called ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>
+      <div class="sp-actions"><button type="button" class="sp-btn" ${pend ? 'data-nocall' : 'data-sp="close"'}>${pend ? '전화 안 했어요' : called ? '닫기' : opts && opts.car ? '건너뛰고 길안내' : callMin || visit || called ? '기록 안 함' : '닫기'}</button><button type="button" class="sp-btn sp-dark" data-save>저장</button></div>
       <button type="button" class="sp-btn sp-gold sp-wide" data-savemsg hidden>저장하고 문자 남기기</button>`);
     if (opts && opts.after) onClosed = opts.after;
+    // 앱에서 건 전화: 창을 그냥 닫아도 '전화 걸었음'은 남김 · '전화 안 했어요'면 안 남김
+    let settled = false, dir = 'out';
+    if (pend) {
+      onClosed = () => { if (!settled) CallUI.auto(pend).then(ok => { if (ok) toast("'전화 걸었음'만 남겼어요"); render(); }); };
+      m.querySelector('[data-nocall]').onclick = () => { settled = true; CallUI.done(pend.key); closeModal(); };
+    }
+    m.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => { dir = b.dataset.dir; m.querySelectorAll('[data-dir]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); });
     const ta = m.querySelector('textarea'), box2 = m.querySelector('.sp-plan');
     const draw = () => {
       plan = planFull(t, c, choice, parsed, word);
@@ -615,12 +614,17 @@ const Sales = (() => {
       if (parsed) { const keep = plan.items.map(i => i.on); plan = planFull(t, c, choice, parsed, word); plan.items.forEach((it, i) => { if (keep[i] === false) it.on = false; }); }
       if (fixedDate) plan.items.filter(x => x.k === 'next' || x.k === 'visit').forEach(x => { x.date = fixedDate; });
       const text = ta.value.trim();
-      if (!callMin && !text && !(visit && choice)) { toast(visit ? '결과를 누르거나 한마디를 남겨 주세요' : '한마디를 적거나 말해 주세요'); return; }
+      if (!callMin && !called && !text && !(visit && choice)) { toast(visit ? '결과를 누르거나 한마디를 남겨 주세요' : '한마디를 적거나 말해 주세요'); return; }
       act(async () => {
         const d = today();
         if (visit) await DB.addActivity(c, 'visit', { result: plan.mood, text }, 'user', d);
-        else if (callMin) await DB.addActivity(c, 'call', Object.assign({ minutes: plan.mood === 'noans' ? 0 : callMin, result: plan.mood, text }, opts && opts.callNote ? { callNote: { summary: text, said: opts.callNote.said || [], promised: opts.callNote.promised || [] } } : {}), 'user', d);
+        else if (redo) await DB.replaceActivity(c, redo, { at: redo.body.at, minutes: plan.mood === 'noans' ? 0 : redo.body.minutes || null, result: plan.mood, text });
+        else if (called) {
+          const cd = m.querySelector('[data-cd]').value, ct = m.querySelector('[data-ct]').value;
+          await DB.addActivity(c, 'call', Object.assign({ at: ct || null, result: plan.mood, text }, dir === 'in' ? { dir } : {}), 'user', T._date.isYmd(cd) && cd <= d ? cd : d);
+        } else if (callMin) await DB.addActivity(c, 'call', Object.assign({ at: CallUI.hm(pend ? pend.at : Date.now()), minutes: plan.mood === 'noans' ? 0 : callMin, result: plan.mood, text }, opts && opts.callNote ? { callNote: { summary: text, said: opts.callNote.said || [], promised: opts.callNote.promised || [] } } : {}), 'user', pend ? CallUI.ymd(pend.at) : d);
         else await DB.addActivity(c, 'memo', { text }, 'user', d);
+        if (pend) { settled = true; CallUI.done(pend.key); }
         for (const it of plan.items.filter(x => x.on)) {
           if (it.k === 'stage') { const r = T.moveStage(t, c, it.to, d, 'auto'); Object.assign(c, r.customer); await DB.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', d); await stageHook(t, c, it.to, d); }
           if (it.k === 'next') c.nextContact = { date: it.date, task: it.task };
@@ -635,7 +639,8 @@ const Sales = (() => {
     };
     m.querySelector('[data-save]').onclick = () => save();
     m.querySelector('[data-savemsg]').onclick = () => save(() => reviewSend([{ c, reason: null }], 'care', '', { [c.id]: MsgDraft.missed(c.name, T.word(t, 'honor'), (Store.profile() || {}).name || '') }));
-    if (!callMin && !visit) ta.focus();
+    if (!callMin && !visit && !called) ta.focus();
+    return m;
   }
 
   // ---------- 통화 녹음 정리 (2026-12-11 · 유료 도구) ----------
@@ -949,7 +954,7 @@ const Sales = (() => {
     const kindOf = f => f.ruleId === 'next' ? 'next' : ((t.rules.find(x => x.id === f.ruleId) || {}).on || 'other');
     const f = T.followups(t, c, td).filter(x => (!upto || x.date <= upto) && (!kinds || kinds.includes(kindOf(x))))[0];
     if (!f) return null;
-    if (f.ruleId === 'next' || f.ruleId === 'claim') return { kind: 'next', task: f.task, date: f.date };
+    if (f.ruleId === 'next' || /^(claim|drive|prop|ps-)/.test(f.ruleId)) return { kind: 'next', task: f.task, date: f.date };
     const r = t.rules.find(x => x.id === f.ruleId) || {};
     const fl = r.field && t.fields.find(x => x.key === r.field);
     return { kind: r.on || 'other', task: f.task, date: r.on === 'field' ? c.fields[r.field] : f.date, label: fl ? fl.label : '' };
@@ -1089,6 +1094,7 @@ const Sales = (() => {
         const c = x.c;
         await DB.addActivity(c, 'memo', { text: seasonal ? `${MsgDraft.SEASON[purpose.slice(7)].label} 보냄` : purpose === 'met' ? '명함 인사 문자 보냄' : x.meet ? '약속 확인 문자 보냄' : '메시지 보냄', message: { channel: ch, ad, text: text.slice(0, 1000) }, ...(x.meet ? { meet: x.meet } : {}) }, 'user', today());
         c.lastActivityAt = today();
+        if (x.sent) await x.sent(c);   // 정말 보냈을 때만 남길 것 (보고 보냄 · 소개 부탁함 등)
         if (!seasonal && !x.meet && c.nextContact && (c.nextContact.date <= today() || (purpose === 'met' && /인사 문자/.test(c.nextContact.task || '')))) c.nextContact = null;   // 철 인사 · 약속 확인은 '다시 연락할 일'을 끝낸 게 아님
         await DB.updateCustomer(c);
         if (x.meet && typeof App !== 'undefined' && App.scheduleAlerts) App.scheduleAlerts();   // 다 보냈으면 오후 5시 알림은 울리지 않게
@@ -1324,7 +1330,7 @@ const Sales = (() => {
     const walkIns = acts.filter(a => a.kind === 'visit' && !(a.body && a.body.order) && !doneIds.has(a.customerId));
     const visitN = done.length + new Set(walkIns.map(a => a.customerId)).size;
     L.push(`■ 방문 ${visitN}곳${visits.length > done.length ? ` (오늘 계획 ${visits.length}곳)` : ''}${visitN ? ': ' + done.map(v => `${v.start} ${v.title}`).concat([...new Set(walkIns.map(a => name(a.customerId)))]).join(' / ') : ''}`);
-    L.push(`■ 통화 ${calls.length}건${calls.length ? ': ' + calls.map(a => `${name(a.customerId)}(${a.body.result === 'noans' ? '안 받음' : [a.body.minutes ? a.body.minutes + '분' : '', RES[a.body.result] || ''].filter(Boolean).join(', ') || '기록함'})`).join(', ') : ''}`);
+    L.push(`■ 통화 ${calls.length}건${calls.length ? ': ' + calls.map(a => `${name(a.customerId)}(${a.body.result === 'noans' ? '안 받음' : a.body.dial && !a.body.result ? '걸었음' : [a.body.minutes ? a.body.minutes + '분' : '', RES[a.body.result] || ''].filter(Boolean).join(', ') || '기록함'})`).join(', ') : ''}`);
     if (moves.length) L.push('■ 단계 이동: ' + moves.map(a => `${name(a.customerId)} ${a.body.from}→${a.body.to}`).join(', '));
     if (msgs.length) L.push(`■ 메시지 ${msgs.length}명: ` + msgs.map(a => name(a.customerId)).join(', '));
     if (memos.length) L.push('■ 메모: ' + memos.slice(0, 6).map(a => `${name(a.customerId)} — ${a.body.text}`).join(' / '));
@@ -1364,7 +1370,7 @@ const Sales = (() => {
   }
 
   return {
-    _kit: { teamId, insertSamples, removeSamples, actText, visitsOf, hasPlanner, modal, closeModal, toast, act, tpl, mine, DB, S, today, md, esc, reviewSend, reasonOf, openCard, noteSheet, callNote, markCall, planVisit, stageHook, feat, rerender: () => render(), setView: v => { view = v; } },
+    _kit: { teamId, insertSamples, removeSamples, actText, visitsOf, hasPlanner, modal, closeModal, toast, act, tpl, mine, DB, S, today, md, esc, reviewSend, reasonOf, search, openCard, noteSheet, callNote, markCall, planVisit, stageHook, feat, rerender: () => render(), setView: v => { view = v; } },
     dayReport, stats, typeOf, openSend: g => sendSheet(g), startPick: () => { picking = true; pickQ = ''; }, noun: () => typeOf().noun,
     due, openCustomer: id => openCard(id), _checkReturn: () => checkReturn(),
     customer: id => S().customers.find(x => x.id === id) || null,

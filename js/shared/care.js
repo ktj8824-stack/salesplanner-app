@@ -25,7 +25,31 @@
   /** 이 고객의 활동 (최신 먼저) */
   const actsOf = (acts, c) => (acts || []).filter(a => a.customerId === c.id).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   // 통화 · 만난 뒤 누른 결과 (좋았어요 · 고민 중 · 거절) — 만나고 기록한 반응도 온도에 반영 (2026-12-05 실사용 점검)
-  const lastCall = (acts, c) => actsOf(acts, c).find(a => a.kind === 'call' || (a.kind === 'visit' && a.body && a.body.result));
+  const lastCall = (acts, c) => actsOf(acts, c).find(a => (a.kind === 'call' && !(a.body && a.body.dial && !a.body.result)) || (a.kind === 'visit' && a.body && a.body.result));
+
+  // ───────── 통화 (2026-12-30) ─────────
+  // 통화 기록 body: { at 'HH:MM', minutes, result, text, dir 'in'(걸려 옴), dial 1(앱에서 걸었지만 결과를 안 남김) }
+  /** 걸기만 하고 이야기는 못 한 전화 — 안 받음 · 결과 없이 1분도 안 돼 돌아옴 */
+  const callTry = a => { const b = a.body || {}; return a.kind === 'call' && (b.result === 'noans' || (!!b.dial && !b.result && !(b.minutes >= 1))); };
+  const talked = a => a.kind === 'call' && !callTry(a);
+  const callAt = a => `${a.date} ${(a.body && a.body.at) || ''}`.trim();
+  /** 한 고객의 통화 → { calls(최신 먼저), last { date, at }, days, miss(마지막 통화 뒤 안 받은 횟수), open(결과를 안 남긴 최근 전화) }
+   *  last 는 고객 카드에 적어 둔 날(__call)도 봄 — 오래된 기록은 다 내려받지 않으므로 */
+  function callInfo(c, acts, today) {
+    const calls = (acts || []).filter(a => a.kind === 'call' && a.customerId === c.id && isYmd(a.date)).sort((a, b) => (callAt(a) < callAt(b) ? 1 : -1));
+    const f = String(F(c).__call || ''), t = calls.find(talked), s = [t ? callAt(t) : '', isYmd(f.slice(0, 10)) ? f : ''].sort().pop();
+    const last = s ? { date: s.slice(0, 10), at: s.slice(11) || null } : null;
+    const top = calls[0], open = top && top.body && top.body.dial && !top.body.result && diff(today, top.date) <= 3 ? top : null;
+    return { calls, last, days: last ? Math.max(0, diff(today, last.date)) : null, miss: calls.filter(a => a.body && a.body.result === 'noans' && callAt(a) > s).length, open };
+  }
+  /** 통화한 지 오래된 순서로 나누기 → { d30, d14, d7, recent, never } 각각 [{ c, i }] */
+  function callGroups(list, acts, today) {
+    const by = {}; for (const a of acts || []) if (a.kind === 'call') (by[a.customerId] = by[a.customerId] || []).push(a);
+    const g = { d30: [], d14: [], d7: [], recent: [], never: [] };
+    for (const c of list) { const i = callInfo(c, by[c.id] || [], today); g[i.days == null ? 'never' : i.days >= 30 ? 'd30' : i.days >= 14 ? 'd14' : i.days >= 7 ? 'd7' : 'recent'].push({ c, i }); }
+    for (const k of Object.keys(g)) g[k].sort((a, b) => (b.i.days || 0) - (a.i.days || 0));
+    return g;
+  }
 
   // ───────── 온도 ─────────
   /**
@@ -427,7 +451,7 @@
     const ws = weekStart(today), lws = add(ws, -7), ids = new Set(list.map(c => c.id));
     const mineActs = (acts || []).filter(a => ids.has(a.customerId));
     const inR = (a, from, to) => a.date >= from && a.date < to;
-    const userTouch = a => a.by === 'user' && a.kind !== 'stage';
+    const userTouch = a => a.by === 'user' && a.kind !== 'stage' && !callTry(a);   // 안 받은 전화는 연락한 것으로 안 침
     const people = (from, to) => new Set(mineActs.filter(a => userTouch(a) && inR(a, from, to)).map(a => a.customerId)).size;
     const thisW = mineActs.filter(a => inR(a, ws, add(today, 1)));
     const calls = thisW.filter(a => a.kind === 'call').length, msgs = thisW.filter(a => a.body && a.body.message).length;
@@ -451,8 +475,9 @@
    * followups: (c) => [...] (Templates.followups 를 그대로 넘김) · extra: (c) => { rank, why, kind } | null (켠 도구)
    */
   function picks(t, list, acts, today, followups, extra) {
-    const out = [];
+    const out = [], tried = new Set((acts || []).filter(a => a.date === today && callTry(a)).map(a => a.customerId));
     for (const c of list) {
+      if (tried.has(c.id) && c.nextContact && c.nextContact.date > today) continue;   // 오늘 걸었는데 안 받음 → 다시 걸 날로 미뤄 둠
       const tp = temp(t, c, acts, today);
       const fu = (followups ? followups(c) : []).filter(f => diff(f.date, today) <= 1);
       let best = null;
@@ -473,7 +498,7 @@
 
   const Care = {
     winOf,
-    temp, memos, talk, careSteps, familyChances, referrals, referralLift, SHIP, ship, shipText,
+    callTry, talked, callAt, callInfo, callGroups, temp, memos, talk, careSteps, familyChances, referrals, referralLift, SHIP, ship, shipText,
     grade, visitMix, routeToday, again, againDays, VISIT_TAGS, lastVisit, parseOrder, priceOrder, orderConfirm, dayLabel,
     arOpen, arAdd, arPay, arUndo, arSet, payments, toWon, wonText, receivables, arMessage, parseMeeting, meetingPlan, dealWarn, pipeline,
     week, weekStart, picks, won, plain, _d: { add, diff, isYmd },
