@@ -220,7 +220,7 @@ const Samples = (() => {
     const A = n => addL(today, n);
     const st = i => stages[Math.max(0, Math.min(last, i))];
     const customers = [], activities = [], schedules = [];
-    const act = (key, kind, ago, body) => activities.push({ key, kind, date: A(ago), body });
+    const act = (key, kind, ago, body) => activities.push({ key, kind, date: A(ago), body: kind === 'call' ? Object.assign({ at: ['10:20', '14:05', '16:40'][activities.length % 3] }, body) : body });
     const phone = i => '010-0000-' + String((variant ? 2101 : 1101) + i);
     const pool = variant ? PEOPLE2 : PEOPLE;
     const shopName = i => !variant ? sp.names[i] : (t.base || t.id) === 'pharma' ? CLINIC2[i] : type === 'b2b' ? CORP2[i] : sp.names[(i + 6) % 12].replace(/^(\S+)/, m => ({ 성수: '금남', 건대: '자양', 왕십리: '상왕십리', 뚝섬: '송정', 성동: '용답', 한양대: '사근', 서울숲: '성수역', 행당: '하왕', 응봉: '신당', 옥수: '약수', 금호: '청구', 마장: '답십리', 한강: '광나루', 수제: '수제' })[m] || m);

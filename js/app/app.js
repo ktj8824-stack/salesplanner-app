@@ -43,7 +43,7 @@ const App = {
     nav.addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (!b) return; if (b.dataset.tab === 'ai') this.openAI(); else this.go(b.dataset.tab); });
     Store.on(() => { this.render(); this.scheduleAlerts(); });
     if (window.Offline) { Offline.on(() => this.netbar()); this.netbar(); }
-    if (typeof SalesStore !== 'undefined') SalesStore.load().then(() => { this.render(); this.scheduleAlerts(); });
+    if (typeof SalesStore !== 'undefined') SalesStore.load().then(() => { this.render(); this.scheduleAlerts(); if (window.CallUI) CallUI.settle(true); });   // 통화 중에 앱이 꺼졌어도 기록
     window.addEventListener('sp:industry', () => { this.demoRetheme(); this.tab = 'home'; this.render(); this.scheduleAlerts(); });   // 업종을 고르거나 바꾸면 홈부터 다시   // 홈 영업 카드 · 다시 연락 알림
     this.render();
     this.scheduleAlerts();
@@ -887,8 +887,11 @@ const App = {
   async nextOf(s, make) {
     const c = this.custOf(s), n = c && c.nextContact;
     if (!c) return null;
+    // 시승 일정을 옮기거나 취소하면 카드의 시승 날짜(다음 날 연락의 기준)도 같이 (2026-12-29)
+    const td = c.fields && c.fields.__testDrive, cur = Store.get(s.id), drive = !!(td && td.date === s.date && td.time === s.start);
+    if (drive) { c.fields = { ...c.fields, __testDrive: cur && cur.status !== 'cancelled' ? { ...td, date: cur.date, time: cur.start } : null }; if (n && /^시승 다음 날/.test(n.task || '')) c.nextContact = null; }
     const same = n && n.date === s.date && (n.task || '').includes(s.start), v = make(same, n);
-    if (v === undefined) return null;
+    if (v === undefined) { if (drive) await SalesStore.updateCustomer(c); return null; }
     c.nextContact = v; await SalesStore.updateCustomer(c); return c;
   },
   /** 내가 잡은 일정의 날짜 · 시작 바꾸기 — 걸리는 시간은 그대로 */
@@ -940,7 +943,7 @@ const App = {
       try {
         await Store.upsert({ ...s, status: 'cancelled' });
         m.remove(); this.openId = null; this.render();
-        await this.nextOf(s, same => again ? { date: U.addDays(U.today(), 1), task: '약속 다시 잡기' } : same ? null : undefined).catch(err => console.error(err));
+        await this.nextOf(s, (same, n) => again ? { date: U.addDays(U.today(), 1), task: `약속 다시 잡기${!same && n && n.date >= U.today() && !/^(시승 다음 날|약속 다시)/.test(n.task || '') ? ` · 그다음 ${n.date.slice(5).replace('-', '.')} ${n.task || '연락'}` : ''}`.slice(0, 80) } : same ? null : undefined).catch(err => console.error(err));
         const told = !this.solo() && await Store.send(`'${s.title}' (${this.dateTitle(s.date)} ${s.start}) 약속이 취소됐어요. 참고로 알려 드려요.`, { ref: id }).then(() => true, () => false);
         U.toast(`약속을 취소했어요${told ? ' · 팀장에게도 알렸어요' : ''}`);
       } catch (err) { e.target.disabled = false; U.toast(window.Offline ? Offline.say(err) : '취소하지 못했어요: ' + (err.message || err)); }
@@ -1001,7 +1004,7 @@ const App = {
           ${p.c.phone ? `<a class="btn" href="tel:${esc(String(p.c.phone).replace(/[^0-9+]/g, ''))}" data-call="${esc(p.c.id)}">전화</a>` : ''}</li>`).join('')}</ul>
         ${ps.length > 8 ? `<p class="muted small">외 ${ps.length - 8}명 · 홈에서 모두 보기</p>` : ''}`);
       card.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => { close(); Sales.openCustomer(b.dataset.open); }));
-      card.querySelectorAll('[data-call]').forEach(a => a.addEventListener('click', () => { const c = Sales.customer(a.dataset.call); if (c) K.markCall(c); close(); }));
+      card.querySelectorAll('[data-call]').forEach(a => a.addEventListener('click', () => { const c = Sales.customer(a.dataset.call); if (c) K.markCall(c.id); close(); }));
       return;
     }
     const c = ci.c, nm = esc(c.name);

@@ -37,7 +37,7 @@
   };
   const DEFS = {
     quote: { name: '견적 한 장', where: 'card', cat: 'sign', tip: '조건 2~3개를 한 장 글로 비교해 보내요' },
-    quotehist: { name: '제안 · 견적 버전', where: 'card', cat: 'sign', tip: '몇 번째 견적인지 · 얼마 바뀌었는지 남겨요' },
+    quotehist: { name: '제안 · 견적 버전', where: 'card', cat: 'sign', tip: '새 견적을 주면 지난 견적을 고친 것으로 이어서 · 예상 금액도 함께 바꿔요' },
     docs: { name: '서류 진행판', where: 'card', cat: 'sign', tip: '받을 서류 체크 · 빠진 것만 요청 글' },
     explain: { name: '상담 설명 체크표', where: 'card', cat: 'sign', tip: '꼭 설명할 것을 했는지 날짜로 남겨요', for: '보험 · 금융 · 상조' },
     testdrive: { name: '시승 예약', where: 'card', cat: 'sign', tip: '시승 날짜 · 확인 문자', for: '자동차' },
@@ -269,6 +269,8 @@
     }
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
+  /** 30일 안에 교체 안내 글을 보낸 고객인가 — 같은 글이 두 번 가지 않게 (2026-12-30) */
+  const swapAsked = (c, today) => { const d = F(c).__swapAskAt; return isYmd(d) && diff(today, d) < 30 ? d : null; };
   /** 안부 + 교체 안내 글. r: swapRadar 한 줄(또는 예전처럼 why 글자) · t: 업종 */
   function swapText(c, r, me, t) {
     const S = swapCopy(t), why = typeof r === 'string' ? r : (r && r.why) || '', first = why.split(' · ')[0];
@@ -396,27 +398,25 @@
     for (const c of customers) { const p = F(c).__presale || {}; for (const [k, label] of PRESALE) if (isYmd(p[k]) && diff(p[k], today) >= -1 && diff(p[k], today) <= (days || 60)) out.push({ c, key: k, label, date: p[k] }); }
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
-  function presaleText(c, label, date, me) {
-    return `${plain(c.name)}님, ${sig(me)}내일(${md(date)})이 ${label}이에요. 준비하실 것 있으면 미리 챙겨 드릴게요.`;
-  }
-
-  // ───────── 기업: 제안 · 견적 버전 ─────────
-  /** __quotes: [{ v, amount, date, note }] → { list, first, last, cut, cutPct } */
-  function quoteHist(c) {
-    const q = (F(c).__quotes || []).filter(x => x && Number(x.amount) > 0);
-    if (!q.length) return { list: [], first: null, last: null, cut: 0, cutPct: 0 };
-    const first = q[0], last = q[q.length - 1], cut = Number(first.amount) - Number(last.amount);
-    return { list: q, first, last, cut, cutPct: first.amount ? Math.round(cut * 1000 / first.amount) / 10 : 0 };
+  /** today 를 주면 남은 날에 맞춰 말함 (2026-12-30: 일주일 뒤인데 '내일'이라고 하던 것) */
+  function presaleText(c, label, date, me, today) {
+    const n = isYmd(today) ? diff(date, today) : 1, when = n === 1 ? `내일(${md(date)})이` : n === 0 ? `오늘(${md(date)})이` : `${md(date)}이`;
+    return `${plain(c.name)}님, ${sig(me)}${when} ${label}이에요. 준비하실 것 있으면 미리 챙겨 드릴게요.`;
   }
 
   // ───────── 광고 대행: 월 성과 보고 ─────────
-  /** 보고일: 매달 __reportDay일 (없으면 1일). 이번 달 보고했으면 다음 달 */
+  /** 보고일: 매달 __reportDay일 (없으면 1일). 이번 달 보고했으면 다음 달 · 계약한 날보다 앞선 보고일은 건너뜀 (2026-12-30) */
   function reportDue(c, today) {
     const f = F(c), day = Math.min(28, Math.max(1, Number(f.__reportDay) || 1)), m = today.slice(0, 7);
     const thisDue = `${m}-${String(day).padStart(2, '0')}`;
     const sent = isYmd(f.__reportAt) && f.__reportAt.slice(0, 7) === m;
-    const date = sent ? addMonths(thisDue, 1) : thisDue;
-    return { date, sent, late: !sent && today > thisDue, soon: !sent && diff(thisDue, today) <= 3 };
+    const fresh = !sent && isYmd(f.__winAt) && thisDue <= f.__winAt;   // 이번 달 보고일이 지난 뒤 계약한 새 광고주
+    const date = sent || fresh ? addMonths(thisDue, 1) : thisDue;
+    return { date, sent, late: !sent && today > date, soon: !sent && diff(date, today) <= 3 };
+  }
+  /** 보고 글의 달 — 보름 전에 쓰면 지난달 성과, 그 뒤에는 이번 달 (화면에서 바꿀 수 있음) */
+  function reportMonth(today) {
+    return Number(today.slice(8, 10)) <= 15 ? addMonths(`${today.slice(0, 7)}-01`, -1).slice(0, 7) : today.slice(0, 7);
   }
   function adReportText(c, n, month) {
     const pct = (a, b) => (Number(a) && Number(b) ? Math.round(Number(b) * 1000 / Number(a)) / 10 : null);
@@ -426,7 +426,7 @@
     if (n.click) L.push(`· 클릭 ${won(n.click)}회${ctr != null ? ` (클릭률 ${ctr}%)` : ''}`);
     if (n.conv) L.push(`· 전환 ${won(n.conv)}건${cvr != null ? ` (전환율 ${cvr}%)` : ''}`);
     if (n.cost) L.push(`· 광고비 ${won(n.cost)}원${cpa != null ? ` · 전환당 ${won(cpa)}원` : ''}`);
-    if (n.note) L.push(`· 다음 달: ${n.note}`);
+    if (n.note) L.push(`· 앞으로: ${n.note}`);
     return L.join('\n');
   }
 
@@ -496,6 +496,7 @@
     const b = baseOf(t), C = i => customers[i] && customers[i].fields, act = (i, kind, ago, body) => customers[i] && activities.push({ key: customers[i].key, kind, date: A(ago), body });
     if (!customers.length) return;
     if (b === 'insurance') {
+      if (C(2)) C(2).__props = [{ id: 'sp1', kind: 'prop', title: '암 · 입원비 보장 제안', won: null, date: A(-3), until: null, lines: ['암 진단비 3,000만 원 → 5,000만 원', '입원비 하루 5만 원 추가', '월 보험료 6만 2천 원 · 20년 납'], st: 'wait', check: A(4), file: '', prev: null }];
       if (C(1)) C(1).__family = [{ rel: '아내', name: '', has: '실손 · 암' }, { rel: '아들', name: '중2', has: false }];
       if (C(6)) C(6).__family = [{ rel: '남편', name: '', has: '종신' }, { rel: '딸', name: '초5', has: '실손' }];
       if (C(4)) C(4).__explain = { 0: A(-10), 1: A(-10), 3: A(-10) };
@@ -530,8 +531,10 @@
       if (C(9)) C(9).__presale = { sign: A(3), mid: A(45) };
     }
     if (t.type === 'b2b') {
-      if (C(3)) C(3).__quotes = [{ v: 1, amount: 4200, date: A(-20), note: '1차 제안' }, { v: 2, amount: 3900, date: A(-9), note: '구성 줄임' }, { v: 3, amount: 3750, date: A(-2), note: '최종 협의안' }];
-      if (C(2)) C(2).__quotes = [{ v: 1, amount: 2800, date: A(-6), note: '1차 제안' }];
+      const pr = (id, ago, title, man, lines, more) => Object.assign({ id, kind: 'quote', title, won: man * 10000, date: A(ago), until: A(ago + 30), lines, st: 'old', check: null, file: '', prev: null }, more);
+      if (C(3)) C(3).__props = [pr('sp1', -20, '1년 이용 견적', 4200, ['기본 구성 전체 · 12개월', '설치 · 교육 포함']), pr('sp2', -9, '1년 이용 견적', 3900, ['교육 2회 → 1회로 줄임', '12개월 · 월 나눠 내기 가능'], { prev: 'sp1' }),
+        pr('sp3', -2, '1년 이용 견적', 3750, ['12개월 · 한 번에 내면 4% 할인', '설치 무료 · 교육 1회', '계약 뒤 2주 안에 시작'], { prev: 'sp2', st: 'wait', check: A(5) })];
+      if (C(2)) C(2).__props = [pr('sp4', -6, '업무 시간 줄이기 제안', 2800, ['담당자 반복 업무 하루 1시간 절감 예상', '첫 달 무료로 써 보고 결정', '기존 자료 옮기기 무상 지원'], { kind: 'prop', st: 'wait', check: A(1) })];
     }
     if (b === 'ad') { [4, 5].forEach(i => { if (C(i)) C(i).__reportDay = Number(A(2).slice(8)); }); }
     if (b === 'franchise' && C(4)) Object.assign(C(4), { openAt: A(12), __open: { 0: A(-50), 1: A(-30) } });
@@ -558,8 +561,8 @@
     refMoment, refDue, refText, REF_QUIET, orderGap, quietList, quietText,
     PROGRESS, progressState, progressText,
     dropText, sheetText, eok,
-    PRESALE, presaleDates, presaleText,
-    quoteHist, reportDue, adReportText, OPEN, openState,
+    PRESALE, presaleDates, presaleText, reportMonth, swapAsked,
+    reportDue, adReportText, OPEN, openState,
     lastOrder, reorderText, whoBuys, soldoutText, cutLeft,
     sampleStock, sampleLog, detailLog, promoAlerts,
     seed,

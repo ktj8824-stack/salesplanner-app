@@ -437,3 +437,24 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .sp-gonerow { flex-wrap: wrap; }
 .sp-gonerow .sp-rt { flex: 1 1 100%; }
 .sp-gonerow .sp-btn { flex: 1 1 0; }
+
+/* 통화 관리 (2026-12-30) */
+.cu-line { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--porcelain); font-size: 13.5px; line-height: 1.5; }
+.cu-line.old { background: var(--brass-soft); }
+.cu-line .late { color: var(--signal); font-weight: 700; }
+.cu-act { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line-2); font-size: 13.5px; }
+.cu-act > b { min-width: 72px; white-space: nowrap; } .cu-act small { display: block; font-weight: 500; color: var(--slate); font-size: 12px; }
+.cu-act > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .cu-act .sp-link { white-space: nowrap; min-height: 28px; } .cu-act .cu-del { color: var(--slate); }
+.cu-h { margin: 16px 0 4px; font-size: 14px; }
+/* 제안 · 견적 */
+.pu-item { border-top: 1px solid var(--line-2); } .pu-item > summary { display: grid; gap: 3px; padding: 11px 0; cursor: pointer; list-style: none; font-size: 14px; } .pu-item > summary::-webkit-details-marker { display: none; }
+.pu-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--slate); } .pu-top em { font-style: normal; font-weight: 700; white-space: nowrap; }
+.pu-t { overflow-wrap: anywhere; } .pu-s { color: var(--slate); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pu-item[open] .pu-s { display: none; }
+.pu-wait { color: #8a6a24; } .pu-yes { color: var(--ok); } .pu-no, .pu-old { color: var(--slate); }
+.pu-body { padding: 0 0 12px; } .pu-act { display: flex; flex-wrap: wrap; gap: 4px 14px; } .pu-act .sp-link { min-height: 36px; }
+.pu-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pu-two .sp-field { min-width: 0; } .pu-two input { min-width: 0; width: 100%; }
+.pu-file { display: flex; align-items: center; justify-content: center; cursor: pointer; } .pu-file.busy { opacity: .55; pointer-events: none; }
+.pu-line { margin-top: -6px; } [data-pu-file] + *, .sp-modal form > .sp-chips + .sp-field { margin-top: 12px; } [data-pu-view] { margin-top: 12px; } [data-msg].late { color: var(--signal); font-weight: 700; }
+.cu-home { margin-top: 10px; display: grid; gap: 8px; }
+.cu-when { margin-bottom: 10px; } .cu-dt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.cu-dt input { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; background: #fff; font-size: 15px; }
