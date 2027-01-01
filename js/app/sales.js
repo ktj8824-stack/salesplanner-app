@@ -112,7 +112,7 @@ const Sales = (() => {
         ${t.stages.map((s, i) => `<button role="tab" aria-selected="${i === tab}" class="${i === tab ? 'on' : ''}" data-sp="tab" data-i="${i}"><b>${list.filter(c => c.stage === s).length}</b><span>${esc(s)}</span></button>`).join('')}
       </div>
       <div class="sp-list">
-        ${rows.length ? rows.map(c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}</b><small>${esc(summary(t, c))}</small></span><span class="sp-muted">${esc(md(c.stageAt))}~</span></button>`).join('')
+        ${rows.length ? rows.map(c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}${lostTag(c)}</b><small>${esc(summary(t, c))}</small></span><span class="sp-muted">${esc(md(c.stageAt))}~</span></button>`).join('')
           : `<p class="sp-muted" style="text-align:center;padding:24px 0">'${esc(stage)}' 단계 ${esc(jo(customerWord(t), '이', '가'))} 없어요</p>`}
       </div>`}
       </div>`;
@@ -162,8 +162,9 @@ const Sales = (() => {
     let html = '', p = 0; for (const x of v.matchAll(re)) { html += esc(v.slice(p, x.index)) + `<mark>${esc(x[0])}</mark>`; p = x.index + x[0].length; }
     return `<small class="sp-why"><b>${esc(hit[0])}</b> ${html}${esc(v.slice(p))}</small>`;
   }
+  const lostTag = c => (Lost.of(c) ? ' <span class="sp-temp cool">안 하기로 함</span>' : '');
   function found(t, list) {
-    const row = c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}</b><small>${esc([c.stage, c.phone, summary(t, c)].filter(Boolean).join(' · '))}</small>${q.trim() ? whyFound(t, c) : ''}</span></button>`;
+    const row = c => `<button class="sp-row" data-sp="open" data-id="${c.id}"><span class="sp-av">${esc(c.name[0])}</span><span class="sp-rt"><b>${esc(c.name)}${lostTag(c)}</b><small>${esc([c.stage, c.phone, summary(t, c)].filter(Boolean).join(' · '))}</small>${q.trim() ? whyFound(t, c) : ''}</span></button>`;
     if (q.trim()) {
       const hits = search(list, q);
       return `<div class="sp-list sp-found">${hits.length ? `<p class="sp-muted">${hits.length}${T.type(t).id === 'personal' ? '명' : '곳'} 찾았어요</p>${hits.map(row).join('')}`
@@ -407,7 +408,7 @@ const Sales = (() => {
       <div class="sp-mhead"><span class="sp-av big">${esc(c.name[0])}</span><div><h2>${esc(c.name)}</h2>
         <p class="sp-muted">${esc([c.org, c.title, c.stage + ' 단계 · ' + Math.max(0, Care._d.diff(today(), c.stageAt || today())) + '일째'].filter(Boolean).join(' · '))}</p>
         <div class="sp-temps"><span class="sp-temp ${tp.level}">${tp.label} · ${tp.score}점</span>${CareUI.refBadge(c)}</div></div></div>
-      ${window.CallUI ? CallUI.line(c) : ''}${window.PropUI ? PropUI.line(c) : ''}
+      ${window.CallUI ? CallUI.line(c) : ''}${window.PropUI ? PropUI.line(c) : ''}${window.LostUI ? LostUI.line(c) : ''}
       <div class="sp-quick">
         ${c.phone ? `<a class="sp-btn sp-call" data-sp="call" data-id="${c.id}" href="tel:${esc(c.phone.replace(/[^0-9+]/g, ''))}">전화</a>` : ''}
         ${c.phone ? `<button type="button" class="sp-btn" data-sp="msg" data-id="${c.id}">메시지</button>` : ''}
@@ -512,11 +513,16 @@ const Sales = (() => {
     const items = [];
     if (mood === 'good' && next) items.push({ k: 'stage', on: true, label: `단계 이동: ${c.stage} → ${next}`, to: next });
     let date = parsed && parsed.date, why = parsed && parsed.dateText;
+    const vows = [];   // 내가 해 주기로 한 말 → 기한이 있는 약속 (2026-12-30)
+    if (date && parsed.dateSentence && !parsed.meet && Vows.dated(parsed.dateSentence)) { vows.push([parsed.dateSentence, date, why]); date = null; why = null; }   // '금요일까지 견적 보내기로'는 다음 연락이 아니라 약속의 기한
+    const lose = mood === 'no' && !Lost.of(c) && !LostUI.isWon(c);
     if (!date && mood) { date = U.addDays(today(), DEFAULT_DAYS[mood]); why = `${DEFAULT_DAYS[mood]}일 뒤 (기본)`; }
     const todos = (parsed && parsed.todos) || [];
-    const task = (parsed && parsed.dateSentence) || DEFAULT_TASK[mood] || '다시 연락';
-    if (date) items.push({ k: 'next', on: true, label: `다음 연락: ${md(date)} — ${task}`, date, task, why });
-    todos.forEach(td => items.push({ k: 'todo', on: true, label: `할 일: ${td}`, task: td }));
+    const task = (!vows.length && parsed && parsed.dateSentence) || DEFAULT_TASK[mood] || '다시 연락';
+    if (lose) items.push({ k: 'lost', on: true, date: parsed && parsed.date ? date : null, reason: Lost.guess(parsed && parsed.text) });
+    else if (date) items.push({ k: 'next', on: true, label: `다음 연락: ${md(date)} — ${task}`, date, task, why });
+    todos.forEach(td => { if (Vows.mine(td)) vows.push([td, U.addDays(today(), 1), '기한을 안 정해서 내일']); else items.push({ k: 'todo', on: true, label: `할 일: ${td}`, task: td }); });
+    vows.forEach(([task, d, w]) => items.push({ k: 'vow', on: true, task, date: d, why: w }));
     return { mood, items };
   }
 
@@ -548,7 +554,7 @@ const Sales = (() => {
     const t = tpl(), c = S().customers.find(x => x.id === id); if (!c) return;
     const visit = !!(opts && opts.visit), called = !!(opts && opts.call), pend = (opts && opts.pend) || null, redo = (opts && opts.redo) || null, byHand = called && !redo, moods = visit ? MOODS.filter(([k]) => k !== 'noans') : MOODS, word = T.word(t, 'visit');
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let choice = null, parsed = null, plan = { items: [] }, fixedDate = null;
+    let choice = null, parsed = null, plan = { items: [] }, fixedDate = null, lostWhy = null; const vowDate = {}, off = new Set(), keyOf = x => x.k + (x.task || x.to || '');
     const m = modal(`
       <h2>${visit ? `${esc(c.name)}님 ${esc(word)} 어땠어요?` : callMin || called ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
       ${opts && opts.callNote ? callBox(opts.callNote) : ''}
@@ -570,15 +576,23 @@ const Sales = (() => {
     }
     m.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => { dir = b.dataset.dir; m.querySelectorAll('[data-dir]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); });
     const ta = m.querySelector('textarea'), box2 = m.querySelector('.sp-plan');
+    /** 손으로 고친 날짜 · 고른 이유 · 해제한 체크를 다시 얹기 */
+    const keepHand = () => plan.items.forEach(x => {
+      if (off.has(keyOf(x))) { if (x.k === 'lost') x.noBack = true; else x.on = false; }
+      if (x.k === 'vow' && vowDate[x.task]) { x.date = vowDate[x.task]; x.why = ''; }
+      if (x.k === 'lost') { x.reason = lostWhy || x.reason || ''; x.date = fixedDate || x.date || Lost.backFor(x.reason || 'etc', today()); }
+    });
     const draw = () => {
-      plan = planFull(t, c, choice, parsed, word);
+      plan = planFull(t, c, choice, parsed, word); keepHand();
       if (fixedDate) plan.items.filter(x => x.k === 'next' || x.k === 'visit').forEach(x => { x.date = fixedDate; x.why = '직접 고침'; if (x.k === 'visit') x.label = visitLabel(c, word, x); });
-      box2.innerHTML = plan.items.length ? `<h3>이렇게 저장할게요 <span class="sp-muted">틀린 건 체크 해제 · 날짜는 눌러서 고치기</span></h3>${plan.items.map((it, i) => `<label class="sp-chk"><input type="checkbox" data-i="${i}" ${it.on ? 'checked' : ''}><span>${it.k === 'next'
-        ? `다음 연락 <input type="date" class="sp-inlinedate" data-d="${i}" value="${esc(it.date)}"> — ${esc(it.task)}` : esc(it.label)}${it.why ? ` <small>(${esc(it.why)})</small>` : ''}</span></label>`).join('')}` : '';
-      box2.querySelectorAll('input[type=checkbox]').forEach(cb => cb.onchange = () => { plan.items[Number(cb.dataset.i)].on = cb.checked; });
+      box2.innerHTML = plan.items.length ? `<h3>이렇게 저장할게요 <span class="sp-muted">틀린 건 체크 해제 · 날짜는 눌러서 고치기</span></h3>${plan.items.map((it, i) => it.k === 'lost' ? `<div class="lo-plan"><p class="sp-memlabel">안 하기로 한 이유</p>${LostUI.chips(it.reason)}<label class="sp-chk"><input type="checkbox" data-back ${it.noBack ? '' : 'checked'}><span>다시 연락 <input type="date" class="sp-inlinedate" data-d="${i}" value="${esc(it.date)}">${it.reason ? ` <small>(${esc(Lost.tip(it.reason))})</small>` : ''}</span></label></div>` : `<label class="sp-chk"><input type="checkbox" data-i="${i}" ${it.on ? 'checked' : ''}><span>${it.k === 'next'
+        ? `다음 연락 <input type="date" class="sp-inlinedate" data-d="${i}" value="${esc(it.date)}"> — ${esc(it.task)}` : it.k === 'vow' ? `내가 한 약속 <input type="date" class="sp-inlinedate" data-d="${i}" value="${esc(it.date)}">까지 — ${esc(it.task)}` : esc(it.label)}${it.why ? ` <small>(${esc(it.why)})</small>` : ''}</span></label>`).join('')}` : '';
+      box2.querySelectorAll('[data-why]').forEach(b => { b.onclick = () => { lostWhy = b.dataset.why; draw(); }; });
+      box2.querySelectorAll('input[data-i]').forEach(cb => cb.onchange = () => { const it = plan.items[Number(cb.dataset.i)]; it.on = cb.checked; off[cb.checked ? 'delete' : 'add'](keyOf(it)); });
+      const bk = box2.querySelector('[data-back]'); if (bk) bk.onchange = () => off[bk.checked ? 'delete' : 'add']('lost');
       box2.querySelectorAll('input[data-d]').forEach(di => {
         di.onclick = e => e.stopPropagation();
-        di.onchange = () => { const it = plan.items[Number(di.dataset.d)]; if (T._date.isYmd(di.value)) { it.date = di.value; it.why = '직접 고침'; fixedDate = di.value; } };
+        di.onchange = () => { const it = plan.items[Number(di.dataset.d)]; if (T._date.isYmd(di.value)) { it.date = di.value; it.why = '직접 고침'; if (it.k === 'vow') vowDate[it.task] = di.value; else fixedDate = di.value; } };
       });
     };
     m.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
@@ -613,6 +627,7 @@ const Sales = (() => {
       if (ta.value.trim() && !parsed) parsed = NoteParse.parse(ta.value, today());
       if (parsed) { const keep = plan.items.map(i => i.on); plan = planFull(t, c, choice, parsed, word); plan.items.forEach((it, i) => { if (keep[i] === false) it.on = false; }); }
       if (fixedDate) plan.items.filter(x => x.k === 'next' || x.k === 'visit').forEach(x => { x.date = fixedDate; });
+      const back = m.querySelector('[data-back]'), noBack = back && !back.checked; keepHand();
       const text = ta.value.trim();
       if (!callMin && !called && !text && !(visit && choice)) { toast(visit ? '결과를 누르거나 한마디를 남겨 주세요' : '한마디를 적거나 말해 주세요'); return; }
       act(async () => {
@@ -625,7 +640,10 @@ const Sales = (() => {
         } else if (callMin) await DB.addActivity(c, 'call', Object.assign({ at: CallUI.hm(pend ? pend.at : Date.now()), minutes: plan.mood === 'noans' ? 0 : callMin, result: plan.mood, text }, opts && opts.callNote ? { callNote: { summary: text, said: opts.callNote.said || [], promised: opts.callNote.promised || [] } } : {}), 'user', pend ? CallUI.ymd(pend.at) : d);
         else await DB.addActivity(c, 'memo', { text }, 'user', d);
         if (pend) { settled = true; CallUI.done(pend.key); }
+        if (Lost.of(c) && ['good', 'hold', 'later'].includes(plan.mood)) c.fields = T.alive(c.fields, d);   // 다시 이야기가 되면 '안 하기로 함'이 풀림
         for (const it of plan.items.filter(x => x.on)) {
+          if (it.k === 'vow') c.fields = Object.assign({}, c.fields, Vows.put(c, { id: SalesStore.newId(), t: it.task, due: it.date, made: d }));
+          if (it.k === 'lost') { c.fields = Object.assign({}, c.fields, Lost.mark(c, { why: it.reason || 'etc', note: '', at: d, back: noBack ? null : it.date })); c.nextContact = null; }
           if (it.k === 'stage') { const r = T.moveStage(t, c, it.to, d, 'auto'); Object.assign(c, r.customer); await DB.addActivity(c, 'stage', { from: r.activity.from, to: r.activity.to }, 'auto', d); await stageHook(t, c, it.to, d); }
           if (it.k === 'next') c.nextContact = { date: it.date, task: it.task };
           if (it.k === 'todo') await DB.addActivity(c, 'memo', { text: '할 일: ' + it.task, todo: true }, 'auto', d);
@@ -634,7 +652,7 @@ const Sales = (() => {
         await DB.updateCustomer(c);
         closeModal();
         if (then) return then();   // 이어서 문자 창 — 알림 말이 보내기 단추를 가리지 않게
-        toast(plan.items.some(x => x.on && x.k === 'visit') ? `기록하고 ${md(plan.items.find(x => x.k === 'visit').date)} ${plan.items.find(x => x.k === 'visit').start} ${word} 일정 · 출발 알람까지 넣었어요` : plan.items.some(x => x.on) ? '기록하고 다음 할 일까지 정리했어요' : '기록했어요');
+        toast(plan.items.some(x => x.k === 'lost') ? `기록했어요 · ${noBack ? '다시 연락하라고 알리지 않아요' : `${md(plan.items.find(x => x.k === 'lost').date)}에 다시 연락하라고 알려 드려요`}` : plan.items.some(x => x.on && x.k === 'visit') ? `기록하고 ${md(plan.items.find(x => x.k === 'visit').date)} ${plan.items.find(x => x.k === 'visit').start} ${word} 일정 · 출발 알람까지 넣었어요` : plan.items.some(x => x.on) ? '기록하고 다음 할 일까지 정리했어요' : '기록했어요');
       });
     };
     m.querySelector('[data-save]').onclick = () => save();
@@ -952,8 +970,9 @@ const Sales = (() => {
   function reasonOf(c, upto, kinds) {
     const t = tpl(), td = today();
     const kindOf = f => f.ruleId === 'next' ? 'next' : ((t.rules.find(x => x.id === f.ruleId) || {}).on || 'other');
-    const f = T.followups(t, c, td).filter(x => (!upto || x.date <= upto) && (!kinds || kinds.includes(kindOf(x))))[0];
+    const f = T.followups(t, c, td).filter(x => x.ruleId !== 'vow' && (!upto || x.date <= upto) && (!kinds || kinds.includes(kindOf(x))))[0];
     if (!f) return null;
+    if (f.ruleId === 'lost') return { kind: 'lost', why: (c.fields.__lost || {}).why, task: f.task, date: f.date };
     if (f.ruleId === 'next' || /^(claim|drive|prop|ps-)/.test(f.ruleId)) return { kind: 'next', task: f.task, date: f.date };
     const r = t.rules.find(x => x.id === f.ruleId) || {};
     const fl = r.field && t.fields.find(x => x.key === r.field);
@@ -971,9 +990,9 @@ const Sales = (() => {
       { id: 'due', label: '다시 연락할 때', hint: '3일 안', items: withReason(list, U.addDays(td, 3)) },
       { id: 'bday', label: '생일', hint: '7일 안', items: withReason(list, U.addDays(td, 7), ['birthday']) },
       { id: 'date', label: '만기 · 날짜 다가옴', hint: '45일 안', items: withReason(list, U.addDays(td, 45), ['field']) },
-      { id: 'idle', label: '오래 연락 없음', hint: '45일 넘음', items: list.filter(c => c.lastActivityAt && c.lastActivityAt <= U.addDays(td, -45)).map(c => ({ c, reason: { kind: 'idle' } })) },
+      { id: 'idle', label: '오래 연락 없음', hint: '45일 넘음', items: list.filter(c => !Lost.of(c) && c.lastActivityAt && c.lastActivityAt <= U.addDays(td, -45)).map(c => ({ c, reason: { kind: 'idle' } })) },
     ];
-    t.stages.forEach(st => g.push({ id: 'st:' + st, label: st + ' 단계', hint: '', items: list.filter(c => c.stage === st).map(c => ({ c, reason: reasonOf(c) })) }));
+    t.stages.forEach(st => g.push({ id: 'st:' + st, label: st + ' 단계', hint: '', items: list.filter(c => c.stage === st && !Lost.of(c)).map(c => ({ c, reason: reasonOf(c) })) }));
     g.push({ id: 'all', label: '전체', hint: '', items: list.map(c => ({ c, reason: reasonOf(c) })) });
     return g;
   }
@@ -1321,7 +1340,7 @@ const Sales = (() => {
     const acts = S().activities.filter(a => a.date === ymd).slice().reverse();
     const calls = acts.filter(a => a.kind === 'call'), moves = acts.filter(a => a.kind === 'stage' && a.body.from), memos = acts.filter(a => a.kind === 'memo' && !a.body.message), msgs = acts.filter(a => a.kind === 'memo' && a.body.message);
     const tomorrow = U.addDays(ymd, 1);
-    const dueT = due(1).filter(f => f.date === tomorrow);
+    const dueA = due(1).filter(f => f.date === tomorrow), dueT = dueA.filter(f => f.ruleId !== 'vow'), vowT = dueA.filter(f => f.ruleId === 'vow');
     const d = U.at(ymd, '00:00');
     const L = [`[${d.getMonth() + 1}월 ${d.getDate()}일 영업 일지] ${who || ''}`.trim()];
     // 방문 = 끝난 방문 일정 + '다녀옴' 기록(일정 없이 들른 곳). 아직 안 간 일정은 '계획'으로만
@@ -1335,6 +1354,7 @@ const Sales = (() => {
     if (msgs.length) L.push(`■ 메시지 ${msgs.length}명: ` + msgs.map(a => name(a.customerId)).join(', '));
     if (memos.length) L.push('■ 메모: ' + memos.slice(0, 6).map(a => `${name(a.customerId)} — ${a.body.text}`).join(' / '));
     L.push(`■ 내일: 다시 연락 ${dueT.length}명${dueT.length ? ' (' + dueT.map(f => f.name).join(', ') + ')' : ''}`);
+    if (vowT.length) L.push('■ 내일까지 지킬 약속: ' + vowT.slice(0, 5).map(f => `${f.name} ${f.task.replace(/^내가 한 약속 · /, '')}`).join(' / ') + (vowT.length > 5 ? ` 외 ${vowT.length - 5}건` : ''));
     return { text: L.join('\n'), counts: { visits: visitN, calls: calls.length, moves: moves.length, memos: memos.length, msgs: msgs.length } };
   }
 
@@ -1353,7 +1373,7 @@ const Sales = (() => {
       out.unpaid = list.reduce((n, c) => n + (Number(c.fields && c.fields.unpaid) || 0), 0);
       out.unpaidN = list.filter(c => Number(c.fields && c.fields.unpaid) > 0).length;
     } else if (ty.id === 'b2b') {
-      const open = list.filter(c => c.stage !== win);
+      const open = list.filter(c => c.stage !== win && !Lost.of(c));
       const pct = c => parseInt((c.fields || {}).chance, 10) || 0, amt = c => Number((c.fields || {}).amount) || 0;
       out.pipeline = open.reduce((n, c) => n + amt(c), 0);
       out.weighted = Math.round(open.reduce((n, c) => n + amt(c) * pct(c) / 100, 0));

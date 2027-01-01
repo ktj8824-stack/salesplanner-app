@@ -7,6 +7,7 @@
      "표지원한테 안부 문자 보내 줘"                  → msg    (문자 초안)
      "류하나 메모: 아이 둘, 점심시간 통화 편함"       → memo
      "윤보람 계약했어"                             → won    (성과 단계로)
+     "내가 약속한 거 뭐 있어?"                     → vows   (지킬 약속)
      "다음 주 수요일에 고은채 다시 연락"            → next   (다음 연락만)
      "정하린 어때?" · "정하린 보여 줘"               → open   (고객 카드)
    이름이 없으면 null → 일정 말로 넘어가요. 화면 · 저장과 상관없는 순수 계산 (tests/cust-ai-test.cjs)
@@ -33,6 +34,7 @@
   }
 
   const LIST = /(오늘|지금|이번 ?주).*(누구|연락할|전화할|챙길|연락해야)|연락할 ?사람|누구(한테|에게) ?(연락|전화)|오늘 할 일|누구부터/;
+  const VOWS = /(약속한|해 ?주기로 한|보내 ?주기로 한|드리기로 한)\s*(거|것|게|일(?!정))|지킬 약속/;
   const MSG = /(문자|메시지|메세지|안부|카톡|톡)\s*(좀\s*)?(보내|써|남겨|해\s*줘|해줘|드려|돌려)/;
   const CALLED = /(통화|전화)\s*(했|함|하고|해서|드렸|왔|됐|끝)/;
   const MET = /(만났|만나고|만나서|미팅했|미팅하고|상담했|상담하고|방문했|방문하고|다녀왔|뵀|뵙고|보고 왔)/;
@@ -54,7 +56,7 @@
       const t = clean(text);
       if (!t) return null;
       const f = findCustomer(t, customers);
-      if (!f) return LIST.test(t) ? { kind: 'list' } : null;
+      if (!f) return VOWS.test(t) ? { kind: 'vows' } : LIST.test(t) ? { kind: 'list' } : null;
       const c = f.c;
       // 이름 뒤 말 (조사 떼기) — 기록 · 메모 내용으로 씀
       const rest = clean(t.slice(f.end).replace(/^(님|고객님?|사장님)?\s*(이랑|랑|하고|과|와|한테|에게|께|은|는|이|가|을|를|의)?\s*/, ''));

@@ -1007,6 +1007,12 @@ const App = {
       card.querySelectorAll('[data-call]').forEach(a => a.addEventListener('click', () => { const c = Sales.customer(a.dataset.call); if (c) K.markCall(c.id); close(); }));
       return;
     }
+    if (ci.kind === 'vows') {
+      const l = Vows.gather(K.mine(), td); if (!l.length) return add('v-bot', '지킬 약속이 없어요. 통화하고 "금요일까지 자료 보내 드리기로"처럼 말해 주시면 챙겨 둘게요.');
+      const card = add('v-card', `<span class="k">내가 한 약속 ${l.length}건</span><ul class="ai-cust">${l.slice(0, 8).map(h => `<li><button type="button" data-open="${esc(h.c.id)}"><b>${esc(h.c.name)}</b><small>${esc(h.x.t)} · ${esc(Vows.when(h.x, td))}</small></button></li>`).join('')}</ul>${l.length > 8 ? `<p class="muted small">외 ${l.length - 8}건 · 고객 탭 '내 약속'에서 모두 보기</p>` : ''}`);
+      card.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => { close(); Sales.openCustomer(b.dataset.open); }));
+      return;
+    }
     const c = ci.c, nm = esc(c.name);
     if (ci.kind === 'open') { add('v-bot', `${nm}님 카드를 열게요`); setTimeout(() => { close(); Sales.openCustomer(c.id); }, 350); return; }
     if (ci.kind === 'msg') {
@@ -1400,7 +1406,7 @@ const App = {
   /** 영업 알림 목록 (폰 알람 · 브라우저 알림 공용) */
   salesAlarms() {
     if (typeof Sales === 'undefined' || !SalesStore.loaded || !SalesStore.data.templateId) return [];
-    const out = Sales.due(2).filter(f => !f.overdue).map(f => ({ id: `sp-f-${f.customerId}-${f.ruleId}-${f.date}`, at: U.at(f.date, '09:00'), title: '다시 연락할 고객', body: `${f.name} — ${f.task}` }));
+    const out = Sales.due(2).filter(f => !f.overdue).map(f => ({ id: `sp-f-${f.customerId}-${f.ruleId}-${f.date}`, at: U.at(f.date, '09:00'), title: f.ruleId === 'vow' ? '오늘까지 지킬 약속' : '다시 연락할 고객', body: `${f.name} — ${f.task.replace(/^내가 한 약속 · /, '')}` }));
     const visits = Store.byDate(U.today()).filter(s => s.status !== 'cancelled' && s.category === 'external');
     const rep = Sales.dayReport(U.today(), visits, '');
     // 내일 약속 확인: 오늘 · 내일 오후 5시 (앱을 하루 안 열어도 울리게 이틀치)

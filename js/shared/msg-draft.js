@@ -54,6 +54,14 @@
   const md = ymd => { const [, m, d] = String(ymd).split('-').map(Number); return `${m}월 ${d}일`; };
   const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
+  /** 안 하기로 한 고객에게 다시 — 이유에 맞게, 조르지 않는 말로 (2026-12-30) */
+  const LOST_LINE = {
+    price: '지난번에 금액이 고민되신다고 하셨던 게 생각나서 연락드려요. 조건을 다시 맞춰 볼 수 있는지 알아봐 드릴까요?',
+    time: '지난번에 시기가 안 맞는다고 하셔서, 요즘은 어떠신지 여쭤보려고 연락드려요.',
+    other: '지난번 이후로 잘 지내셨지요? 혹시 쓰시면서 불편하거나 궁금한 점이 있으시면 편하게 물어봐 주세요.',
+    need: '그동안 잘 지내셨지요? 혹시 상황이 달라지신 게 있는지 안부 여쭤요.',
+    quiet: '바쁘신 것 같아 한동안 연락을 못 드렸어요. 편하신 때가 있으면 알려 주세요.',
+  };
   /** 연락하는 이유 한 문장 */
   function reasonLine(r, ctx) {
     const visit = ctx.visit || '상담';
@@ -64,6 +72,7 @@
         : '생일 진심으로 축하드려요! 오늘 하루 기분 좋은 일만 가득하시길 바랄게요.';
       case 'field': return r.label && r.date ? `${r.label.replace(/\(.*\)|일$/g, '').trim()}이 ${md(r.date)}로 다가와서 미리 챙겨 드리려고 연락드려요.` : '챙겨 드릴 일정이 다가와서 연락드려요.';
       case 'idle': return '한동안 연락을 못 드렸네요. 그동안 잘 지내셨지요?';
+      case 'lost': return LOST_LINE[r.why] || '그동안 잘 지내셨지요? 지난번 이후로 어떠신지 안부 여쭤요.';
       case 'cycle': return '이번 주 들를 날을 잡으려고 연락드려요. 편하신 요일이나 시간 있으면 알려 주세요.';
       case 'next': return r.task ? `지난번 이야기 나눈 '${clip(r.task, 24)}' 건으로 연락드려요.` : '지난번 말씀 나눈 건으로 연락드려요.';
       case 'stage': return r.task ? `${clip(r.task.replace(/\s*확인$/, ''), 24)} 관련해서 어떻게 생각하셨는지 여쭤보려고 연락드려요.` : `지난번 ${visit} 이후 생각해 보셨는지 여쭤보려고 연락드려요.`;
@@ -128,7 +137,7 @@
     }
     lines.push(`${callName(o.name, o.honor)}, 안녕하세요. ${o.rep && o.rep.name ? o.rep.name + '입니다.' : ''}`.trim());
     lines.push(reasonLine(o.reason, o));
-    if (o.lastNote && o.purpose !== 'ad' && (!o.reason || o.reason.kind !== 'birthday')) lines.push(`지난번에 말씀하신 '${clip(o.lastNote, 28)}' 부분도 계속 신경 쓰고 있어요.`);
+    if (o.lastNote && o.purpose !== 'ad' && (!o.reason || !['birthday', 'lost'].includes(o.reason.kind))) lines.push(`지난번에 말씀하신 '${clip(o.lastNote, 28)}' 부분도 계속 신경 쓰고 있어요.`);
     if (o.request) lines.push(endDot(clip(o.request, 120).trim()));   // 덧붙인 말 끝에 마침표 (앞뒤 문장과 맞게)
     lines.push(o.reason && o.reason.kind === 'birthday' ? '늘 감사드려요.' : '편하실 때 답장 주시면 맞춰서 연락드릴게요.');
     const body = lines.join('\n');
@@ -153,7 +162,7 @@
     return `sms:${n}${ios ? '&' : '?'}body=${encodeURIComponent(text)}`;
   }
 
-  const api = { missed, meet, timeKo, dayKo, draft, adWrap, adTimeOk, smsHref, callName, reasonLine, SEASON, seasonNow };
+  const api = { missed, meet, timeKo, dayKo, draft, adWrap, adTimeOk, smsHref, callName, reasonLine, SEASON, seasonNow, LUNAR };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.MsgDraft = api;
 })(typeof window !== 'undefined' ? window : globalThis);

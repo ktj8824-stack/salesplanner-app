@@ -806,9 +806,16 @@
       if (!t.stages.includes(toStage)) throw new Error('없는 단계: ' + toStage);
       if (!isYmd(date)) throw new Error('날짜 형식이 이상해요: ' + date);
       const from = customer.stage || null;
-      const next = Object.assign({}, customer, { stage: toStage, stageAt: date, lastActivityAt: date });
+      const next = Object.assign({}, customer, { stage: toStage, stageAt: date, lastActivityAt: date }, (customer.fields || {}).__lost ? { fields: Templates.alive(customer.fields, date) } : {});   // 단계를 옮기면 '안 하기로 함'도 풀림
       const activity = { kind: 'stage', date, from, to: toStage, by: by === 'auto' ? 'auto' : 'user', customerId: customer.id };
       return { customer: next, activity };
+    },
+
+    /** 안 하기로 한 고객이 다시 살아남 → 새 fields (이유는 __lostLog 에 남김) (2026-12-30) */
+    alive(fields, date) {
+      const f = Object.assign({}, fields), x = f.__lost; if (!x) return f;
+      f.__lost = null; f.__lostLog = (Array.isArray(f.__lostLog) ? f.__lostLog : []).concat(Object.assign({}, x, { alive: date })).slice(-5);
+      return f;
     },
 
     /** 고객 항목 값 검사 */
@@ -829,7 +836,9 @@
       if (!isYmd(today)) throw new Error('오늘 날짜 형식이 이상해요');
       const out = [];
       const push = (date, r) => { if (isYmd(date)) out.push({ date, task: r.task, ruleId: r.id || r.on, customerId: customer.id }); };
+      const lost = (customer.fields || {}).__lost;   // 안 하기로 한 고객: 단계 · 연락 없음 · 방문 주기로 재촉하지 않고 정한 날에만 (2026-12-30)
       for (const r of t.rules || []) {
+        if (lost && ['stage', 'idle', 'cycle'].includes(r.on)) continue;
         if (r.on === 'stage' && customer.stage === r.stage && isYmd(customer.stageAt)) push(addDays(customer.stageAt, r.days), r);
         if (r.on === 'field') { const v = (customer.fields || {})[r.field]; if (isYmd(v)) push(addDays(v, r.days), r); }
         if (r.on === 'idle' && isYmd(customer.lastActivityAt)) push(addDays(customer.lastActivityAt, r.days), r);
@@ -863,6 +872,9 @@
       }
       // 준 제안서 · 견적서의 답을 확인할 날 (2026-12-30) — 답을 남기거나 그날 뒤에 연락했으면 끝난 일
       for (const p of Array.isArray(cf.__props) ? cf.__props : []) if (p && p.st === 'wait' && isYmd(p.check) && !after(p.check)) push(p.check, { id: 'prop', task: `${p.kind === 'prop' ? '제안' : p.kind === 'quote' ? '견적' : '서류'} 답 확인 (${[...String(p.title || '')].slice(0, 20).join('')})` });
+      // 내가 한 약속은 지켰다고 누를 때까지 · 안 하기로 한 고객은 정한 날에 한 번 (2026-12-30)
+      for (const v of Array.isArray(cf.__vows) ? cf.__vows : []) if (v && !v.done && isYmd(v.due)) push(v.due, { id: 'vow', task: `내가 한 약속 · ${v.t}` });
+      if (lost && isYmd(lost.back) && !after(lost.back)) push(lost.back, { id: 'lost', task: `다시 연락해 보기 (지난번: ${{ price: '가격', time: '시기', other: '다른 곳', need: '필요 없음', quiet: '연락 안 됨' }[lost.why] || '안 하기로 함'})` });
       if (nc && isYmd(nc.date)) out.push({ date: nc.date, task: nc.task || '다시 연락', ruleId: 'next', customerId: customer.id });
       return out
         .map(x => Object.assign(x, { overdue: x.date < today }))

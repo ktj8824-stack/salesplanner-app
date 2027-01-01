@@ -458,3 +458,17 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .cu-home { margin-top: 10px; display: grid; gap: 8px; }
 .cu-when { margin-bottom: 10px; } .cu-dt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .cu-dt input { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; background: #fff; font-size: 15px; }
+
+/* 내가 한 약속 · 놓친 고객 (2026-12-30) */
+.vo-row { display: flex; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-2); }
+.vo-row > .sp-btn { flex: none; min-height: 40px; padding: 0 12px; }
+.vo-t { flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; background: none; border: 0; padding: 0; font: inherit; font-size: 14px; color: inherit; cursor: pointer; }
+.vo-t span { overflow-wrap: anywhere; } .vo-t small { color: var(--slate); font-size: 12.5px; } .vo-late small, .vo-t small.late { color: var(--signal); font-weight: 700; }
+.vo-kept { margin: 6px 0; font-size: 13.5px; } .vo-kept summary { cursor: pointer; color: var(--slate); min-height: 32px; display: flex; align-items: center; }
+.vo-old { display: flex; gap: 8px; align-items: center; color: var(--slate); } .vo-old span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .vo-old small, .vo-old .sp-link { white-space: nowrap; }
+[data-vo-sec] .sp-btn.sp-wide, [data-vo-view] > .sp-wide { margin-top: 8px; } [data-vo-view], [data-lo-view] { margin-top: 12px; }
+.lo-line { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--brass-soft); font-size: 13.5px; line-height: 1.5; }
+.lo-line p { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; } .lo-line .sp-btn { min-height: 40px; }
+.lo-link { margin: 4px 0; } .lo-why { margin-bottom: 8px; } .lo-plan { padding: 4px 0 2px; }
+.lo-item { padding: 11px 0; border-top: 1px solid var(--line-2); } .lo-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .lo-act .sp-btn { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.lo-bars { display: grid; gap: 6px; } .lo-bars div { display: flex; gap: 8px; align-items: center; font-size: 13.5px; } .lo-bars span { width: 72px; } .lo-bars i { flex: 1; height: 10px; border-radius: 5px; background: var(--line-2); overflow: hidden; } .lo-bars u { display: block; height: 100%; background: var(--brass); }
