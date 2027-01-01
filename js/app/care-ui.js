@@ -558,12 +558,14 @@ const CareUI = (() => {
     const draw = () => {
       const o = Care.parseOrder(ta.value, today());
       if (!o.items.length) { out.innerHTML = '<p class="sp-err">품목과 수량을 찾지 못했어요. "양파 2박스"처럼 품목 뒤에 수량을 적어 주세요.</p>'; cur = null; return; }
+      const noDay = !o.date; if (noDay) o.date = U.addDays(today(), 1);   // 날짜가 안 적혔으면 내일로 (배송일 칸 · 문자와 같게)
       const pr = Care.priceOrder(o.items, F(c).__prices, hist);
       cur = { o, pr };
       out.innerHTML = `<h3>주문서 <span class="sp-muted">${pr.missing ? `단가 없는 품목 ${pr.missing}개` : '이 거래처 단가표'}</span></h3>
         <table class="sp-order"><tbody>${pr.rows.map(r => `<tr class="${r.odd ? 'odd' : ''}"><td>${esc(r.label)}</td><td>${r.qty}${esc(r.unit)}</td><td>${r.total != null ? won(r.total) : '—'}</td></tr>`).join('')}
           ${pr.total ? `<tr class="sum"><td>합계</td><td></td><td>${won(pr.total)}원</td></tr>` : ''}</tbody></table>
-        <p class="sp-muted small">배송 <b data-when>${o.date ? `${Care.dayLabel(o.date)}${o.time ? ' ' + o.time : ''}` : '날짜 못 찾음'}</b><span data-from>${o.dateText ? ` · "${esc(o.dateText)}"에서 읽음` : ''}</span></p>
+        <p class="sp-muted small">배송 <b data-when>${o.date ? `${Care.dayLabel(o.date)}${o.time ? ' ' + o.time : ''}` : '날짜 못 찾음'}</b><span data-from>${noDay ? ' · 날짜가 없어서 내일로' : o.dateText ? ` · "${esc(o.dateText)}"에서 읽음` : ''}</span></p>
+        ${pr.rows.filter(r => r.many).map(r => `<p class="sp-alert"><b>${esc(r.label)}</b> 단가가 여러 개예요 (${esc(r.many.join(', '))}). 주문 글에 크기를 적고 다시 눌러 주세요.</p>`).join('')}
         ${pr.rows.filter(r => r.odd).map(r => `<p class="sp-alert">확인해 주세요 · 지난 ${r.odd.n}번은 ${esc(r.label)} <b>${r.odd.avg}${esc(r.unit)}</b>이었어요. 확인 문자에 함께 물어볼게요.</p>`).join('')}
         <label class="sp-field"><span>배송일</span><input type="date" name="d" value="${esc(o.date || U.addDays(today(), 1))}"></label>
         <label class="sp-chk"><input type="checkbox" name="credit" ${F(c).__creditStop ? 'disabled' : ''}> <span>외상 (받을 돈에 더하기)</span></label>

@@ -182,7 +182,7 @@
         { id: 'moved', on: 'stage', stage: '입주', days: 30, task: '입주 1개월 · 불편 없으신지' },
       ],
       words: { customer: '고객님', visit: '안내', honor: '님' },
-      listing: { noun: '매물', unit: '건', fields: [
+      listing: { noun: '매물', unit: '건', deal: '거래', fields: [
         { key: 'model', label: '매물', type: 'text', hint: '예: 성수동 투룸 전세' },
         { key: 'price', label: '가격 · 보증금(만 원)', type: 'number' },
         { key: 'size', label: '면적(평)', type: 'number' },

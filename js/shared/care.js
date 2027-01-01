@@ -232,13 +232,20 @@
 
   // ───────── 주문 글 → 주문서 ─────────
   const KNUM = { 한: 1, 하나: 1, 두: 2, 둘: 2, 세: 3, 셋: 3, 석: 3, 네: 4, 넷: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 반: 0.5 };
-  const UNITS = { '박스': '박스', '상자': '박스', 'box': '박스', '단': '단', '키로': 'kg', '킬로': 'kg', 'kg': 'kg', 'k': 'kg', '키로그램': 'kg', '개': '개', '병': '병', '짝': '짝', '판': '판', '봉': '봉', '봉지': '봉', '포': '포', '통': '통', '캔': '캔', '묶음': '묶음', '팩': '팩', '마리': '마리', '근': '근', '말': '말', '포대': '포대', '케이스': '케이스', '리터': 'L', 'l': 'L', '줄': '줄', '모': '모', '판넬': '판' };
+  const UNITS = { '박스': '박스', '상자': '박스', 'box': '박스', '단': '단', '키로': 'kg', '킬로': 'kg', 'kg': 'kg', 'k': 'kg', '키로그램': 'kg', '개': '개', '병': '병', '짝': '짝', '판': '판', '봉': '봉', '봉지': '봉', '포': '포', '통': '통', '캔': '캔', '묶음': '묶음', '팩': '팩', '마리': '마리', '근': '근', '말': '말', '포대': '포대', '케이스': '케이스', '리터': 'L', 'l': 'L', '줄': '줄', '모': '모', '판넬': '판', '망': '망', '자루': '자루', '포기': '포기', '세트': '세트', '롤': '롤', '드럼': '드럼', '장': '장' };
   const UNIT_RE = Object.keys(UNITS).sort((a, b) => b.length - a.length).join('|');
-  const ITEM_RE = new RegExp(`([가-힣A-Za-z][가-힣A-Za-z()·\\s]{0,14}?)\\s*(\\d+(?:\\.\\d+)?|${Object.keys(KNUM).join('|')})\\s*(${UNIT_RE})(?=$|[^가-힣]|랑|이랑|하고|와|과|요|에|씩|만|이요|주|정도|그리고)`, 'gi');
+  // 포장 크기 — '양파 20kg 2박스' · '식용유 (18L) 2통' · '계란 30구 5판'의 20kg · 18L · 30구는 수량이 아니라 품목 이름의 일부 (2027-01-01 점검)
+  const QTY = `(?:\\d+(?:\\.\\d+)?|${Object.keys(KNUM).join('|')})`;
+  const SIZE = '(\\d+(?:\\.\\d+)?)\\s*(kg|키로그램|키로|킬로|g|그램|ml|미리|l|리터|구|입|개입|매|호|인치|cm)';
+  const SIZE_RE = new RegExp(`\\(\\s*${SIZE}\\s*\\)|${SIZE}(?:\\s*(?:짜리|들이))?(?=\\s*(?:으로|로)?\\s*${QTY}\\s*(?:${UNIT_RE})(?![a-z]))`, 'gi');
+  const sizeOf = (n, u) => n + ({ 키로그램: 'kg', 키로: 'kg', 킬로: 'kg', 그램: 'g', 미리: 'ml', 리터: 'L', l: 'L' }[u.toLowerCase()] || u.toLowerCase());
+  const ITEM_RE = new RegExp(`([가-힣A-Za-z][가-힣A-Za-z()·\\s\uE000-\uE0FF]{0,16}?)\\s*(\\d+(?:\\.\\d+)?|${Object.keys(KNUM).join('|')})\\s*(${UNIT_RE})(?=$|[^가-힣]|랑|이랑|하고|와|과|요|에|씩|만|이요|주|정도|그리고)`, 'gi');
   const STOP = /^(그리고|하고|이랑|랑|또|와|과|내일|모레|오늘|저번처럼|주세요|주세여|보내|좀|요)\s*/;
   /** "내일 양파 2박스랑 대파 한단 삼겹 10키로 주세여 저번처럼 오전에요" → { items, date, time } */
   function parseOrder(text, today) {
-    const src = String(text || '').replace(/\r/g, ' ').slice(0, 500);
+    const sizes = [];
+    const src = String(text || '').replace(/\r/g, ' ').slice(0, 500).replace(SIZE_RE, (_, a, b, c, d) => { if (sizes.length > 200) return ' '; sizes.push(sizeOf(a || c, b || d)); return String.fromCharCode(0xE000 + sizes.length - 1) + ' '; }).replace(/\s+(?=[\uE000-\uE0FF])/g, '');
+    const full = s => s.replace(/[\uE000-\uE0FF]/g, ch => ` (${sizes[ch.charCodeAt(0) - 0xE000]})`).trim();
     const items = [];
     let m; ITEM_RE.lastIndex = 0;
     while ((m = ITEM_RE.exec(src))) {
@@ -247,7 +254,7 @@
       name = name.split(/\s+/).slice(-2).join(' ').replace(/(이랑|랑|하고)$/, '').trim();
       if (!name) continue;
       const q = /^\d/.test(m[2]) ? Number(m[2]) : KNUM[m[2]];
-      items.push({ name, qty: q, unit: UNITS[m[3].toLowerCase()] || m[3] });
+      items.push({ name: full(name), qty: q, unit: UNITS[m[3].toLowerCase()] || m[3] });
     }
     let date = null, dateText = '';
     if (/모레/.test(src)) { date = add(today, 2); dateText = '모레'; }
@@ -258,17 +265,31 @@
     const same = /저번처럼|지난번처럼|늘 하던|평소처럼/.test(src);
     return { items, date, dateText, time, same };
   }
+  /** 이름에 적힌 포장 크기 ('양파 (20kg)' → '20kg'), 없으면 '' */
+  const packOf = s => { const m = String(s || '').match(new RegExp(SIZE, 'i')); return m ? sizeOf(m[1], m[2]) : ''; };
+  /** 단가표에서 이 품목 찾기 → { key, many: 크기가 달라 어느 것인지 모르는 것들 } */
+  function pickPrice(keys, name) {
+    const n = normItem(name), size = packOf(name);
+    let c = keys.filter(k => normItem(k) === n); if (!c.length) c = keys.filter(k => normItem(k).startsWith(n) || n.startsWith(normItem(k)));
+    const flat = s => String(s).replace(/\s+/g, '').toLowerCase(), same = c.find(k => flat(k) === flat(name));
+    if (same) return { key: same };
+    if (size) { const s = c.filter(k => packOf(k) === size); return { key: s.length === 1 ? s[0] : c.length === 1 && !packOf(c[0]) ? c[0] : undefined }; }
+    return c.length > 1 ? { many: c } : { key: c[0] };
+  }
   const normItem = s => String(s || '').replace(/\s+/g, '').replace(/\(.*\)/, '');
   /** 단가표(원) · 지난 주문으로 금액 · 확인할 점 */
   function priceOrder(items, prices, history) {
     const P = prices || {};
     const rows = items.map(it => {
-      const key = Object.keys(P).find(k => normItem(k) === normItem(it.name) || normItem(k).startsWith(normItem(it.name)) || normItem(it.name).startsWith(normItem(k)));
-      const unit = key ? Number(P[key]) : null;
-      const past = (history || []).flatMap(o => (o.items || []).filter(x => normItem(x.name) === normItem(it.name) && x.unit === it.unit).map(x => x.qty)).slice(0, 4);
+      const { key, many } = pickPrice(Object.keys(P), it.name);
+      let unit = key ? Number(P[key]) : null;
+      // 단가가 '20kg 한 포장' 값인데 kg 으로 주문하면 포장 수로 나눠 셈 (딱 안 떨어지면 금액은 비워 둠)
+      const pack = key && it.unit === 'kg' && (key.match(/(\d+(?:\.\d+)?)\s*(?:kg|키로)/i) || [])[1];
+      if (pack && !packOf(it.name)) unit = Number.isInteger(it.qty / pack) ? unit / pack : null;
+      const past = (history || []).flatMap(o => (o.items || []).filter(x => normItem(x.name) === normItem(it.name) && x.unit === it.unit && (!packOf(x.name) || !packOf(it.name) || packOf(x.name) === packOf(it.name))).map(x => x.qty)).slice(0, 4);
       const avg = past.length ? past.reduce((a, b) => a + b, 0) / past.length : null;
       const odd = avg && (it.qty >= avg * 1.8 || it.qty <= avg / 2.5) ? { avg: Math.round(avg * 10) / 10, n: past.length } : null;
-      return Object.assign({}, it, { label: key || it.name, unitPrice: unit, total: unit != null ? Math.round(unit * it.qty) : null, odd });
+      return Object.assign({}, it, { label: key || it.name, unitPrice: unit, total: unit != null ? Math.round(unit * it.qty) : null, odd, many });
     });
     const known = rows.filter(r => r.total != null);
     return { rows, total: known.reduce((a, r) => a + r.total, 0), missing: rows.length - known.length };
