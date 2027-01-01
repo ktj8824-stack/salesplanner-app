@@ -46,7 +46,7 @@
   function callGroups(list, acts, today) {
     const by = {}; for (const a of acts || []) if (a.kind === 'call') (by[a.customerId] = by[a.customerId] || []).push(a);
     const g = { d30: [], d14: [], d7: [], recent: [], never: [] };
-    for (const c of list) { const i = callInfo(c, by[c.id] || [], today); g[i.days == null ? 'never' : i.days >= 30 ? 'd30' : i.days >= 14 ? 'd14' : i.days >= 7 ? 'd7' : 'recent'].push({ c, i }); }
+    for (const c of list) { if (F(c).__lost) continue; const i = callInfo(c, by[c.id] || [], today); g[i.days == null ? 'never' : i.days >= 30 ? 'd30' : i.days >= 14 ? 'd14' : i.days >= 7 ? 'd7' : 'recent'].push({ c, i }); }
     for (const k of Object.keys(g)) g[k].sort((a, b) => (b.i.days || 0) - (a.i.days || 0));
     return g;
   }
@@ -70,6 +70,7 @@
     if (soon) s += 8;                                        // 만기 · 납품 · 결정일이 다가옴
     if (typeId(t) === 'b2b') s += Math.round((pct(c) - 30) / 5);
     s = clamp(Math.round(s), 0, 100);
+    if (F(c).__lost) return { score: Math.min(s, 20), level: 'cool', label: '쉬는 중', cooling: false, idle };   // 안 하기로 한 고객은 '식는 중'으로 재촉하지 않음 (2026-12-30)
     const cooling = active && idle > 7 && !(lc && lc.body && lc.body.result === 'good' && diff(today, lc.date) <= 7);
     const level = s >= 70 && !cooling ? 'hot' : cooling || (s < 40 && idle > 30) ? 'cool' : 'warm';
     return { score: s, level, label: { hot: '뜨거움', warm: '따뜻함', cool: '식는 중' }[level], cooling, idle };
@@ -192,6 +193,7 @@
   function routeToday(t, list, acts, today) {
     const out = [];
     for (const c of list) {
+      if (F(c).__lost) continue;
       const g = grade(c), last = lastVisit(acts, c) || c.lastActivityAt, n = CYCLE[F(c).cycle];
       const re = again(acts, c);
       if (re) {   // 못 만난 곳: 정한 날까지는 빼고, 그날부터는 맨 앞 묶음에 (2026-12-25)
@@ -394,8 +396,8 @@
     if (/일정|기간|급하|빨리|납기/.test(s)) out.concerns.push('일정');
     if (root.NoteParse) {
       const p = root.NoteParse.parse(s, today);
-      if (p && p.date) out.next = { date: p.date, task: (p.dateSentence || '').replace(/^.*?(까지|에)\s*/, '').replace(/(달라고|달래|해 ?달라|주기로|보내기로).*$/, '').trim().slice(0, 30) || '다음 단계', when: p.dateText };
-      out.mood = p && p.mood;
+      if (p && p.date) out.next = { date: p.date, task: (p.dateSentence || '').replace(/^.*?(까지|에)\s*/, '').replace(/(달라고|달래|해 ?달라|주기로|보내기로).*$/, '').trim().replace(/보내$/, '보내기').slice(0, 30) || '다음 단계', when: p.dateText };
+      out.mood = p && p.mood; out.todos = (p && p.todos) || [];
     }
     out.step = /계약서|발주|도장|사인/.test(s) ? 'close' : /수정 제안|가격|할인|조건|단가|네고/.test(s) ? 'negotiate' : /제안서|견적서|데모|시연/.test(s) ? 'propose' : null;
     return out;
@@ -419,7 +421,7 @@
   function dealWarn(t, c, acts, today) {
     // 2026-12-08 점검: 이미 수주한 고객에게 '딜이 멈출 수 있어요 · 결정권자 몰라요' → 수주 단계부터는 딜 경고 없음
     const wi = t.stages.indexOf(winOf(t));
-    if (wi >= 0 && t.stages.indexOf(c.stage) >= wi) return [];
+    if (F(c).__lost || (wi >= 0 && t.stages.indexOf(c.stage) >= wi)) return [];
     const w = [], people = F(c).__people || [];
     const boss = people.find(p => p.role === '결정권자');
     if (boss && !boss.met) w.push({ k: 'boss', text: `결정권자 ${boss.name}와 아직 직접 만난 적이 없어요. 실무자만 만난 딜은 끝에서 자주 엎어져요.`, act: `실무자에게 ${boss.name} 미팅 부탁하기` });
@@ -432,7 +434,7 @@
   }
   /** 이번 달 수주 판: 예상(가능성 반영) · 목표 · 이번 주 밀어야 할 딜 3개 */
   function pipeline(t, list, acts, today, target) {
-    const win = winOf(t), open = list.filter(c => c.stage !== win && c.stage !== '실주');
+    const win = winOf(t), open = list.filter(c => c.stage !== win && c.stage !== '실주' && !F(c).__lost);
     const m = today.slice(0, 7);
     const wonThis = list.filter(c => c.stage === win && String(c.stageAt || '').startsWith(m)).reduce((n, c) => n + amt(c), 0);
     const exp = Math.round(wonThis + open.filter(c => !isYmd(F(c).closeBy) || diff(F(c).closeBy, today) <= 45).reduce((n, c) => n + amt(c) * pct(c) / 100, 0));
@@ -489,7 +491,7 @@
       if (tp.cooling && (!best || best.rank > 3)) best = { rank: 3, why: `${tp.idle}일째 연락 없음 · 식는 중`, kind: 'cool' };
       const care = careSteps(t, c, acts, today).find(s => s.state === 'due');
       if (care && (!best || best.rank > 4)) best = { rank: 4, why: `${care.label} (관리 ${care.days >= 365 ? Math.round(care.days / 365) + '년' : care.days >= 30 ? Math.round(care.days / 30) + '개월' : care.days + '일'})`, kind: 'care' };
-      const ex = extra ? extra(c) : null;   // 켠 도구가 주는 이유 (관리 늦음 · 주문 뜸함 · 소개 부탁 때 — 2026-12-11)
+      const ex = extra && !F(c).__lost ? extra(c) : null;   // 켠 도구가 주는 이유 (관리 늦음 · 주문 뜸함 · 소개 부탁 때 — 2026-12-11)
       if (ex && (!best || best.rank > ex.rank)) best = ex;
       if (best) out.push(Object.assign(best, { c, temp: tp }));
     }

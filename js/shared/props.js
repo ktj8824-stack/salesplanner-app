@@ -101,7 +101,7 @@ const Props = (() => {
   function digest(name, text, today) {
     const K = kit(), t = String(text || ''), a = K.analyze(name, t), base = String(name || '').replace(/\.[^.]+$/, '');
     const rows = t.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    const isProp = /제\s*안/.test(base) || (/제\s*안\s*서|제\s*안\s*(드|합|내용|배경|개요)/.test(t.slice(0, 1500)) && !/견\s*적/.test(base) && a.kind !== 'contract');
+    const isProp = /제\s*안/.test(base) || (a.kind === 'etc' && rows.slice(0, 5).some(r => /제\s*안\s*$/.test(r) && [...r].length <= 45)) || (/제\s*안\s*서|제\s*안\s*(드|합|내용|배경|개요)/.test(t.slice(0, 1500)) && !/견\s*적/.test(base) && a.kind !== 'contract');
     const kind = isProp ? 'prop' : a.kind === 'quote' || a.kind === 'contract' ? a.kind : 'etc';
     const date = isYmd(a.date) && (!today || a.date <= today) ? a.date : null;
     // 유효기간: 날짜가 적혀 있으면 그날 · '견적일로부터 30일'이면 더해서

@@ -33,13 +33,13 @@ const CareUI = (() => {
     const route = T.type(t).id === 'route';   // 순회형은 방문 주기를 '오늘 들를 곳'에서 따로 챙김
     // 2026-12-05 실사용 점검: 오늘 만날 고객(아직 안 끝난 약속)이 '상담 날짜 잡기'로 또 연락 목록에 나왔어요 → 만나서 이야기하면 되니 빼요
     const meet = new Set(typeof Store !== 'undefined' && Store.byDate ? Store.byDate(td).filter(s => s.status !== 'cancelled' && s.briefing && s.briefing.customerId && U.at(s.date, s.end || s.start) > new Date()).map(s => s.briefing.customerId) : []);
-    return Care.picks(t, list().filter(c => !meet.has(c.id) && !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => !(route && f.ruleId === 'cycle')), window.PackUI && PackUI.pickReason ? PackUI.pickReason() : null);
+    return Care.picks(t, list().filter(c => !meet.has(c.id) && !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => f.ruleId !== 'vow' && !(route && f.ruleId === 'cycle')), window.PackUI && PackUI.pickReason ? PackUI.pickReason() : null);
   }
   /** 미루기 (2026-12-24: 내일만 되던 것 → 3일 뒤 · 다음 주도). 그 사이에 약속 · 챙길 날이 있으면 그날 다시 보여 줌 */
   function laterSheet(c) {
     const td = today(), dow = new Date(td + 'T00:00:00Z').getUTCDay(), mon = U.addDays(td, ((8 - dow) % 7) || 7);
     const route = T.type(tpl()).id === 'route';
-    const due = T.followups(tpl(), c, td).filter(f => !(route && f.ruleId === 'cycle') && f.date > td).sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+    const due = T.followups(tpl(), c, td).filter(f => f.ruleId !== 'vow' && !(route && f.ruleId === 'cycle') && f.date > td).sort((a, b) => (a.date < b.date ? -1 : 1))[0];
     const opts = [['내일', U.addDays(td, 1)], ['3일 뒤', U.addDays(td, 3)], ['다음 주 월요일', mon]].filter((o, i, all) => all.findIndex(x => x[1] === o[1]) === i);
     const m = K().modal(`<h2>${esc(c.name)} · 언제 다시 볼까요?</h2><p class="sp-muted">오늘 목록에서 빼고 그날 다시 보여 드려요.</p>
       <div class="sp-later">${opts.map(([l, d]) => `<button type="button" class="sp-btn" data-d="${d}"><b>${l}</b><small>${Care.dayLabel(d)}</small></button>`).join('')}</div>
@@ -57,7 +57,7 @@ const CareUI = (() => {
 
   // ───────── 보기 목록 ─────────
   function views(ty) {
-    const v = [['temp', '온도순'], ['calls', '통화'], ['props', '제안 · 견적'], ['stage', '단계별']];
+    const v = [['temp', '온도순'], ['calls', '통화'], ['vows', '내 약속'], ['props', '제안 · 견적'], ['lost', '놓친 고객'], ['stage', '단계별']];
     if (ty === 'personal') { v.push(['ref', '소개 지도']); if ((tpl().base || tpl().id) === 'auto') v.push(['ship', '출고 진행']); }
     if (ty === 'route') v.push(['route', '오늘 순서'], ['ar', '미수금']);
     if (ty === 'b2b') v.push(['pipe', '이번 달 수주']);
@@ -70,7 +70,7 @@ const CareUI = (() => {
   function view(name) {
     try {
       if (String(name).startsWith('pk-') && window.PackUI) return PackUI.view(name);
-      return { temp: tempView, calls: () => CallUI.view(), props: () => PropUI.view(), ref: refView, ship: shipView, route: routeView, ar: arView, pipe: pipeView, listing: () => ListingUI.view() }[name]();
+      return { temp: tempView, calls: () => CallUI.view(), props: () => PropUI.view(), vows: () => VowUI.view(), lost: () => LostUI.view(), ref: refView, ship: shipView, route: routeView, ar: arView, pipe: pipeView, listing: () => ListingUI.view() }[name]();
     } catch (e) { console.error(e); return `<p class="sp-muted">화면을 그리지 못했어요: ${esc(e.message)}</p>`; }
   }
 
@@ -85,7 +85,7 @@ const CareUI = (() => {
   function tempView() {
     const t = tpl(), td = today(), ty = type();
     const pk = new Map(picks().map(p => [p.c.id, p.why]));
-    const rows = list().map(c => ({ c, tp: Care.temp(t, c, acts(), td) })).sort((a, b) => b.tp.score - a.tp.score);
+    const rest = list().filter(Lost.of).length, rows = list().filter(c => !Lost.of(c)).map(c => ({ c, tp: Care.temp(t, c, acts(), td) })).sort((a, b) => b.tp.score - a.tp.score);
     const n = { hot: 0, warm: 0, cool: 0 }; rows.forEach(r => n[r.tp.level]++);
     const cooling = rows.filter(r => r.tp.cooling).sort((a, b) => b.tp.idle - a.tp.idle);
     const head = { hot: { personal: '이번 주 계약 가능성 높음', b2b: '수주 가능성 높음', route: '주문 · 방문 활발' }[ty], warm: '챙길 날이 다가옴', cool: '오래 연락 못 함' };
@@ -100,6 +100,7 @@ const CareUI = (() => {
       ${cooling.length ? `<p class="sp-alert"><b>관심 있던 ${esc(T.type(t).noun)} ${cooling.length}${unit()}이 식고 있어요</b><br>${cooling.slice(0, 3).map(r => `${esc(r.c.name)} ${r.tp.idle}일`).join(' · ')}째 연락 없음</p>` : ''}
       <div class="sp-chips">${[['all', '전체', rows.length], ['hot', '뜨거움', n.hot], ['warm', '따뜻함', n.warm], ['cool', '식는 중', n.cool]].map(([k, l, x]) => `<button type="button" class="sp-chip ${tempFilter === k ? 'on' : ''}" data-sp="c-tf" data-v="${k}">${l} <b>${x}</b></button>`).join('')}</div>
       <div class="sp-list">${grp || `<p class="sp-muted" style="text-align:center;padding:24px 0">아직 ${esc(U.jo(T.type(t).noun, '이', '가'))} 없어요. 위의 등록 · 엑셀 가져오기로 시작하세요</p>`}</div>
+      ${rest ? `<button type="button" class="sp-link" data-sp="view" data-v="lost">안 하기로 한 ${esc(T.type(t).noun)} ${rest}${unit()} 따로 보기</button>` : ''}
       <p class="sp-note">온도는 최근 연락 · 통화 반응(좋음/고민/안 받음) · 단계 · 남은 날짜로 매겨요. 직접 고칠 필요 없어요.</p>`;
   }
 
@@ -277,7 +278,7 @@ const CareUI = (() => {
     const t = tpl(), td = today(), ty = type(), all = acts().filter(a => a.customerId === c.id);
     const mem = Care.memos(c, acts(), 4), talk = Care.talk(t, c, acts(), td);
     const facts = t.fields.filter(f => f.key !== 'referrer').map(f => [f.label, F(c)[f.key]]).filter(([, v]) => v !== undefined && v !== null && v !== '');
-    const fu = T.followups(t, c, td).filter(f => D.diff(f.date, td) <= 60).slice(0, 3);
+    const fu = T.followups(t, c, td).filter(f => f.ruleId !== 'vow' && D.diff(f.date, td) <= 60).slice(0, 3);
     const care = Care.careSteps(t, c, acts(), td);
     const parts = [];
     parts.push(`<section class="sp-sec"><h3>30초 브리핑 <span class="sp-muted">지난 기록 ${all.length}건에서 정리</span></h3>
@@ -288,10 +289,12 @@ const CareUI = (() => {
     if (fu.length || care.some(s => s.state === 'due')) parts.push(`<section class="sp-sec"><h3>다음 할 일</h3>
       ${fu.map(f => `<div class="sp-todo ${f.overdue ? 'late' : ''}"><b>${f.date === td ? '오늘' : md(f.date)}</b><span>${esc(f.task)}${f.ruleId !== 'next' ? ' <small>(자동)</small>' : ''}</span></div>`).join('')}
     </section>`);
+    if (window.VowUI) parts.push(VowUI.cardSec(c));
     if (ty === 'personal') parts.push(personalSecs(t, c, care));
     if (ty === 'route') parts.push(routeSecs(t, c));
     if (ty === 'b2b') parts.push(b2bSecs(t, c));
     if (window.PropUI) parts.push(PropUI.cardSec(c));
+    if (window.LostUI) parts.push(LostUI.cardLink(c));
     if (window.CallUI) parts.push(CallUI.cardSec(c));
     if (window.PackUI) parts.push(PackUI.cardSecs(c));   // 업종 서랍
     const recent = all.filter(a => a.kind !== 'call').slice().sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6);
@@ -399,6 +402,7 @@ const CareUI = (() => {
         ${pk.filter(p => p.c.phone).length > 1 ? `<button class="sp-btn sp-gold sp-wide" data-care="sendall">${pk.filter(p => p.c.phone).length}${toWhom()} 메시지 한 번에</button>` : ''}
         ${window.CallUI ? CallUI.homeLine() : ''}
       </section>
+      ${window.VowUI ? VowUI.home() : ''}
       ${typeCard}
       ${window.PackUI ? PackUI.home() : ''}
       <button class="sp-weekline" data-care="week"><b>이번 주 지금까지</b><span>연락 ${wk.contacts}명 · 놓친 약속 ${wk.missed} · 기록 하루 ${wk.recordMin}분</span><i>›</i></button>`;
@@ -613,6 +617,9 @@ const CareUI = (() => {
     const draw = () => {
       if (!ta.value.trim()) { out.innerHTML = '<p class="sp-err">한마디를 적거나 말해 주세요</p>'; return; }
       parsed = Care.parseMeeting(ta.value, today()); plan = Care.meetingPlan(t, c, parsed);
+      // 미팅에서 한 약속 · 거절도 통화 기록과 똑같이 알아봄 (2026-12-31 점검)
+      parsed.todos.filter(Vows.mine).forEach(x => plan.push({ k: 'vow', label: `내가 한 약속 · 내일까지 — ${x}`, task: x }));
+      if (parsed.mood === 'no' && !Lost.of(c) && !LostUI.isWon(c)) plan = plan.filter(x => x.k !== 'stage').concat({ k: 'lost', label: '안 하기로 함 — 저장하면 이유를 물어봐요' });
       out.innerHTML = `<h3>정리했어요 · 맞는지만 보세요 <span class="sp-muted">틀린 건 체크 해제</span></h3>
         ${plan.length ? plan.map((it, i) => `<label class="sp-chk"><input type="checkbox" data-i="${i}" checked><span>${esc(it.label)}</span></label>`).join('') : '<p class="sp-muted small">찾은 정보가 없어요. 그대로 메모로 남길게요.</p>'}
         <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button type="button" class="sp-btn sp-dark" data-save>맞아요, 저장</button></div>
@@ -628,8 +635,9 @@ const CareUI = (() => {
           if (it.k === 'competitor') f.competitor = it.value;
           if (it.k === 'person' && !people.some(p => p.name === it.person.name)) people.push({ name: it.person.name, role: it.person.role, met: it.person.role !== '결정권자', side: '' });
           if (it.k === 'next') c.nextContact = { date: it.date, task: it.task };
+          if (it.k === 'vow') Object.assign(f, Vows.put({ fields: f }, { id: SalesStore.newId(), t: it.task, due: U.addDays(d, 1), made: d }));
         }
-        f.__people = people; c.fields = f;
+        f.__people = people; c.fields = ['good', 'hold'].includes(parsed.mood) ? T.alive(f, d) : f;
         await SalesStore.addActivity(c, 'memo', { text: ta.value.trim().slice(0, 500), meeting: { text: ta.value.trim().slice(0, 500), minutes: Number(m.querySelector('[name=min]').value) || null, budget: (parsed.budget || {}).max || null, concerns: parsed.concerns } }, 'user', d);
         const st = on.find(x => x.k === 'stage');
         if (st) {
@@ -639,7 +647,7 @@ const CareUI = (() => {
           await K().stageHook(t, c, st.to, d);
         }
         await SalesStore.updateCustomer(c);
-        K().closeModal(); K().toast('미팅을 정리해서 딜에 반영했어요'); K().openCard(c.id);
+        K().closeModal(); K().toast('미팅을 정리해서 딜에 반영했어요'); if (on.some(x => x.k === 'lost')) LostUI.sheet(c); else K().openCard(c.id);
       });
     };
     m.querySelector('[data-parse]').onclick = draw;

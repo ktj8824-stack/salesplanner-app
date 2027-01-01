@@ -184,7 +184,7 @@ const PropUI = (() => {
       if (f.prev && f.prev.checked) rec.prev = waiting(kind).id;
       K().act(async () => {
         const old = c.fields, patch = P.put(c, rec, won);
-        c.fields = Object.assign({}, c.fields, patch, kind === 'quote' && rec.won && versions() && !won ? { amount: Math.round(rec.won / 10000) } : {});   // 기업 영업: 예상 금액도 새 견적으로 (예전 '견적 버전'과 같게)
+        c.fields = Object.assign({}, edit ? c.fields : Templates.alive(c.fields, td), patch, kind === 'quote' && rec.won && versions() && !won ? { amount: Math.round(rec.won / 10000) } : {});   // 기업 영업: 예상 금액도 새 견적으로 (예전 '견적 버전'과 같게)
         try {
           if (!edit) await SalesStore.addActivity(c, 'memo', { pk: 1, prop: rec.id, text: `${P.kindName(kind)} 줌 · ${P.oneLine(P.clean(rec))}` }, 'user', rec.date);
           await SalesStore.updateCustomer(c);
@@ -216,7 +216,12 @@ const PropUI = (() => {
     if (k === 'more' && c) { el.closest('[data-pu-sec]').outerHTML = cardSec(c, true); return; }
     if (k === 'card' && c) return K().openCard(c.id);
     if ((k === 'edit' || k === 'again') && x) return sheet(c, x, k);
-    if (k === 'st' && x && x.st !== el.dataset.k) return change(el, c, P.setState(c, x.id, el.dataset.k, isWon(c)), `'${P.ST[el.dataset.k]}'으로 남겼어요`);
+    if (k === 'st' && x && x.st !== el.dataset.k) {
+      const to = el.dataset.k, alive = to !== 'no' && Lost.of(c) ? Templates.alive(c.fields, today()) : null;
+      return change(el, c, Object.assign(alive || {}, P.setState(c, x.id, to, isWon(c))), `'${P.ST[to]}'으로 남겼어요`).then(() => {   // 기다리던 답이 모두 '안 하기로 함'이면 이유도 물어봄 (2026-12-30)
+        const l = list(c), y = l.find(z => z.id === x.id); if (to === 'no' && y && y.st === 'no' && !isWon(c) && !Lost.of(c) && !l.some(z => z.st === 'wait')) LostUI.sheet(c);
+      });
+    }
     if (k === 'del' && x && confirm(`'${x.title}' 기록을 지울까요?`)) return change(el, c, P.drop(c, x.id, isWon(c)), '지웠어요');
   }
   if (typeof document !== 'undefined') {
