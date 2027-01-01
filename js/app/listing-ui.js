@@ -22,7 +22,9 @@ const ListingUI = (() => {
   const j = (w, a, b) => { const ch = String(w).charCodeAt(String(w).length - 1); const has = ch >= 0xAC00 && ch <= 0xD7A3 && (ch - 0xAC00) % 28 > 0; return w + (has ? a : b); };
   const photos = l => (l && l.fields && Array.isArray(l.fields.__photos) ? l.fields.__photos : []);
   const thumb = l => { const p = photos(l)[0]; return p ? `<img class="sp-av li-thumb" src="${esc(p.u)}" alt="" loading="lazy">` : `<span class="sp-av">${esc((l.title || '?')[0])}</span>`; };
-  const STATUS = { open: '판매 중', hold: '계약 중', sold: '판매 완료' };
+  // 부동산은 전세 · 월세도 있어 '판매'가 아니라 '거래' (2027-01-01 점검)
+  const W = () => cfg().deal || '판매', who = () => (cfg().deal ? '계약한 분' : '산 분');
+  const STATUS = { get open() { return W() + ' 중'; }, hold: '계약 중', get sold() { return W() + ' 완료'; } };
 
   /** 찾던 고객에게 보낼 문자 */
   function textFor(c, l) {
@@ -46,12 +48,12 @@ const ListingUI = (() => {
         ${n ? `<span class="li-match">찾던 고객<b>${n}</b></span>` : '<span></span>'}</button>`;
     };
     return `<section class="sp-card li-sum">
-        <div class="li-stats"><div><b>${sm.open}</b><small>판매 중</small></div><div><b>${sm.stale}</b><small>${c.staleDays}일 넘음</small></div><div><b>${sm.soldMonth}</b><small>이번 달 판매</small></div></div>
+        <div class="li-stats"><div><b>${sm.open}</b><small>${W()} 중</small></div><div><b>${sm.stale}</b><small>${c.staleDays}일 넘음</small></div><div><b>${sm.soldMonth}</b><small>이번 달 ${W()}</small></div></div>
         <button class="sp-btn sp-dark sp-wide" data-li="add">+ ${esc(c.noun)} 등록</button>
       </section>
       ${stale.length ? `<section class="sp-card li-warn"><b>${esc(c.noun)} ${stale.length}${esc(j(c.unit, '이', '가'))} ${c.staleDays}일 넘게 안 나갔어요</b><p class="sp-muted">${stale.slice(0, 3).map(l => `${esc(l.title)} ${Listing.age(l, td)}일`).join(' · ')} — 가격을 다시 보거나 찾던 고객에게 다시 알려 보세요</p></section>` : ''}
       <div class="sp-list">${open.length ? open.map(row).join('') : `<p class="sp-muted" style="text-align:center;padding:20px 0">아직 등록한 ${esc(j(c.noun, '이', '가'))} 없어요</p>`}</div>
-      ${sold.length ? `<h3 class="li-h">최근 판매</h3><div class="sp-list li-sold">${sold.map(l => `<button class="sp-row" data-li="open" data-id="${esc(l.id)}"><span class="sp-av">✓</span><span class="sp-rt"><b>${esc(l.title)}</b><small>${l.soldAt ? md(l.soldAt) + ' 판매' : '판매 완료'}${l.buyerId && Sales.customer(l.buyerId) ? ' · ' + esc(Sales.customer(l.buyerId).name) + '님' : ''}</small></span><span></span></button>`).join('')}</div>` : ''}
+      ${sold.length ? `<h3 class="li-h">최근 ${W()}</h3><div class="sp-list li-sold">${sold.map(l => `<button class="sp-row" data-li="open" data-id="${esc(l.id)}"><span class="sp-av">✓</span><span class="sp-rt"><b>${esc(l.title)}</b><small>${l.soldAt ? md(l.soldAt) + ' ' + W() : W() + ' 완료'}${l.buyerId && Sales.customer(l.buyerId) ? ' · ' + esc(Sales.customer(l.buyerId).name) + '님' : ''}</small></span><span></span></button>`).join('')}</div>` : ''}
       <p class="sp-note">고객 카드에 '찾는 조건'을 한 줄로 적어 두면 (예: ${esc(c.noun === '차' ? '그랜저 2,000만 원 5만 km 이하' : '성수동 전세 3억 투룸')}) 맞는 ${esc(j(c.noun, '이', '가'))} 들어올 때 바로 알려 드려요</p>`;
   }
 
@@ -104,11 +106,11 @@ const ListingUI = (() => {
         ${photos(l).length < (SalesStore.live() ? SalesStore.PHOTO_MAX : 3) ? `<label class="li-ph li-add" aria-label="사진 넣기">+ 사진<input type="file" accept="image/*" multiple hidden data-li-file="${esc(l.id)}"></label>` : ''}</div>
       ${fresh ? `<p class="li-fresh">등록했어요${buyers.length ? ` — 이 ${esc(j(c.noun, '을', '를'))} 찾던 고객이 <b>${buyers.length}명</b> 있어요` : ''}</p>` : ''}
       <div class="li-status" role="group" aria-label="상태">${Object.entries(STATUS).map(([k, v]) => `<button type="button" class="sp-chip ${l.status === k ? 'on' : ''}" data-li="status" data-id="${esc(l.id)}" data-v="${k}">${v}</button>`).join('')}</div>
-      ${l.status === 'sold' ? `<p class="sp-muted">${l.soldAt ? md(l.soldAt) + ' 판매' : ''}${buyer ? ` · <button class="sp-link" data-li="cust" data-id="${esc(buyer.id)}">${esc(buyer.name)}님</button>` : ''}</p>` : ''}
+      ${l.status === 'sold' ? `<p class="sp-muted">${l.soldAt ? md(l.soldAt) + ' ' + W() : ''}${buyer ? ` · <button class="sp-link" data-li="cust" data-id="${esc(buyer.id)}">${esc(buyer.name)}님</button>` : ''}</p>` : ''}
       ${seller ? `<p class="sp-muted">내놓은 분 · <button class="sp-link" data-li="cust" data-id="${esc(seller.id)}">${esc(seller.name)}님</button></p>` : ''}
       ${window.PackUI && l.status !== 'sold' ? PackUI.listingBtns(l) : ''}
       <section class="sp-sec"><h3>찾던 고객 <span class="sp-muted">${buyers.length}명</span></h3>
-        ${l.status === 'sold' ? '<p class="sp-muted small">판매 완료된 매물이에요</p>' : buyers.length ? buyers.map(b => `<div class="li-buyer"><button class="sp-link" data-li="cust" data-id="${esc(b.id)}"><b>${esc(b.name)}</b></button><small>${esc((b.fields || {}).want || '')}</small>${smsBtn(b, l)}</div>`).join('')
+        ${l.status === 'sold' ? `<p class="sp-muted small">${W()} 완료된 ${esc(j(c.noun, '이에요', '예요'))}</p>` : buyers.length ? buyers.map(b => `<div class="li-buyer"><button class="sp-link" data-li="cust" data-id="${esc(b.id)}"><b>${esc(b.name)}</b></button><small>${esc((b.fields || {}).want || '')}</small>${smsBtn(b, l)}</div>`).join('')
           : `<p class="sp-muted small">지금은 조건이 맞는 고객이 없어요. 고객 카드에 '찾는 조건'을 적어 두면 여기에 떠요</p>`}
       </section>
       <details class="sp-edit"><summary>${esc(c.noun)} 고치기</summary><form>${form(l)}
@@ -128,10 +130,10 @@ const ListingUI = (() => {
     const l = all().find(x => x.id === id); if (!l || l.status === v) return;
     if (v !== 'sold') { l.status = v; l.soldAt = null; return K().act(async () => { await SalesStore.updateListing(l); open(id); }); }
     const cands = Listing.buyersFor(l, custs(), K().tpl()).concat(custs().filter(c => Listing.isBuyer(c))).filter((c, i, a) => a.indexOf(c) === i);
-    const m = K().modal(`<h2>${esc(l.title)} · 판매 완료</h2><p class="sp-muted">산 분을 고르면 그분 단계가 '${esc(K().tpl().win || '계약')}'으로 가고, 일주일 · 한 달 · 6개월 · 1년 뒤 안부가 자동으로 잡혀요</p>
-      <form><label class="sp-field"><span>산 분</span><select name="b"><option value="">고르지 않음</option>${cands.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${(c.fields || {}).want ? ' — ' + esc(String(c.fields.want).slice(0, 24)) : ''}</option>`).join('')}</select></label>
-      <label class="sp-field"><span>판매일</span><input name="d" type="date" value="${esc(today())}"></label>
-      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">판매 완료</button></div></form>`);
+    const m = K().modal(`<h2>${esc(l.title)} · ${W()} 완료</h2><p class="sp-muted">${who()}을 고르면 그분 단계가 '${esc(K().tpl().win || '계약')}'으로 가고, 일주일 · 한 달 · 6개월 · 1년 뒤 안부가 자동으로 잡혀요</p>
+      <form><label class="sp-field"><span>${who()}</span><select name="b"><option value="">고르지 않음</option>${cands.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${(c.fields || {}).want ? ' — ' + esc(String(c.fields.want).slice(0, 24)) : ''}</option>`).join('')}</select></label>
+      <label class="sp-field"><span>${W()}일</span><input name="d" type="date" value="${esc(today())}"></label>
+      <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><button class="sp-btn sp-dark">${W()} 완료</button></div></form>`);
     m.querySelector('form').onsubmit = e => {
       e.preventDefault();
       const f = e.target, bid = f.b.value || null;
@@ -146,7 +148,7 @@ const ListingUI = (() => {
           await SalesStore.updateCustomer(b);
         }
         if (b) await SalesStore.addActivity(b, 'memo', { text: `${l.title} 계약 (${Listing.line(l).split(' · ').slice(1).join(' · ')})` }, 'auto', l.soldAt);
-        K().closeModal(); K().toast(b ? `${b.name}님 계약으로 기록했어요 · 일주일 뒤 안부부터 알려 드려요` : '판매 완료로 바꿨어요');
+        K().closeModal(); K().toast(b ? `${b.name}님 계약으로 기록했어요 · 일주일 뒤 안부부터 알려 드려요` : `${W()} 완료로 바꿨어요`);
         K().rerender();
       });
     };

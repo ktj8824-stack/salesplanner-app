@@ -90,6 +90,8 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .sp-leg { margin-left: 21px; padding: 2px 0 2px 22px; border-left: 2px dashed #d8d2c4; color: #888; font-size: 12px; }
 .sp-leg.tight { color: #c0392b; border-left-color: #e8a59c; }
 .sp-link { background: none; border: 0; color: inherit; text-decoration: underline; font-size: 12px; padding: 0 2px; cursor: pointer; }
+/* 밑줄 글 단추는 작아서 손가락으로 누르기 어려움 → 눈에 안 보이게 누르는 자리만 넓힘 (2027-01-01 점검) */
+.sp-link, .sp-namebtn { position: relative; } .sp-link::after, .sp-namebtn::after { content: ''; position: absolute; inset: -9px -5px; }
 .sp-tipline { background: #faf6ec; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin: 6px 0; }
 .sp-route .sp-actions { flex-wrap: wrap; }
 .sp-route a.sp-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }

@@ -601,7 +601,7 @@ const Sales = (() => {
       m.querySelector('[data-savemsg]').hidden = !(choice === 'noans' && c.phone);   // 안 받으면 바로 문자 (2026-12-25)
       draw();
     });
-    m.querySelector('[data-parse]').onclick = () => { parsed = ta.value.trim() ? NoteParse.parse(ta.value, today()) : null; draw(); };
+    m.querySelector('[data-parse]').onclick = () => { if (!ta.value.trim()) { toast('한마디를 먼저 적거나 말해 주세요'); ta.focus(); } parsed = ta.value.trim() ? NoteParse.parse(ta.value, today()) : null; draw(); };
     // AI 비서에서 넘어온 한마디 · 결과 (2026-12-10: "남궁진 통화했고 다음 주 화요일 다시 연락")
     if (opts && opts.text) { ta.value = opts.text; parsed = NoteParse.parse(opts.text, today()); }
     // 통화 녹음 정리 결과 (2026-12-11): 요점은 한마디 칸에, 다음 연락 · 할 일 · 반응은 AI 가 뽑은 값으로

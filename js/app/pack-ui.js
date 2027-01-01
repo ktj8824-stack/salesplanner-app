@@ -44,7 +44,7 @@ const PackUI = (() => {
   const photoRow = (c, key, max) => {
     const ph = F(c)[key] || [];
     return `<div class="li-photos">${ph.map((p, i) => `<button type="button" class="li-ph" data-pk="ph-view" data-id="${esc(c.id)}" data-k="${key}" data-i="${i}"><img src="${esc(p.u)}" alt=""></button>`).join('')}
-      ${ph.length < max ? `<label class="li-ph li-add">+ 사진<input type="file" accept="image/*" hidden data-pk-file="${esc(c.id)}" data-k="${key}"></label>` : ''}</div>`;
+      <label class="li-ph li-add">+ 사진<input type="file" accept="image/*" hidden data-pk-file="${esc(c.id)}" data-k="${key}"></label></div>`;   // 4장이 차도 더 넣을 수 있게 (오래된 것부터 빠짐) — 2027-01-01
   };
 
   // ───────── 고객 카드 ─────────
@@ -149,6 +149,8 @@ const PackUI = (() => {
         out.push(sec('오픈 준비', `D${o.dLeft >= 0 ? '-' + o.dLeft : '+' + (-o.dLeft)} · ${o.done}/${o.steps.length}`, `${o.late.length ? `<p class="sp-alert"><b>늦은 일 ${o.late.length}개</b> · ${o.late.map(s => esc(s.label)).join(', ')}</p>` : ''}
           ${o.steps.map(s => `<label class="sp-chk ${s.state}"><input type="checkbox" data-pk="op" data-id="${esc(c.id)}" data-i="${s.i}" ${s.date ? 'checked' : ''}><span>${esc(s.label)} <small>${s.date ? md(s.date) + ' 끝' : md(s.due) + '까지' + (s.state === 'late' ? ' · 늦음' : s.state === 'soon' ? ' · 곧' : '')}</small></span></label>`).join('')}`));
       }
+      // 오픈하는 날이 없으면 여기서 바로 넣기 (2027-01-01 점검: 다른 업종에서 켜면 칸이 아예 안 보였음)
+      if (on('opencheck') && !F(c).openAt && st >= Math.max(0, wi - 1)) out.push(sec('오픈 준비', '', `<p class="sp-muted small">오픈하는 날을 넣으면 두 달 전부터 할 일을 거꾸로 잡아 드려요</p>${btn('op-set', c.id, '오픈하는 날 넣기', 'sp-dark')}`));
       if (on('samples')) {
         const log = P().sampleLog(acts(), c).slice(0, 4);
         out.push(sec('샘플 전달', '', `${log.length ? log.map(a => `<div class="sp-todo"><b>${md(a.date)}</b><span>${esc(a.body.sample.item)} ${a.body.sample.qty}개${a.body.sample.to ? ' · ' + esc(a.body.sample.to) : ''}</span></div>`).join('') : '<p class="sp-muted small">어떤 샘플을 몇 개, 누구에게 줬는지 남겨요. 내 남은 샘플 수도 같이 줄어요</p>'}
@@ -401,6 +403,7 @@ const PackUI = (() => {
       case 'ps-msg': if (c) { const k = el.dataset.k, p = F(c).__presale || {}, l = (P().PRESALE.find(x => x[0] === k) || [])[1]; send([c], { [c.id]: P().presaleText(c, l, p[k], me(), td) }); } break;
       case 'ar-day': if (c) formSheet(`${esc(c.name)} · 보고일`, field('매달 며칠에 보고하나요', `<input name="d" type="number" min="1" max="28" required value="${esc(F(c).__reportDay || 1)}">`), f => { save(c, async () => setF(c, { __reportDay: Math.min(28, Math.max(1, Number(f.d.value) || 1)) })); }); break;
       case 'ar-write': if (c) adSheet(c); break;
+      case 'op-set': if (c) formSheet(`${esc(c.name)} · 오픈하는 날`, field('언제 여나요', `<input name="d" type="date" required value="${esc(F(c).openAt || U.addDays(td, 60))}">`), f => { if (!f.d.value) return '날짜를 넣어 주세요'; save(c, async () => setF(c, { openAt: f.d.value }), '할 일을 거꾸로 잡았어요'); }); break;
       case 'op': if (c) save(c, async () => { const x = Object.assign({}, F(c).__open); x[i] = el.checked ? td : null; if (!el.checked) delete x[i]; setF(c, { __open: x }); }); break;
       case 'smp-stock': formSheet('받은 샘플 넣기', field('품목', '<input name="it" maxlength="30" required placeholder="예: 소염진통 패치">') + field('개수', '<input name="q" type="number" min="1" required value="10">'), f => {
           const it = f.it.value.trim(), q = Number(f.q.value); if (!it || !(q > 0)) return '품목과 개수를 넣어 주세요';
