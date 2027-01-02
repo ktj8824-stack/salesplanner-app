@@ -1,5 +1,5 @@
 {
- "v": "5449b2fffd5ef8fd",
+ "v": "71aa310db355b543",
  "files": {
   "css/base.css": "999958a56cd090d7",
   "js/vendor/supabase.js": "253110bac1e98e8d",
@@ -18,8 +18,8 @@
   "js/shared/voice-stt.js": "82f4c7b168f2f824",
   "js/shared/templates.js": "a3b6f491f302e198",
   "js/shared/words-form.js": "ef516091f6e1cb97",
-  "js/shared/note-parse.js": "eb5e7a097b54d457",
-  "js/shared/care.js": "ad0696b29d3c958b",
+  "js/shared/note-parse.js": "d26afb34d11fad97",
+  "js/shared/care.js": "8aaad15391ed123a",
   "js/shared/sales-store.js": "5876d6c0c1871691",
   "js/shared/card-read.js": "3f99dbf12fe93f88",
   "js/shared/call-note.js": "75b3664b493ca988",

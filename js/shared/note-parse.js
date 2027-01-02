@@ -26,8 +26,10 @@
   const GONE = /(지지난|지난|저번|전)\s?주\s*[일월화수목금토]요일|(지난|저번)\s?[일월화수목금토]요일|(지지난|지난|저번)\s?달\s*(\d{1,2}\s*일|초|말|중순)?|(작년|지난해|재작년)\s*(\d{1,2}\s*월(\s*\d{1,2}\s*일)?)?/g;
   const p2 = n => String(n).padStart(2, '0');
   const lastDay = (y, mo) => new Date(Date.UTC(y, mo, 0)).getUTCDate();
-  const TAIL = '(?=\\s|까지|에|쯤|경|로|이나|,|$)';
-  const PART = new RegExp(`(?:(이번\\s*달|이달|다음\\s*달|담달)|(내년|올해)?\\s*(\\d{1,2})\\s*월)\\s*(말일|말|초순|초|중순|하순)${TAIL}`);
+  /** n달 뒤 같은 날 (없는 날이면 그 달 마지막 날: 1월 31일 + 한 달 = 2월 28일) */
+  const addMonths = (d, n) => { const k = Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1 + n, y = Math.floor(k / 12), mo = k % 12 + 1; return `${y}-${p2(mo)}-${p2(Math.min(Number(d.slice(8)), lastDay(y, mo)))}`; };
+  const TAIL = '(?=\\s|까지|에|쯤|경|로|으로|이나|,|$)';
+  const PART = new RegExp(`(?:(이번\\s*달|이달|다음\\s*달|담달)|(내년|올해)?\\s*(\\d{1,2})\\s*월)\\s*(말일|말|초순|초|중순|하순|안|중(?!에?\\s[^.!?\\n]{0,14}[았었했봤났]))${TAIL}`);   // '이번 달 안에 · 1월 중으로' → 그 달 마지막 날
   const WHEN = { 초: 5, 초순: 5, 중순: 15, 하순: 25 };
   const NEXT = /다시|연락|전화|보자|보재|보기로|만나|뵙|하재|하자|시작|진행|검토|결정|까지/;
   /** 달의 어느 때 → 날짜. 지났으면 null */
@@ -81,23 +83,23 @@
       if (d < today) d = `${y + 1}-${mm}-${dd}`;
       return { date: d, text: m[0].trim() };
     }
-    if ((m = t.match(/(다음\s*주|담주|다음주|이번\s*주|이번주)\s*([일월화수목금토])요일?/))) {
-      const next = /다음|담주/.test(m[1]);
+    if ((m = t.match(/(다다음\s*주|다음\s*주|담주|이번\s*주)\s*([일월화수목금토])요일?/))) {
+      const next = /다다음/.test(m[1]) ? 2 : /다음|담주/.test(m[1]) ? 1 : 0;
       const monday = add(today, -((dow(today) + 6) % 7));          // 이번 주 월요일
-      const d = add(monday, (next ? 7 : 0) + ((WD[m[2]] + 6) % 7));
+      const d = add(monday, next * 7 + ((WD[m[2]] + 6) % 7));
       return { date: d < today ? add(d, 7) : d, text: m[0] };
     }
     if ((m = t.match(/([일월화수목금토])요일/))) {
       let n = (WD[m[1]] - dow(today) + 7) % 7; if (n === 0) n = 7;  // 오늘과 같은 요일이면 다음 주
       return { date: add(today, n), text: m[0] };
     }
-    if ((m = t.match(/(\d+|한|두|세|네|다섯|여섯|일곱|열)\s*(일|주|달|개월)\s*(뒤|후|있다가)/))) {
+    if ((m = t.match(/(\d+|한|두|세|네|다섯|여섯|일곱|열)\s*(일|주|달|개월|년)\s*(뒤|후|있다가|안에|안으로|이내)/))) {
       const n = num(m[1]); if (!n) return null;
-      const days = m[2] === '일' ? n : m[2] === '주' ? n * 7 : n * 30;
-      return { date: add(today, days), text: m[0] };
+      return { date: m[2] === '일' ? add(today, n) : m[2] === '주' ? add(today, n * 7) : addMonths(today, m[2] === '년' ? n * 12 : n), text: m[0] };
     }
-    if ((m = t.match(/(하루|이틀|사흘|나흘)\s*(뒤|후)/))) return { date: add(today, NUM[m[1]]), text: m[0] };
-    if ((m = t.match(/(일주일|열흘|보름)\s*(뒤|후|있다가|쯤)/))) return { date: add(today, { 일주일: 7, 열흘: 10, 보름: 15 }[m[1]]), text: m[0] };
+    if ((m = t.match(/(하루|이틀|사흘|나흘)\s*(뒤|후|안에|안으로|이내)/))) return { date: add(today, NUM[m[1]]), text: m[0] };
+    if ((m = t.match(/반년\s*(뒤|후|쯤|있다가)/))) return { date: addMonths(today, 6), text: m[0] };
+    if ((m = t.match(/(일주일|열흘|보름)\s*(뒤|후|있다가|쯤|안에|안으로|이내)/))) return { date: add(today, { 일주일: 7, 열흘: 10, 보름: 15 }[m[1]]), text: m[0] };
     // 날짜만 말한 '15일에' → 이번 달 15일 (지났으면 다음 달)
     if ((m = t.match(/(?:^|[^\d월])(\d{1,2})\s*일\s*(에|까지|날|쯤)/))) {
       const y = Number(today.slice(0, 4)), mo = Number(today.slice(5, 7)), dd = String(m[1]).padStart(2, '0');
@@ -120,11 +122,13 @@
     }
     // '이번 주말' → 토요일 · '이번 주 안에 / 이번 주까지' → 금요일 · '다음 주 초' → 월요일
     const mon = add(today, -((dow(today) + 6) % 7)), late = d => (d < today ? today : d);
+    if ((m = t.match(/(다음\s*|이번\s*)?주말\s*(지나|끝나|보내고|이후|뒤)[고면서]*/))) return { date: add(mon, /다음/.test(m[1] || '') ? 14 : 7), text: m[0].trim() };   // '주말 지나고' → 월요일
     if ((m = t.match(/(다음\s*|담\s?|이번\s*)?주말/))) return { date: /다음|담/.test(m[1] || '') ? add(mon, 12) : late(add(mon, 5)), text: m[0].trim() };
     if ((m = t.match(/이번\s*주\s*(안|내|중|까지)/))) return { date: late(add(mon, 4)), text: m[0] };
     if ((m = t.match(new RegExp(`(다음\\s*주|담주)\\s*(초)${TAIL}`)))) return { date: add(mon, 7), text: m[0] };
-    if ((m = t.match(/다음\s*달|담달|다음달/))) return { date: add(today, 30), text: m[0] };
-    if ((m = t.match(/다음\s*주|담주|다음주/))) return { date: add(today, 7), text: m[0] };
+    if ((m = t.match(/다음\s*달|담달/))) return { date: addMonths(today, 1), text: m[0] };   // 1월 1일의 '다음 달'이 1월 31일이 되지 않게 (2027-01-02 점검)
+    // '다음 주에' → 일주일 뒤. 주말에 말하면 다음 주말이 되므로 월요일로
+    if ((m = t.match(/(다다음|다음)\s*주|담주/))) { const w = m[1] === '다다음' ? 2 : 1; return { date: [0, 6].includes(dow(today)) ? add(mon, w * 7) : add(today, w * 7), text: m[0] }; }
     if ((m = t.match(/글피/))) return { date: add(today, 3), text: m[0] };
     if ((m = t.match(/모레/))) return { date: add(today, 2), text: m[0] };
     if ((m = t.match(/내일/))) return { date: add(today, 1), text: m[0] };
