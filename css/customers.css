@@ -474,3 +474,9 @@ html:has(.sp-mback), body:has(.sp-mback) { overflow: hidden; overscroll-behavior
 .lo-link { margin: 4px 0; } .lo-why { margin-bottom: 8px; } .lo-plan { padding: 4px 0 2px; }
 .lo-item { padding: 11px 0; border-top: 1px solid var(--line-2); } .lo-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .lo-act .sp-btn { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .lo-bars { display: grid; gap: 6px; } .lo-bars div { display: flex; gap: 8px; align-items: center; font-size: 13.5px; } .lo-bars span { width: 72px; } .lo-bars i { flex: 1; height: 10px; border-radius: 5px; background: var(--line-2); overflow: hidden; } .lo-bars u { display: block; height: 100%; background: var(--brass); }
+
+/* 쉬는 날 · 주문서 단위 · 단가 바로 넣기 · 통화 시각 접기 (2027-01-02) */
+.cu-dt[hidden] { display: none; } .cu-now { border-style: dashed; }
+.sp-rest { border-top: 1px solid var(--line-2); margin-top: 8px; padding-top: 8px; } .sp-rest p { margin: 4px 0; }
+.sp-unit { margin-left: 4px; min-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 14px; padding: 0 4px; } .sp-unit.ask { border-color: #b8860b; background: #fff6e6; font-weight: 700; }
+.sp-pricein { display: inline-flex; gap: 6px; } .sp-pricein input { width: 92px; min-height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; font-size: 14px; text-align: right; } .sp-pricein .sp-btn { min-height: 38px; padding: 0 10px; font-size: 13px; }

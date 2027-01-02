@@ -33,8 +33,18 @@ const CareUI = (() => {
     const route = T.type(t).id === 'route';   // 순회형은 방문 주기를 '오늘 들를 곳'에서 따로 챙김
     // 2026-12-05 실사용 점검: 오늘 만날 고객(아직 안 끝난 약속)이 '상담 날짜 잡기'로 또 연락 목록에 나왔어요 → 만나서 이야기하면 되니 빼요
     const meet = new Set(typeof Store !== 'undefined' && Store.byDate ? Store.byDate(td).filter(s => s.status !== 'cancelled' && s.briefing && s.briefing.customerId && U.at(s.date, s.end || s.start) > new Date()).map(s => s.briefing.customerId) : []);
-    return Care.picks(t, list().filter(c => !meet.has(c.id) && !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => f.ruleId !== 'vow' && !(route && f.ruleId === 'cycle')), window.PackUI && PackUI.pickReason ? PackUI.pickReason() : null);
+    return Care.picks(t, list().filter(c => !meet.has(c.id) && !(F(c).__snooze && F(c).__snooze > td)), acts(), td, c => T.followups(t, c, td).filter(f => f.ruleId !== 'vow' && !(route && f.ruleId === 'cycle')), window.PackUI && PackUI.pickReason ? PackUI.pickReason() : null, f => OffDays.urgent(f, t, td));
   }
+  // ───────── 쉬는 날 (2027-01-02) — 급한 연락만 · 나머지는 다음 일하는 날 (계산은 js/shared/off-days.js) ─────────
+  const OFF_KEY = 'sp_off_days_v1', WORK_KEY = 'sp_work_today';
+  /** 내 쉬는 날 { sat, sun, hol } — 고른 적 없으면 업종에 맞춰 */
+  function offSet() { let x = null; try { x = JSON.parse(localStorage.getItem(OFF_KEY) || 'null'); } catch { /* */ } return x && typeof x === 'object' ? { sat: !!x.sat, sun: !!x.sun, hol: !!x.hol } : OffDays.preset(tpl()); }
+  function setOff(k, on) { const x = offSet(); x[k] = on; try { localStorage.setItem(OFF_KEY, JSON.stringify(x)); } catch { /* */ } }
+  /** 오늘이 쉬는 날이고 '오늘은 일해요'를 누르지 않았으면 그 이름 */
+  function resting() { let w = null; try { w = localStorage.getItem(WORK_KEY); } catch { /* */ } return w === today() ? null : OffDays.off(today(), offSet()); }
+  /** 알림 날짜: 쉬는 날에 급하지 않은 일은 다음 일하는 날 아침으로 */
+  const alertDay = f => (OffDays.off(f.date, offSet()) && !OffDays.urgent(f, tpl(), f.date) ? OffDays.nextWork(f.date, offSet()) : f.date);
+
   /** 미루기 (2026-12-24: 내일만 되던 것 → 3일 뒤 · 다음 주도). 그 사이에 약속 · 챙길 날이 있으면 그날 다시 보여 줌 */
   function laterSheet(c) {
     const td = today(), dow = new Date(td + 'T00:00:00Z').getUTCDay(), mon = U.addDays(td, ((8 - dow) % 7) || 7);
@@ -379,12 +389,13 @@ const CareUI = (() => {
   function home() {
     if (typeof Sales === 'undefined' || !SalesStore.loaded || !S().templateId) return '';
     const t = tpl(), td = today(), ty = type(), noun = T.type(t).noun;
-    const pk = picks(), visits = Store.byDate(td).filter(s => s.status !== 'cancelled' && s.category === 'external').length;
+    const all = picks(), rest = resting(), pk = rest ? all.filter(p => p.must) : all, hid = all.length - pk.length, visits = Store.byDate(td).filter(s => s.status !== 'cancelled' && s.category === 'external').length;
     const cool = list().filter(c => Care.temp(t, c, acts(), td).cooling).length;
     const me = ((Store.profile() || {}).name || '').replace(/\s/g, '');
     const first = me ? me.slice(-2) : '';
     const wk = Care.week(t, list(), acts(), td);
     const rows = pk.slice(0, 5).map(p => {
+      if (rest) p.why = p.must;
       const c = p.c, mem = Care.memos(c, acts(), 2);
       return `<div class="sp-pk"><button class="sp-pkhead" data-opencust="${esc(c.id)}">${av(c)}<span class="sp-rt"><b>${esc(c.name)} ${tempChip(p.temp)}</b><small>${esc(p.why)}</small></span></button>
         ${mem.length ? `<p class="sp-memline"><b>기억할 것</b> ${mem.map(m => esc(m.text)).join(' · ')}</p>` : ''}
@@ -394,13 +405,14 @@ const CareUI = (() => {
     let teamNote = false; try { teamNote = !!K().teamId() && localStorage.getItem('sp_team_note_v1') !== '1'; } catch { /* */ }
     return `${teamNote ? `<section class="sp-card sp-sample"><b>팀 안내</b><p class="sp-muted">내가 등록한 ${esc(U.jo(noun, '은', '는'))} 기본으로 <b>팀장도 함께 봐요</b>. 가족 · 지인처럼 나만 볼 분은 등록할 때 '개인 고객'에 체크해 주세요. 회사를 그만두면 회사 고객은 팀장에게 넘어가요.</p><button class="sp-btn sp-wide" data-care="teamok">알겠어요</button></section>` : ''}
       <section class="sp-card sp-today"><h2>오늘 — 연락할 사람</h2>
-        <p class="sp-hi">${first ? esc(first) + '님, ' : ''}오늘은 <b>${pk.length}${unit()}</b>${pk.length ? (unit() === '명' ? '에게' : '에') + ' 연락하면 돼요' : ' — 급한 연락은 없어요'}</p>
+        ${rest ? `<p class="sp-hi">오늘은 쉬는 날이에요 (${esc(rest)})${pk.length ? `<br>급한 <b>${pk.length}${unit()}</b>만 챙기면 돼요` : '<br>급한 연락은 없어요. 푹 쉬세요'}</p>` : `<p class="sp-hi">${first ? esc(first) + '님, ' : ''}오늘은 <b>${pk.length}${unit()}</b>${pk.length ? (unit() === '명' ? '에게' : '에') + ' 연락하면 돼요' : ' — 급한 연락은 없어요'}</p>`}
         <div class="sp-tri"><div><b>${pk.length}</b><small>연락</small></div><div><b>${visits}</b><small>${esc(T.word(t, 'visit'))}</small></div><div class="${cool ? 'late' : ''}"><b>${cool}</b><small>식는 중</small></div></div>
-        ${pk.length ? `<p class="sp-muted small">급한 순서대로 골랐어요</p>${rows}` : `<p class="sp-muted small">지난 약속 · 오늘 약속 · 식는 ${esc(noun)} · 관리 일정이 생기면 여기에 모여요</p>`}
+        ${rest && !pk.length ? '' : pk.length ? `<p class="sp-muted small">${rest ? '오늘 하기로 한 연락 · 생일처럼 미루면 안 되는 것만 골랐어요' : '급한 순서대로 골랐어요'}</p>${rows}` : `<p class="sp-muted small">지난 약속 · 오늘 약속 · 식는 ${esc(noun)} · 관리 일정이 생기면 여기에 모여요</p>`}
         ${!list().length ? `<button class="sp-btn sp-gold sp-wide" data-care="sample">예시 ${esc(noun)} 넣고 모든 기능 둘러보기</button><p class="sp-muted small">가상 ${esc(noun)} · 기록 · 오늘 일정이 들어가요. 고객 탭에서 한 번에 지울 수 있어요.</p>` : ''}
         ${pk.length > 5 ? `<button class="sp-btn sp-wide" data-care="view" data-v="temp">${pk.length - 5}${unit()} 더 보기 · ${esc(pk.slice(5, 7).map(p => p.c.name).join(', '))}</button>` : ''}
         ${pk.filter(p => p.c.phone).length > 1 ? `<button class="sp-btn sp-gold sp-wide" data-care="sendall">${pk.filter(p => p.c.phone).length}${toWhom()} 메시지 한 번에</button>` : ''}
-        ${window.CallUI ? CallUI.homeLine() : ''}
+        ${rest ? `<div class="sp-rest">${hid ? `<p class="sp-muted small">나머지 ${hid}${unit()}은 ${esc(Care.dayLabel(OffDays.nextWork(td, offSet())))}에 다시 보여 드려요</p>` : ''}<button class="sp-btn sp-wide" data-care="workday">오늘은 일해요${hid ? ' · 모두 보기' : ''}</button><p class="sp-muted small">쉬는 날은 '내 정보'에서 바꿀 수 있어요</p></div>` : ''}
+        ${window.CallUI && !rest ? CallUI.homeLine() : ''}
       </section>
       ${window.VowUI ? VowUI.home() : ''}
       ${typeCard}
@@ -445,7 +457,8 @@ const CareUI = (() => {
       else if (k === 'sample') K().act(async () => { const n = await K().insertSamples(K().S().templateId); K().toast(`예시 ${n}${unit()}을 넣었어요`); App.render(); });
       else if (k === 'teamok') { try { localStorage.setItem('sp_team_note_v1', '1'); } catch { /* */ } App.render(); }
       else if (k === 'week') weekSheet();
-      else if (k === 'sendall') { const it = picks().filter(p => p.c.phone).slice(0, 50).map(p => ({ c: p.c, reason: K().reasonOf(p.c) })); K().reviewSend(it, 'care', ''); }
+      else if (k === 'workday') { try { localStorage.setItem(WORK_KEY, today()); } catch { /* */ } K().rerender(); }
+      else if (k === 'sendall') { const it = picks().filter(p => p.c.phone && (!resting() || p.must)).slice(0, 50).map(p => ({ c: p.c, reason: K().reasonOf(p.c) })); K().reviewSend(it, 'care', ''); }
     });
   }
 
@@ -543,6 +556,7 @@ const CareUI = (() => {
   }
 
   // 카톡 주문 붙여넣기 (순회형)
+  const ORDER_UNITS = ['박스', '개', 'kg', '단', '봉', '병', '캔', '포', '포대', '판', '통', '팩', '망', '묶음'];
   function orderSheet(id) {
     const c = byId(id); if (!c) return;
     const hist = acts().filter(a => a.customerId === c.id && a.kind === 'visit' && a.body && a.body.order && a.body.order.list).map(a => ({ items: a.body.order.list }));
@@ -554,27 +568,45 @@ const CareUI = (() => {
       <div class="sp-actions"><button type="button" class="sp-btn sp-dark" data-parse>주문서 만들기</button></div>
       <div data-out></div>`);
     const ta = m.querySelector('textarea'), out = m.querySelector('[data-out]');
-    let cur = null;
-    const draw = () => {
-      const o = Care.parseOrder(ta.value, today());
+    let cur = null, units = {};
+    const nm = x => String(x || '').replace(/\s+/g, '').replace(/\(.*\)/, '');
+    const unitOf = n => { const x = hist.flatMap(h => h.items || []).find(i => nm(i.name) === nm(n) && i.unit); return x ? x.unit : null; };   // 이 거래처가 늘 시키던 단위
+    /** keep: 단위 · 단가를 고쳐 다시 그릴 때 이미 고른 배송일 · 외상 · 고친 문자는 그대로 */
+    const draw = keep => {
+      const o = Care.parseOrder(ta.value, today(), unitOf);
+      o.items.forEach(x => { if (x.guess && units[x.name]) { x.unit = units[x.name]; x.guess = 'pick'; } });
       if (!o.items.length) { out.innerHTML = '<p class="sp-err">품목과 수량을 찾지 못했어요. "양파 2박스"처럼 품목 뒤에 수량을 적어 주세요.</p>'; cur = null; return; }
-      const noDay = !o.date; if (noDay) o.date = U.addDays(today(), 1);   // 날짜가 안 적혔으면 내일로 (배송일 칸 · 문자와 같게)
+      const noDay = !o.date && !(keep && keep.d); if (keep && D.isYmd(keep.d) && keep.d !== o.date) { o.date = keep.d; o.dateText = ''; } if (noDay) o.date = U.addDays(today(), 1);   // 날짜가 안 적혔으면 내일로 (배송일 칸 · 문자와 같게)
       const pr = Care.priceOrder(o.items, F(c).__prices, hist);
       cur = { o, pr };
       out.innerHTML = `<h3>주문서 <span class="sp-muted">${pr.missing ? `단가 없는 품목 ${pr.missing}개` : '이 거래처 단가표'}</span></h3>
-        <table class="sp-order"><tbody>${pr.rows.map(r => `<tr class="${r.odd ? 'odd' : ''}"><td>${esc(r.label)}</td><td>${r.qty}${esc(r.unit)}</td><td>${r.total != null ? won(r.total) : '—'}</td></tr>`).join('')}
+        <table class="sp-order"><tbody>${pr.rows.map((r, i) => `<tr class="${r.odd ? 'odd' : ''}"><td>${esc(r.label)}</td><td>${r.guess ? `${r.qty}<select class="sp-unit ${r.guess === 'ask' ? 'ask' : ''}" data-unit="${i}" aria-label="${esc(r.label)} 단위">${ORDER_UNITS.concat(ORDER_UNITS.includes(r.unit) ? [] : [r.unit]).map(u => `<option ${u === r.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>` : r.qty + esc(r.unit)}</td><td>${r.total != null ? won(r.total) : r.noPrice ? `<button type="button" class="sp-link" data-price="${i}">단가 넣기</button>` : '—'}</td></tr>`).join('')}
           ${pr.total ? `<tr class="sum"><td>합계</td><td></td><td>${won(pr.total)}원</td></tr>` : ''}</tbody></table>
+        ${pr.rows.some(r => r.guess === 'ask') ? '<p class="sp-alert">단위가 안 적힌 품목이 있어요. 맞는 <b>단위</b>를 골라 주세요. 저장하면 다음부터 기억해요.</p>' : pr.rows.some(r => r.guess === 'past') ? '<p class="sp-muted small">단위가 안 적힌 품목은 지난번 주문한 단위로 넣었어요</p>' : ''}
         <p class="sp-muted small">배송 <b data-when>${o.date ? `${Care.dayLabel(o.date)}${o.time ? ' ' + o.time : ''}` : '날짜 못 찾음'}</b><span data-from>${noDay ? ' · 날짜가 없어서 내일로' : o.dateText ? ` · "${esc(o.dateText)}"에서 읽음` : ''}</span></p>
         ${pr.rows.filter(r => r.many).map(r => `<p class="sp-alert"><b>${esc(r.label)}</b> 단가가 여러 개예요 (${esc(r.many.join(', '))}). 주문 글에 크기를 적고 다시 눌러 주세요.</p>`).join('')}
         ${pr.rows.filter(r => r.odd).map(r => `<p class="sp-alert">확인해 주세요 · 지난 ${r.odd.n}번은 ${esc(r.label)} <b>${r.odd.avg}${esc(r.unit)}</b>이었어요. 확인 문자에 함께 물어볼게요.</p>`).join('')}
         <label class="sp-field"><span>배송일</span><input type="date" name="d" value="${esc(o.date || U.addDays(today(), 1))}"></label>
-        <label class="sp-chk"><input type="checkbox" name="credit" ${F(c).__creditStop ? 'disabled' : ''}> <span>외상 (받을 돈에 더하기)</span></label>
+        <label class="sp-chk"><input type="checkbox" name="credit" ${F(c).__creditStop ? 'disabled' : keep && keep.credit ? 'checked' : ''}> <span>외상 (받을 돈에 더하기)</span></label>
         <label class="sp-field"><span>사장님께 보낼 확인 문자</span><textarea class="sp-msgbox" rows="4" name="msg">${esc(Care.orderConfirm(c.name, o, pr))}</textarea></label>
         <div class="sp-actions"><button type="button" class="sp-btn" data-sp="close">닫기</button><a class="sp-btn sp-dark" href="#" data-save>${c.phone ? '주문 저장 + 문자' : '주문 저장'}</a></div>`;
       const a = out.querySelector('[data-save]'), msg = out.querySelector('[name=msg]');
       const sync = () => { a.href = c.phone ? MsgDraft.smsHref(c.phone, msg.value, /iPhone|iPad|iPod/.test(navigator.userAgent)) : '#'; };
-      let edited = false;
+      let edited = !!(keep && keep.msg);
+      if (edited) msg.value = keep.msg;
       msg.addEventListener('input', () => { edited = true; sync(); }); sync();
+      const again = () => draw({ d: out.querySelector('[name=d]').value, credit: out.querySelector('[name=credit]').checked, msg: edited ? msg.value : '' });
+      out.querySelectorAll('[data-unit]').forEach(x => { x.onchange = () => { units[pr.rows[Number(x.dataset.unit)].name] = x.value; again(); }; });
+      out.querySelectorAll('[data-price]').forEach(b => { b.onclick = () => {
+        const r = pr.rows[Number(b.dataset.price)], cell = b.parentElement;
+        cell.innerHTML = `<span class="sp-pricein"><input type="number" inputmode="numeric" min="0" aria-label="${esc(r.label)} 단가 (원)" placeholder="1${esc(r.unit)} 값"><button type="button" class="sp-btn sp-dark">넣기</button></span>`;
+        const inp = cell.querySelector('input'), put = () => {
+          const v = Number(inp.value); if (!(v > 0)) { K().toast(`${r.label} 1${r.unit} 값을 원으로 적어 주세요`); inp.focus(); return; }
+          if (Object.keys(F(c).__prices || {}).length >= 40) { K().toast('단가는 40개까지 넣을 수 있어요'); return; }
+          K().act(async () => { setF(c, { __prices: Object.assign({}, F(c).__prices, { [r.name]: v }) }); await SalesStore.updateCustomer(c); if (out.isConnected) again(); K().toast(`${r.label} 단가를 넣었어요 · 다음 주문부터 저절로 계산해요`); });
+        };
+        cell.querySelector('button').onclick = put; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); put(); } }; inp.focus();
+      }; });
       // 배송일을 바꾸면 위 안내와 확인 문자의 날짜도 같이 (문자를 직접 고쳤으면 그대로 둠)
       out.querySelector('[name=d]').addEventListener('change', e => {
         const d = e.target.value; if (!D.isYmd(d)) return;
@@ -599,7 +631,7 @@ const CareUI = (() => {
         });
       });
     };
-    m.querySelector('[data-parse]').onclick = draw;
+    m.querySelector('[data-parse]').onclick = () => { units = {}; draw(); };
     const ro = m.querySelector('[data-reorder]');   // 지난 주문 그대로 (업종 서랍)
     if (ro) ro.onclick = () => { ta.value = ro.dataset.reorder; draw(); };
     ta.focus();
@@ -717,5 +749,5 @@ const CareUI = (() => {
     }
   }
 
-  return { views, view, click, cardBody, refBadge, home, bindHome, weekSheet, orderSheet, meetSheet, visitSheet, picks, b2bReport };
+  return { offSet, setOff, resting, alertDay, views, view, click, cardBody, refBadge, home, bindHome, weekSheet, orderSheet, meetSheet, visitSheet, picks, b2bReport };
 })();
