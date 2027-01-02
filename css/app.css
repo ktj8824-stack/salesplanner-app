@@ -783,3 +783,6 @@ body.net-on #root { --sat: 0px; }
 .net-list li { padding: 10px 0; border-top: 1px solid var(--line); }
 .net-list span { display: block; color: var(--slate); font-size: 13px; }
 .boot-wait { text-align: center; color: var(--slate); font-size: 15px; padding: 38vh 20px 0; }
+
+/* 쉬는 날 고르기 — 켜진 것이 잘 보이게 (2027-01-02) */
+.off-row .seg-mini { flex-shrink: 0; } .off-row .seg-mini button { white-space: nowrap; font-size: 14px; } .off-row .seg-mini [aria-pressed="true"] { background: var(--navy); color: #fff; }

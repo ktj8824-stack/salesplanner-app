@@ -558,10 +558,10 @@ const Sales = (() => {
     const m = modal(`
       <h2>${visit ? `${esc(c.name)}님 ${esc(word)} 어땠어요?` : callMin || called ? `${esc(c.name)}님과 통화했어요` : `${esc(c.name)} · 말로 남기기`}</h2>
       ${opts && opts.callNote ? callBox(opts.callNote) : ''}
-      <p class="sp-muted">${opts && opts.callNote ? '정리된 내용을 확인하고 틀린 곳은 고쳐서 저장하세요. 녹음 파일은 이미 버렸어요' : opts && opts.car ? '잊기 전에 한 번만 누르거나 한마디만 남겨요. 끝나면 바로 길안내로 넘어가요' : visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : called ? (redo ? `${CallUI.day(redo.date)} ${CallUI.time(redo.body.at)}에 건 전화예요` : '언제 통화했는지 확인하고 저장하세요') : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
+      <p class="sp-muted">${opts && opts.callNote ? '정리된 내용을 확인하고 틀린 곳은 고쳐서 저장하세요. 녹음 파일은 이미 버렸어요' : opts && opts.car ? '잊기 전에 한 번만 누르거나 한마디만 남겨요. 끝나면 바로 길안내로 넘어가요' : visit ? '한 번만 누르거나 한마디만 남기면 끝나요. 다음 연락까지 정리해 드려요' : callMin ? `약 ${callMin}분 · 한 번만 누르거나 한마디만 남기면 끝나요` : called ? (redo ? `${CallUI.day(redo.date)} ${CallUI.time(redo.body.at)}에 건 전화예요` : '한 번만 누르거나 한마디만 남기면 끝나요. 아까 한 통화면 시각을 고쳐 주세요') : '말하거나 적으면 기록 · 단계 · 다음 연락을 알아서 정리해요'}</p>
       ${callMin || visit || called ? `<div class="sp-moods" role="radiogroup" aria-label="${visit ? '만난 결과' : '통화 결과'}">${moods.map(([k, l]) => `<button type="button" role="radio" aria-checked="false" class="sp-mood" data-mood="${k}">${l}</button>`).join('')}</div>` : ''}
-      ${byHand ? `<div class="cu-when"><div class="sp-chips" role="radiogroup" aria-label="누가 걸었나"><button type="button" role="radio" class="sp-chip on" aria-checked="true" data-dir="out">내가 걸었어요</button><button type="button" role="radio" class="sp-chip" aria-checked="false" data-dir="in">걸려 왔어요</button></div>
-        <div class="cu-dt"><input type="date" data-cd aria-label="통화한 날" max="${today()}" value="${today()}"><input type="time" data-ct aria-label="통화한 시각" value="${CallUI.hm(Date.now())}"></div></div>` : ''}
+      ${byHand ? `<div class="cu-when"><div class="sp-chips" role="radiogroup" aria-label="누가 걸었나"><button type="button" role="radio" class="sp-chip on" aria-checked="true" data-dir="out">내가 걸었어요</button><button type="button" role="radio" class="sp-chip" aria-checked="false" data-dir="in">걸려 왔어요</button><button type="button" class="sp-chip cu-now" data-when aria-expanded="false">방금 통화 ▾</button></div>
+        <div class="cu-dt" hidden><input type="date" data-cd aria-label="통화한 날" max="${today()}" value="${today()}"><input type="time" data-ct aria-label="통화한 시각" value="${CallUI.hm(Date.now())}"></div></div>` : ''}
       <label class="sp-field"><span>한마디 (선택)</span><textarea name="note" rows="3" placeholder="예: 샘플 반응 좋대. 다음 주 화요일에 다시 보재. 자료 메일로 보내 달래"></textarea></label>
       <div class="sp-actions">${SR ? '<button type="button" class="sp-btn" data-mic>말하기</button>' : ''}<button type="button" class="sp-btn" data-parse>정리하기</button></div>
       <div class="sp-plan" aria-live="polite"></div>
@@ -575,6 +575,12 @@ const Sales = (() => {
       m.querySelector('[data-nocall]').onclick = () => { settled = true; CallUI.done(pend.key); closeModal(); };
     }
     m.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => { dir = b.dataset.dir; m.querySelectorAll('[data-dir]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); });
+    // 날짜 · 시각은 접어 두고 '방금 통화'를 누를 때만 (2027-01-02)
+    const wb = m.querySelector('[data-when]'), whenSay = () => {
+      const d = m.querySelector('[data-cd]').value, h = m.querySelector('[data-ct]').value, mins = x => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5));
+      return d === today() && h && Math.abs(mins(h) - mins(CallUI.hm(Date.now()))) <= 5 ? '방금 통화 ▾' : `${!d || d === today() ? '오늘' : md(d)} ${h} ▾`;
+    };
+    if (wb) wb.onclick = () => { const dt = m.querySelector('.cu-dt'); dt.hidden = !dt.hidden; wb.setAttribute('aria-expanded', String(!dt.hidden)); wb.textContent = dt.hidden ? whenSay() : '시각 접기 ▴'; };
     const ta = m.querySelector('textarea'), box2 = m.querySelector('.sp-plan');
     /** 손으로 고친 날짜 · 고른 이유 · 해제한 체크를 다시 얹기 */
     const keepHand = () => plan.items.forEach(x => {

@@ -237,31 +237,46 @@
   // 포장 크기 — '양파 20kg 2박스' · '식용유 (18L) 2통' · '계란 30구 5판'의 20kg · 18L · 30구는 수량이 아니라 품목 이름의 일부 (2027-01-01 점검)
   const QTY = `(?:\\d+(?:\\.\\d+)?|${Object.keys(KNUM).join('|')})`;
   const SIZE = '(\\d+(?:\\.\\d+)?)\\s*(kg|키로그램|키로|킬로|g|그램|ml|미리|l|리터|구|입|개입|매|호|인치|cm)';
-  const SIZE_RE = new RegExp(`\\(\\s*${SIZE}\\s*\\)|${SIZE}(?:\\s*(?:짜리|들이))?(?=\\s*(?:으로|로)?\\s*${QTY}\\s*(?:${UNIT_RE})(?![a-z]))`, 'gi');
+  const SIZE_RE = new RegExp(`\\(\\s*${SIZE}\\s*\\)|${SIZE}(?:\\s*(?:짜리|들이))?(?=\\s*(?:으로|로)?\\s*(?:${QTY}\\s*(?:${UNIT_RE})(?![a-z])|\\d{1,3}(?:\\s|,|$)))`, 'gi');
   const sizeOf = (n, u) => n + ({ 키로그램: 'kg', 키로: 'kg', 킬로: 'kg', 그램: 'g', 미리: 'ml', 리터: 'L', l: 'L' }[u.toLowerCase()] || u.toLowerCase());
   const ITEM_RE = new RegExp(`([가-힣A-Za-z][가-힣A-Za-z()·\\s\uE000-\uE0FF]{0,16}?)\\s*(\\d+(?:\\.\\d+)?|${Object.keys(KNUM).join('|')})\\s*(${UNIT_RE})(?=$|[^가-힣]|랑|이랑|하고|와|과|요|에|씩|만|이요|주|정도|그리고)`, 'gi');
-  const STOP = /^(그리고|하고|이랑|랑|또|와|과|내일|모레|오늘|저번처럼|지난번처럼|주세요|주세여|보내|좀|요|추가|추가로|사장님|안녕하세요|네|넵)(?=\s|$)\s*/;   // 뒤를 띄운 말만 — '과자 · 요구르트 · 와인'의 첫 글자를 자르지 않게
+  const STOP = /^(그리고|하고|이랑|랑|또|와|과|내일|모레|오늘|저번처럼|지난번처럼|주세요|주세여|보내|좀|요|추가|추가로|빼고|말고|사장님|안녕하세요|네|넵)(?=\s|$)\s*/;   // 뒤를 띄운 말만 — '과자 · 요구르트 · 와인'의 첫 글자를 자르지 않게
   /** 배송 날짜 · 시각 말 — 품목 이름에 붙지 않게 미리 뺌 ('월요일에 양파' · '아침에 삼겹살' · '5일까지 쌀') (2027-01-02 점검) */
   const WHEN_TAIL = '(?:까지|에는|에|날|쯤|중에|일찍)?(?=[\\s,.]|$)';
   const WHEN_RE = new RegExp(`(?:(?:다다음|다음|이번|담)\\s*주\\s*)?[일월화수목금토]요일${WHEN_TAIL}|(?:다다음|다음|이번|담)\\s*주${WHEN_TAIL}|(?:(?:\\d{1,2}\\s*월|다음\\s*달|이번\\s*달)\\s*)?\\d{1,2}\\s*일${WHEN_TAIL}|\\d{1,2}\\s*\\/\\s*\\d{1,2}${WHEN_TAIL}|(?:오늘|내일모레|내일|모레|글피)${WHEN_TAIL}|(?:오전|오후|아침|점심|저녁|새벽)${WHEN_TAIL}|\\d{1,2}\\s*시(?:\\s*반|\\s*\\d{1,2}\\s*분)?${WHEN_TAIL}`, 'g');
+  const MINUS = /^\s*(?:은|는)?\s*(?:빼|취소|말고|제외|안\s?주|필요\s?없)[^\s,]*/;
+  const BARE_RE = /([가-힣A-Za-z][가-힣A-Za-z()·\s\uE000-\uE0FF]{0,16}?)\s*(\d{1,3}|하나|둘|셋|넷)(?=\s*(?:이요|요|주세요|씩|랑|하고)?(?:\s|$|[.!~]|,(?!\d)))/g;
+  const NOT_ITEM = /(합계|총|번호|전화|현관|비번|비밀번호|동|호|층|번|금액|외상|계좌|페이지)$/;
   /** "내일 양파 2박스랑 대파 한단 삼겹 10키로 주세여 저번처럼 오전에요" → { items, date, time } */
-  function parseOrder(text, today) {
+  function parseOrder(text, today, unitOf) {
     const sizes = [];
     const src = String(text || '').replace(/\r/g, ' ').slice(0, 500).replace(SIZE_RE, (_, a, b, c, d) => { if (sizes.length > 200) return ' '; sizes.push(sizeOf(a || c, b || d)); return String.fromCharCode(0xE000 + sizes.length - 1) + ' '; }).replace(/\s+(?=[\uE000-\uE0FF])/g, '');
     const full = s => s.replace(/[\uE000-\uE0FF]/g, ch => ` (${sizes[ch.charCodeAt(0) - 0xE000]})`).trim();
-    const items = [];
-    let m; ITEM_RE.lastIndex = 0;
-    const body = src.replace(WHEN_RE, ' , ');
-    while ((m = ITEM_RE.exec(body))) {
-      const minus = body.slice(ITEM_RE.lastIndex).match(/^\s*(?:은|는)?\s*(?:빼|취소|말고|제외|안\s?주|필요\s?없)[^\s,]*/);
-      if (minus) { ITEM_RE.lastIndex += minus[0].length; continue; }   // '양파 1박스 빼고' → 주문이 아님
-      let name = m[1].replace(/(이랑|랑|하고|그리고|,|및|와|과)\s*$/, '').trim();
+    const nameOf = s => {
+      let name = s.replace(/(이랑|랑|하고|그리고|,|및|와|과)\s*$/, '').trim();
       for (let k = 0; k < 3; k++) name = name.replace(STOP, '').trim();
-      name = name.split(/\s+/).slice(-2).join(' ').replace(/(이랑|랑|하고)$/, '').replace(/([가-힣]{2})(은|는|을|를)$/, '$1').trim();
-      if (!name) continue;
+      return name.split(/\s+/).slice(-2).join(' ').replace(/(이랑|랑|하고)$/, '').replace(/([가-힣]{2})(은|는|을|를)$/, '$1').trim();
+    };
+    const items = [], spans = [];
+    let m; ITEM_RE.lastIndex = 0;
+    const body = src.replace(/\d[\d,]*\s*원(?=[\s,.]|$)/g, ' , ').replace(WHEN_RE, ' , ');
+    while ((m = ITEM_RE.exec(body))) {
+      const minus = body.slice(ITEM_RE.lastIndex).match(MINUS);
+      if (minus) ITEM_RE.lastIndex += minus[0].length;   // '양파 1박스 빼고' → 주문이 아님
+      spans.push([m.index, ITEM_RE.lastIndex]);
+      const name = nameOf(m[1]); if (minus || !name) continue;
       const q = /^\d/.test(m[2]) ? Number(m[2]) : KNUM[m[2]];
-      items.push({ name: full(name), qty: q, unit: UNITS[m[3].toLowerCase()] || m[3] });
+      items.push({ name: full(name), qty: q, unit: UNITS[m[3].toLowerCase()] || m[3], at: m.index });
     }
+    // 단위 없이 '양파2 대파 3 무 하나' (2027-01-02): 위에서 읽은 자리를 지우고 남은 글에서. 단위는 이 거래처가 늘 시키던 것으로, 모르면 화면에서 고르게
+    let rest = body; spans.forEach(([a, b]) => { rest = rest.slice(0, a) + ' , '.padEnd(b - a, ' ').slice(0, b - a) + rest.slice(b); });
+    for (const b of rest.matchAll(BARE_RE)) {
+      if (MINUS.test(rest.slice(b.index + b[0].length))) continue;
+      const name = nameOf(b[1]); if (!name || NOT_ITEM.test(name)) continue;
+      const q = /^\d/.test(b[2]) ? Number(b[2]) : KNUM[b[2]], known = unitOf ? unitOf(full(name)) : null;
+      if (q > 0) items.push({ name: full(name), qty: q, unit: known || '박스', guess: known ? 'past' : 'ask', at: b.index });
+    }
+    items.sort((a, b) => a.at - b.at); items.forEach(x => { delete x.at; });
     let date = null, dateText = '';
     if (/모레/.test(src)) { date = add(today, 2); dateText = '모레'; }
     else if (/내일/.test(src)) { date = add(today, 1); dateText = '내일'; }
@@ -295,7 +310,7 @@
       const past = (history || []).flatMap(o => (o.items || []).filter(x => normItem(x.name) === normItem(it.name) && x.unit === it.unit && (!packOf(x.name) || !packOf(it.name) || packOf(x.name) === packOf(it.name))).map(x => x.qty)).slice(0, 4);
       const avg = past.length ? past.reduce((a, b) => a + b, 0) / past.length : null;
       const odd = avg && (it.qty >= avg * 1.8 || it.qty <= avg / 2.5) ? { avg: Math.round(avg * 10) / 10, n: past.length } : null;
-      return Object.assign({}, it, { label: key || it.name, unitPrice: unit, total: unit != null ? Math.round(unit * it.qty) : null, odd, many });
+      return Object.assign({}, it, { label: key || it.name, unitPrice: unit, total: unit != null ? Math.round(unit * it.qty) : null, odd, many, noPrice: !key && !many });
     });
     const known = rows.filter(r => r.total != null);
     return { rows, total: known.reduce((a, r) => a + r.total, 0), missing: rows.length - known.length };
@@ -503,7 +518,7 @@
    *   1 지난 약속 · 2 오늘 약속 · 3 식는 중(뜨겁던 고객) · 4 관리 일정 · 5 날짜 다가옴 · 6 생일
    * followups: (c) => [...] (Templates.followups 를 그대로 넘김) · extra: (c) => { rank, why, kind } | null (켠 도구)
    */
-  function picks(t, list, acts, today, followups, extra) {
+  function picks(t, list, acts, today, followups, extra, urgent) {
     const out = [], tried = new Set((acts || []).filter(a => a.date === today && callTry(a)).map(a => a.customerId));
     for (const c of list) {
       if (tried.has(c.id) && c.nextContact && c.nextContact.date > today) continue;   // 오늘 걸었는데 안 받음 → 다시 걸 날로 미뤄 둠
@@ -520,7 +535,8 @@
       if (care && (!best || best.rank > 4)) best = { rank: 4, why: `${care.label} (관리 ${care.days >= 365 ? Math.round(care.days / 365) + '년' : care.days >= 30 ? Math.round(care.days / 30) + '개월' : care.days + '일'})`, kind: 'care' };
       const ex = extra && !F(c).__lost ? extra(c) : null;   // 켠 도구가 주는 이유 (관리 늦음 · 주문 뜸함 · 소개 부탁 때 — 2026-12-11)
       if (ex && (!best || best.rank > ex.rank)) best = ex;
-      if (best) out.push(Object.assign(best, { c, temp: tp }));
+      const must = urgent ? fu.find(urgent) : null;   // 쉬는 날에도 챙길 일 (오늘 약속 · 생일) — js/shared/off-days.js
+      if (best) out.push(Object.assign(best, { c, temp: tp, must: must ? must.task : null }));
     }
     return out.sort((a, b) => a.rank - b.rank || b.temp.score - a.temp.score);
   }

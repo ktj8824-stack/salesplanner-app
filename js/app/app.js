@@ -771,6 +771,7 @@ const App = {
       ? `<div class="set-row static"><span class="l">기상 · 출발 알림<small>미리 깨워 드려요</small></span><span class="switch on" aria-hidden="true"></span></div>`
       : `<button class="set-row" data-notif><span class="l">기상 · 출발 알림<small class="warn">${n === 'denied' ? '차단돼 있어요 — 눌러서 방법 보기' : '꺼져 있어요 — 켜 두면 미리 깨워 드려요'}</small></span><span class="switch" aria-hidden="true"></span></button>`;
     const sizes = `<div class="set-row static"><span class="l">글자 크기</span><span class="seg-mini" role="group" aria-label="글자 크기">${Object.entries(this.SIZES).map(([k, [l]]) => `<button class="sz-${k}" data-size="${k}" aria-pressed="${this.size() === k}">${l}</button>`).join('')}</span></div>`;
+    const off = typeof CareUI !== 'undefined' && typeof Sales !== 'undefined' && SalesStore.data.templateId ? CareUI.offSet() : null;
     return `<header class="page-head"><h1>내 정보</h1></header>
       <div class="me">
         <div class="me-card"><span class="av big">${U.esc((p.name || '영').slice(0, 1))}</span>
@@ -782,7 +783,8 @@ const App = {
         <section class="group"><h2>영업</h2><div class="box">
           ${row('data-changeind', '업종', typeof Sales !== 'undefined' ? Sales.templateName() : '', typeof Sales !== 'undefined' && SalesStore.data.templateId ? Sales.typeOf().name + ' — 메뉴 · 단계 · 알림이 여기에 맞춰져요' : '')}
           ${row('data-report="1"', '오늘 마감 보고', '', this.solo() ? '방문 · 통화 · 단계 변화를 자동으로 정리해 드려요' : '방문 · 통화 · 단계 변화를 자동으로 정리해 팀장에게 보내요')}
-          <div class="set-row static"><span class="l">자동 알림<small>다시 연락할 고객 아침 9시${this.meetOn() ? ' · 내일 약속 확인 오후 5시' : ''} · 마감 보고 저녁 6시</small></span></div></div></section>
+          <div class="set-row static"><span class="l">자동 알림<small>다시 연락할 고객 아침 9시${this.meetOn() ? ' · 내일 약속 확인 오후 5시' : ''} · 마감 보고 저녁 6시</small></span></div>
+          ${off ? `<div class="set-row static off-row"><span class="l">쉬는 날<small>급한 연락만 보여 드리고, 나머지는 다음 일하는 날 알려 드려요</small></span><span class="seg-mini" role="group" aria-label="쉬는 날">${[['sat', '토'], ['sun', '일'], ['hol', '공휴일']].map(([k, l]) => `<button data-off="${k}" aria-pressed="${off[k]}">${l}</button>`).join('')}</span></div>` : ''}</div></section>
         <section class="group"><h2>알림 · 화면</h2><div class="box">
           ${notifRow}
           ${row('data-edit="prep"', '아침 준비 · 출근 시간', `준비 ${U.durLabel(p.prepMin || 60)} · 출근 ${U.durLabel(p.commuteMin || 40)}`)}
@@ -1369,6 +1371,7 @@ const App = {
     on('[data-autonav]', () => AutoNav.openGuide());
     on('[data-wake]', () => { const v = !Wake.enabled(); Wake.set(v); U.toast(v ? "이제 '세리야' 하고 부르면 바로 들어요" : "'세리야'로 부르기를 껐어요"); this.render(); });
     on('[data-edit]', el => { if (el.dataset.edit === 'notif') return U.toast('알림을 끄려면 브라우저 설정에서 바꿔 주세요'); this.editProfile(el.dataset.edit); });
+    on('[data-off]', el => { CareUI.setOff(el.dataset.off, el.getAttribute('aria-pressed') !== 'true'); this.render(); this.scheduleAlerts(); });
     on('[data-size]', el => { localStorage.setItem('CEOP_FONT', el.dataset.size); this.applySize(); this.render(); });
     on('[data-reset]', () => { if (confirm('데모 데이터를 처음 상태로 되돌릴까요?')) Store.resetDemo(); });
     on('[data-logout]', () => Store.signOut());
@@ -1406,7 +1409,9 @@ const App = {
   /** 영업 알림 목록 (폰 알람 · 브라우저 알림 공용) */
   salesAlarms() {
     if (typeof Sales === 'undefined' || !SalesStore.loaded || !SalesStore.data.templateId) return [];
-    const out = Sales.due(2).filter(f => !f.overdue).map(f => ({ id: `sp-f-${f.customerId}-${f.ruleId}-${f.date}`, at: U.at(f.date, '09:00'), title: f.ruleId === 'vow' ? '오늘까지 지킬 약속' : '다시 연락할 고객', body: `${f.name} — ${f.task.replace(/^내가 한 약속 · /, '')}` }));
+    // 쉬는 날에 급하지 않은 일은 다음 일하는 날 아침에 울림 (2027-01-02)
+    const on = f => (typeof CareUI !== 'undefined' && CareUI.alertDay ? CareUI.alertDay(f) : f.date);
+    const out = Sales.due(2).filter(f => on(f) >= U.today()).map(f => ({ id: `sp-f-${f.customerId}-${f.ruleId}-${f.date}`, at: U.at(on(f), '09:00'), title: f.ruleId === 'vow' ? '오늘까지 지킬 약속' : '다시 연락할 고객', body: `${f.name} — ${f.task.replace(/^내가 한 약속 · /, '')}` }));
     const visits = Store.byDate(U.today()).filter(s => s.status !== 'cancelled' && s.category === 'external');
     const rep = Sales.dayReport(U.today(), visits, '');
     // 내일 약속 확인: 오늘 · 내일 오후 5시 (앱을 하루 안 열어도 울리게 이틀치)
