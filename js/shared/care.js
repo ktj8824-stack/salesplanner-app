@@ -240,7 +240,10 @@
   const SIZE_RE = new RegExp(`\\(\\s*${SIZE}\\s*\\)|${SIZE}(?:\\s*(?:짜리|들이))?(?=\\s*(?:으로|로)?\\s*${QTY}\\s*(?:${UNIT_RE})(?![a-z]))`, 'gi');
   const sizeOf = (n, u) => n + ({ 키로그램: 'kg', 키로: 'kg', 킬로: 'kg', 그램: 'g', 미리: 'ml', 리터: 'L', l: 'L' }[u.toLowerCase()] || u.toLowerCase());
   const ITEM_RE = new RegExp(`([가-힣A-Za-z][가-힣A-Za-z()·\\s\uE000-\uE0FF]{0,16}?)\\s*(\\d+(?:\\.\\d+)?|${Object.keys(KNUM).join('|')})\\s*(${UNIT_RE})(?=$|[^가-힣]|랑|이랑|하고|와|과|요|에|씩|만|이요|주|정도|그리고)`, 'gi');
-  const STOP = /^(그리고|하고|이랑|랑|또|와|과|내일|모레|오늘|저번처럼|주세요|주세여|보내|좀|요)\s*/;
+  const STOP = /^(그리고|하고|이랑|랑|또|와|과|내일|모레|오늘|저번처럼|지난번처럼|주세요|주세여|보내|좀|요|추가|추가로|사장님|안녕하세요|네|넵)(?=\s|$)\s*/;   // 뒤를 띄운 말만 — '과자 · 요구르트 · 와인'의 첫 글자를 자르지 않게
+  /** 배송 날짜 · 시각 말 — 품목 이름에 붙지 않게 미리 뺌 ('월요일에 양파' · '아침에 삼겹살' · '5일까지 쌀') (2027-01-02 점검) */
+  const WHEN_TAIL = '(?:까지|에는|에|날|쯤|중에|일찍)?(?=[\\s,.]|$)';
+  const WHEN_RE = new RegExp(`(?:(?:다다음|다음|이번|담)\\s*주\\s*)?[일월화수목금토]요일${WHEN_TAIL}|(?:다다음|다음|이번|담)\\s*주${WHEN_TAIL}|(?:(?:\\d{1,2}\\s*월|다음\\s*달|이번\\s*달)\\s*)?\\d{1,2}\\s*일${WHEN_TAIL}|\\d{1,2}\\s*\\/\\s*\\d{1,2}${WHEN_TAIL}|(?:오늘|내일모레|내일|모레|글피)${WHEN_TAIL}|(?:오전|오후|아침|점심|저녁|새벽)${WHEN_TAIL}|\\d{1,2}\\s*시(?:\\s*반|\\s*\\d{1,2}\\s*분)?${WHEN_TAIL}`, 'g');
   /** "내일 양파 2박스랑 대파 한단 삼겹 10키로 주세여 저번처럼 오전에요" → { items, date, time } */
   function parseOrder(text, today) {
     const sizes = [];
@@ -248,10 +251,13 @@
     const full = s => s.replace(/[\uE000-\uE0FF]/g, ch => ` (${sizes[ch.charCodeAt(0) - 0xE000]})`).trim();
     const items = [];
     let m; ITEM_RE.lastIndex = 0;
-    while ((m = ITEM_RE.exec(src))) {
+    const body = src.replace(WHEN_RE, ' , ');
+    while ((m = ITEM_RE.exec(body))) {
+      const minus = body.slice(ITEM_RE.lastIndex).match(/^\s*(?:은|는)?\s*(?:빼|취소|말고|제외|안\s?주|필요\s?없)[^\s,]*/);
+      if (minus) { ITEM_RE.lastIndex += minus[0].length; continue; }   // '양파 1박스 빼고' → 주문이 아님
       let name = m[1].replace(/(이랑|랑|하고|그리고|,|및|와|과)\s*$/, '').trim();
       for (let k = 0; k < 3; k++) name = name.replace(STOP, '').trim();
-      name = name.split(/\s+/).slice(-2).join(' ').replace(/(이랑|랑|하고)$/, '').trim();
+      name = name.split(/\s+/).slice(-2).join(' ').replace(/(이랑|랑|하고)$/, '').replace(/([가-힣]{2})(은|는|을|를)$/, '$1').trim();
       if (!name) continue;
       const q = /^\d/.test(m[2]) ? Number(m[2]) : KNUM[m[2]];
       items.push({ name: full(name), qty: q, unit: UNITS[m[3].toLowerCase()] || m[3] });
